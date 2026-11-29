@@ -167,7 +167,7 @@
           <button id="fOn" data-f="on">En línea</button>
         </div>
       </div>
-      <div class="list" id="lista"><div class="empty">Conectando con Firebase…</div></div>
+      <div class="list" id="lista"><div class="empty">Conectando con el servicio en vivo…</div></div>
     </div>
 
     <div class="card side">
@@ -1025,7 +1025,7 @@ function imprimirEvidencia(){
     '<table><tr><th>N°</th><th>Fecha y hora</th><th>Usuario</th><th>Tipo</th><th>Mensaje</th><th>Confirmación de lectura</th></tr>'+
     filas.map((f,i)=>'<tr><td>'+(i+1)+'</td><td>'+fmtTs(f.ts)+'</td><td>'+esc(f.usuario)+'</td><td>'+f.dir.replace(/[^\w\s→áéíóúÁÉÍÓÚñÑ.-]/g,'').trim()+'</td><td>'+esc(f.texto)+'</td><td>'+esc(f.visto.replace(/[✔️⏳]/g,'').trim())+'</td></tr>').join('')+
     '</table>'+
-    '<div class="pie">Documento generado automáticamente desde el Monitor en Vivo del Sistema RR.LL. Los sellos de tiempo provienen del servidor (Firebase). Total: '+filas.length+' mensaje(s).</div>'+
+    '<div class="pie">Documento generado automáticamente desde el Monitor en Vivo del Sistema RR.LL. Los sellos de tiempo provienen del servidor (servicio en vivo). Total: '+filas.length+' mensaje(s).</div>'+
     '<div class="firma">'+esc(USER.nombre||USER.usuario)+'<br>Coordinación de Relaciones Laborales</div>'+
     '</body></html>');
   w.document.close(); setTimeout(()=>{ try{w.print();}catch(e){} }, 400);
@@ -1895,11 +1895,15 @@ console.log('[_HORARIOS_MON_V1] panel de horarios listo');
 'use strict';
 var DB='https://sistema-rl-verfrut-default-rtdb.firebaseio.com';
 var SIS=[{k:'RR.LL',n:'Sistema RR.LL',c:'#38bdf8'},{k:'CAP',n:'Capacitaciones ETI',c:'#a78bfa'},{k:'EVAL',n:'Evaluaciones ETI',c:'#f472b6'}];
-var DEST=[{k:'Google Sheets',c:'#34d399'},{k:'Azure SQL',c:'#60a5fa'},{k:'Firebase',c:'#fbbf24'},{k:'Azure Blob',c:'#fb923c'},{k:'Correo',c:'#f87171'}];
+/* _DESTINO_TEXTO_V1 (29-nov-2026): los destinos se muestran con su nombre actual. Lo guardado con cada movimiento no se toca
+   ("Azure SQL", "Azure Blob" y "Firebase" son nombres antiguos): aqui solo se traduce al dibujar y al listar. */
+var DEST=[{k:'Supabase',c:'#34d399'},{k:'Archivos',c:'#fb923c'},{k:'Registro de actividad',c:'#fbbf24'},{k:'Google Sheets',c:'#60a5fa'},{k:'Correo',c:'#f87171'}];
 var eventos=[], vistos={}, paquetes=[], usuarios={}, vivo=true, ultimoTs=0, cv, cx, W, H, DPR=1, replayTimer=null;
 function $(id){return document.getElementById(id);}
 function sisDe(s){s=String(s||'').toUpperCase();if(s.indexOf('CAP')>=0)return SIS[1];if(s.indexOf('EVAL')>=0)return SIS[2];return SIS[0];}
-function destDe(d){d=String(d||'');for(var i=0;i<DEST.length;i++)if(d.toLowerCase().indexOf(DEST[i].k.toLowerCase().split(' ')[0])>=0)return DEST[i];return DEST[0];}
+function destDe(d){d=String(d||'').toLowerCase();if(d.indexOf('blob')>=0||d.indexOf('archivo')>=0)return DEST[1];if(d.indexOf('firebase')>=0||d.indexOf('registro de actividad')>=0)return DEST[2];if(d.indexOf('google')>=0)return DEST[3];if(d.indexOf('correo')>=0)return DEST[4];return DEST[0];}
+function destTxt(d){return d?destDe(d).k:'';}
+window._rlDestTxt=destTxt;
 function hora(ts){var d=new Date(ts);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);}
 function ini(){ if(!$('trfCv'))return; cv=$('trfCv');cx=cv.getContext('2d');DPR=window.devicePixelRatio||1;
   function rs(){var r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0);}
@@ -1933,7 +1937,7 @@ function lanzar(e,log){
   var s=sisDe(e.sis),d=destDe(e.destino);
   paquetes.push({e:e,u:e.u,s:s,d:d,t0:performance.now(),color:e.tipo==='error'?'#f87171':e.tipo==='consulta'?'#60a5fa':s.c});
   if(log){var L=$('trfLog');if(L.children.length&&L.children[0].querySelector('.d')&&!L.children[0].querySelector('.t'))L.innerHTML='';
-    var row=document.createElement('div');row.innerHTML='<span class="t">'+hora(e.ts)+'</span><span class="s" style="background:'+s.c+'22;color:'+s.c+'">'+s.n+'</span><b>'+esc(e.n||e.u)+'</b><span>'+esc(e.accion)+'</span>'+(e.detalle?'<span class="d">'+esc(e.detalle)+'</span>':'')+'<span class="d">→ '+esc(e.destino||'')+'</span>';
+    var row=document.createElement('div');row.innerHTML='<span class="t">'+hora(e.ts)+'</span><span class="s" style="background:'+s.c+'22;color:'+s.c+'">'+s.n+'</span><b>'+esc(e.n||e.u)+'</b><span>'+esc(e.accion)+'</span>'+(e.detalle?'<span class="d">'+esc(e.detalle)+'</span>':'')+'<span class="d">→ '+esc(destTxt(e.destino))+'</span>';
     L.insertBefore(row,L.firstChild);while(L.children.length>120)L.removeChild(L.lastChild);}
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -2104,7 +2108,7 @@ function feed(nuevos){
   if(!feedInit){F.innerHTML='';feedInit=true;}
   nuevos.slice(-30).forEach(function(e){
     var d=document.createElement('div'); d.className='tv3-e nuevo';
-    var det=[]; if(e.detalle)det.push(e.detalle); if(e.destino&&e._t!=='nav')det.push('→ '+e.destino); var st=sisTag(e); if(st)det.push(st);
+    var det=[]; if(e.detalle)det.push(e.detalle); if(e.destino&&e._t!=='nav')det.push('→ '+(window._rlDestTxt?window._rlDestTxt(e.destino):e.destino)); var st=sisTag(e); if(st)det.push(st);
     d.innerHTML='<div class="av">'+esc(String(e.n||e.u||'?').charAt(0).toUpperCase())+'</div>'+
       '<div class="tx"><b>'+esc(nombreCorto(e))+' <span style="display:inline;color:var(--tx);font-weight:600">· '+esc(e.accion||'')+'</span></b>'+(det.length?'<span>'+esc(det.join(' · '))+'</span>':'')+'</div>'+
       '<span class="tg tg-'+e._t+'">'+(e._t==='nav'?'INGRESO':e._t==='ok'?'REGISTRO':e._t==='consulta'?'CONSULTA':'ERROR')+'</span>'+
