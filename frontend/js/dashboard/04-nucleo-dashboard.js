@@ -54,23 +54,26 @@ const SUPERVISORES_SECTOR = {
   'Planta Rapel Packing': 'Roberto Molero Abad'
 };
 
+/* _SUP_SIN_DNI_CODIGO_V1 (28-nov-2026): esta lista de respaldo ya NO lleva DNI ni correo (el codigo del navegador es publico).
+   El DNI y el correo salen de la lista administrable (hoja BD_Supervisores, con sesion) y del Padron de personas; los completa
+   34-sup-admin-v1.js. Aqui solo queda nombre, cargo, sector y empresa para que el formulario nunca quede vacio. */
 const SUPERVISORES_LISTA = [
-  { dni:'73091524', nombre:'Elberth Castro Bayona',          cargo:'Supervisor de Gestión Humana',        sector:'San Vicente',         empresa:'RAPEL',   correo:'ecastro@rapel.pe',    reemplazo: false },
-  { dni:'76329783', nombre:'Yhanelly Luzón Venegas',         cargo:'Supervisor de Gestión Humana',        sector:'Santa Rosa',          empresa:'VERFRUT', correo:'yluzon@verfrut.pe',   reemplazo: false },
+  { dni:'', nombre:'Elberth Castro Bayona',          cargo:'Supervisor de Gestión Humana',        sector:'San Vicente',         empresa:'RAPEL',   correo:'',    reemplazo: false },
+  { dni:'', nombre:'Yhanelly Luzón Venegas',         cargo:'Supervisor de Gestión Humana',        sector:'Santa Rosa',          empresa:'VERFRUT', correo:'',   reemplazo: false },
   /* _LISTAS_V2 (10-nov-2026): Luigi reemplaza a Yhanelly en Santa Rosa. Ella se conserva arriba para lo antiguo. Correo aun sin confirmar. */
-  { dni:'73036989', nombre:'Luigi Quezada Palacios',         cargo:'Supervisor de Gestión Humana',        sector:'Santa Rosa',          empresa:'VERFRUT', correo:'luigi.palacios@unifrutti.com', reemplazo: false },
-  { dni:'47262764', nombre:'Socorro Miranda Pasapera',       cargo:'Asistente de Relaciones Laborales',   sector:'Campo A',             empresa:'RAPEL',   correo:'smiranda@rapel.pe',   reemplazo: false  },
-  { dni:'47524110', nombre:'Jaime Siancas Viera',            cargo:'Asistente de Relaciones Laborales',   sector:'Fundos Varios',       empresa:'',        correo:'jsiancas@rapel.pe',   reemplazo: true  },
-  { dni:'72954772', nombre:'Pool Tamayo Rodríguez',          cargo:'Supervisor de Gestión Humana',        sector:'Limones / El Papayo', empresa:'RAPEL',   correo:'ptamayo@rapel.pe',    reemplazo: false },
-  { dni:'73332618', nombre:'Alexander Tineo Ramos',          cargo:'Supervisor de Gestión Humana',        sector:'Olivares Bajo',       empresa:'VERFRUT', correo:'atineo@verfrut.pe',   reemplazo: false },
-  { dni:'46066300', nombre:'Sergio Viera Girón',             cargo:'Supervisor de Gestión Humana',        sector:'Algarrobos',          empresa:'RAPEL',   correo:'sviera@rapel.pe',     reemplazo: false },
-  { dni:'75656528', nombre:'Alex Zapata Suárez',             cargo:'Supervisor de Gestión Humana',        sector:'Aproa',               empresa:'RAPEL',   correo:'azapata@rapel.pe',    reemplazo: false },
-  { dni:'76342635', nombre:'Jhonny Avendaño Granda',         cargo:'Digitador',                           sector:'Fundos Varios',       empresa:'',        correo:'javendano@rapel.pe',  reemplazo: true  },
-  { dni:'72952975', nombre:'Alexander Martínez Juárez',      cargo:'Supervisor de Gestión Humana',        sector:'Punta Arenas',        empresa:'VERFRUT', correo:'amartinez@verfrut.pe',reemplazo: false },
-  { dni:'46793507', nombre:'Flor Pulache Viera',             cargo:'Supervisor de Gestión Humana',        sector:'Los Olivares',        empresa:'RAPEL',   correo:'fpulache@rapel.pe',   reemplazo: false },
-  { dni:'73046408', nombre:'Muriel Mechato Navarro',         cargo:'Asistente de Relaciones Laborales',   sector:'Fundos Varios',       empresa:'',        correo:'mmechato@rapel.pe',   reemplazo: true  },
-  { dni:'74218729', nombre:'Roberto Molero Abad',            cargo:'Supervisor de Gestión Humana',        sector:'Planta Packing Rapel',empresa:'RAPEL',   correo:'rmolero@rapel.pe',    reemplazo: false },
-  { dni:'47227623', nombre:'Deysi Quispe Juárez',            cargo:'Digitadora',                          sector:'Fundos Varios',       empresa:'',        correo:'dquispe@rapel.pe',    reemplazo: true  },
+  { dni:'', nombre:'Luigi Quezada Palacios',         cargo:'Supervisor de Gestión Humana',        sector:'Santa Rosa',          empresa:'VERFRUT', correo:'', reemplazo: false },
+  { dni:'', nombre:'Socorro Miranda Pasapera',       cargo:'Asistente de Relaciones Laborales',   sector:'Campo A',             empresa:'RAPEL',   correo:'',   reemplazo: false  },
+  { dni:'', nombre:'Jaime Siancas Viera',            cargo:'Asistente de Relaciones Laborales',   sector:'Fundos Varios',       empresa:'',        correo:'',   reemplazo: true  },
+  { dni:'', nombre:'Pool Tamayo Rodríguez',          cargo:'Supervisor de Gestión Humana',        sector:'Limones / El Papayo', empresa:'RAPEL',   correo:'',    reemplazo: false },
+  { dni:'', nombre:'Alexander Tineo Ramos',          cargo:'Supervisor de Gestión Humana',        sector:'Olivares Bajo',       empresa:'VERFRUT', correo:'',   reemplazo: false },
+  { dni:'', nombre:'Sergio Viera Girón',             cargo:'Supervisor de Gestión Humana',        sector:'Algarrobos',          empresa:'RAPEL',   correo:'',     reemplazo: false },
+  { dni:'', nombre:'Alex Zapata Suárez',             cargo:'Supervisor de Gestión Humana',        sector:'Aproa',               empresa:'RAPEL',   correo:'',    reemplazo: false },
+  { dni:'', nombre:'Jhonny Avendaño Granda',         cargo:'Digitador',                           sector:'Fundos Varios',       empresa:'',        correo:'',  reemplazo: true  },
+  { dni:'', nombre:'Alexander Martínez Juárez',      cargo:'Supervisor de Gestión Humana',        sector:'Punta Arenas',        empresa:'VERFRUT', correo:'',reemplazo: false },
+  { dni:'', nombre:'Flor Pulache Viera',             cargo:'Supervisor de Gestión Humana',        sector:'Los Olivares',        empresa:'RAPEL',   correo:'',   reemplazo: false },
+  { dni:'', nombre:'Muriel Mechato Navarro',         cargo:'Asistente de Relaciones Laborales',   sector:'Fundos Varios',       empresa:'',        correo:'',   reemplazo: true  },
+  { dni:'', nombre:'Roberto Molero Abad',            cargo:'Supervisor de Gestión Humana',        sector:'Planta Packing Rapel',empresa:'RAPEL',   correo:'',    reemplazo: false },
+  { dni:'', nombre:'Deysi Quispe Juárez',            cargo:'Digitadora',                          sector:'Fundos Varios',       empresa:'',        correo:'',    reemplazo: true  },
 ];
 
 function autoSupervisor() {

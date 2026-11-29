@@ -67,7 +67,7 @@ function conPadron(L) {
   }
   return L.map(function (s) { var d = PAD.porNombre[padNorm(s.nombre)] || PAD.porNombre[padClave(s.nombre)] || parcial(s.nombre); if (d && String(s.dni || '').replace(/\D+/g, '') !== d) { var o = Object.assign({}, s); o.dni_anterior = s.dni; o.dni = d; o.fuente_dni = 'padron'; return o; } return s; });
 }
-padronCargar();
+padronCargar().then(function () { try { completarSeleccion(); } catch (e) {} });
 /* lista a usar: la de la hoja si tiene datos; si no, la de siempre (ambas con el DNI del Padron cuando la persona esta en el) */
 function fuente() { return conPadron((S.lista && S.lista.length) ? S.lista : (typeof SUPERVISORES_LISTA !== 'undefined' ? SUPERVISORES_LISTA.map(function (s) { var o = Object.assign({}, s); o.activo = true; return o; }) : [])); }
 /* el PDF de la visita busca el cargo en SUPERVISORES_LISTA: se le agregan los nuevos */
@@ -104,9 +104,54 @@ if (typeof _abrirOrig === 'function') {
   window.abrirNuevaVisita = function () {
     var r = _abrirOrig.apply(this, arguments);
     try { llenarSelect(); } catch (e) { console.warn('[_SUP_ADMIN_V1]', e); }
-    cargar(false).then(function () { try { var sel = document.getElementById('vSup'); if (sel && !sel.value) llenarSelect(); } catch (e) {} });
+    cargar(false).then(function () { try { var sel = document.getElementById('vSup'); if (sel && !sel.value) llenarSelect(); else completarSeleccion(); } catch (e) {} });
     return r;
   };
+}
+/* _SUP_SIN_DNI_CODIGO_V1 (28-nov-2026): la lista fija del codigo ya no trae DNI ni correo. Si el supervisor se eligio antes de
+   que llegara la lista administrable (o el Padron), aqui se completan su DNI y su correo en el formulario; y no se deja generar
+   un informe NUEVO sin DNI cuando la lista administrable no respondio (antes de bloquear se vuelve a pedir). Editar no cambia. */
+function completarSeleccion() {
+  try {
+    var sel = document.getElementById('vSup'), eD = document.getElementById('vDNI'), eC = document.getElementById('vCorreo');
+    if (!sel || !sel.value || !eD || !eC) return false;
+    if (eD.value && eC.value) return true;
+    var s = fuente().filter(function (x) { return norm(x.nombre) === norm(sel.value); })[0];
+    var o = sel.options[sel.selectedIndex];
+    if (s) {
+      if (!eD.value && s.dni) { eD.value = s.dni; if (o) o.dataset.dni = s.dni; }
+      if (!eC.value && s.correo) { eC.value = s.correo; if (o) o.dataset.correo = s.correo; }
+    }
+    return !!eD.value;
+  } catch (e) { return false; }
+}
+var _autoFillOrig = window.autoFillVisita;
+if (typeof _autoFillOrig === 'function') {
+  var wAuto = function () {
+    var r = _autoFillOrig.apply(this, arguments);
+    try { if (!completarSeleccion() && !(S.lista && S._fresco)) cargar(true).then(function () { return padronCargar(); }).then(completarSeleccion); } catch (e) {}
+    return r;
+  };
+  window.autoFillVisita = wAuto; try { autoFillVisita = wAuto; } catch (e) {}
+}
+var _genVisOrig = window.generarInformeVisita;
+if (typeof _genVisOrig === 'function') {
+  var wGenV = async function () {
+    try {
+      var sel = document.getElementById('vSup'), eD = document.getElementById('vDNI');
+      var editando = window._editandoVisitaIdx !== undefined && window._editandoVisitaIdx !== null;
+      if (!editando && sel && sel.value && eD && !eD.value) {
+        completarSeleccion();
+        if (!eD.value) { try { await cargar(true); await padronCargar(); } catch (e) {} completarSeleccion(); }
+        if (!eD.value && !(S.lista && S._fresco)) {
+          if (typeof mostrarToast === 'function') mostrarToast('❌ No se pudo cargar el DNI del supervisor. Revisa tu conexión y vuelve a intentar en unos segundos.', 'error');
+          return;
+        }
+      }
+    } catch (e) { console.warn('[_SUP_SIN_DNI_CODIGO_V1]', e); }
+    return _genVisOrig.apply(this, arguments);
+  };
+  window.generarInformeVisita = wGenV; try { generarInformeVisita = wGenV; } catch (e) {}
 }
 /* 2) Reemplazo: el titular sugerido sale de la lista vigente */
 var _fundoOrig = window.autoFillFundoReemplazo;

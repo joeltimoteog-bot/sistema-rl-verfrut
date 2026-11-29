@@ -21,11 +21,28 @@
   function hoyL() { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
   function usuario() { try { return JSON.parse(sessionStorage.getItem('user') || 'null') || {}; } catch (e) { return {}; } }
   var ultimo = '';
+  /* _VAC_AVISOS_V1 (29-nov-2026): se publica tambien la SEDE del titular (OLMOS / PIURA, segun su empresa en Gestion de usuarios)
+     para que el comunicado de vacaciones del RR.LL. lo vean solo los usuarios de esa misma sede. Los sistemas ETI no usan este dato.
+     La sede se recuerda en este navegador (rl_cob_sedes) para que no desaparezca de la copia cuando la lista de usuarios aun no cargo.
+     Si no se conoce la sede de un titular, el dato no se publica y su comunicado lo ve solo jtimoteo. */
+  function sedesDeUsuarios() {
+    var m = {}; try { m = JSON.parse(localStorage.getItem('rl_cob_sedes') || '{}') || {}; } catch (e) { m = {}; }
+    if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
+    try {
+      var us = (typeof CACHE !== 'undefined' && CACHE && Array.isArray(CACHE.usuarios)) ? CACHE.usuarios : null;
+      if (us && us.length) {
+        us.forEach(function (u) { if (u && u.usuario) m[String(u.usuario).toLowerCase().trim()] = String(u.empresa || '').toUpperCase().indexOf('OLMOS') >= 0 ? 'OLMOS' : 'PIURA'; });
+        try { localStorage.setItem('rl_cob_sedes', JSON.stringify(m)); } catch (e) {}
+      }
+    } catch (e) {}
+    return m;
+  }
   window._ausPublicarEti = function (lista) {
     try {
       var lim = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
+      var sedes = sedesDeUsuarios();   /* _VAC_AVISOS_V1 */
       var cob = (lista || []).filter(function (a) { return a && !a.anulada && a.usuario && a.reemplazo && a.desde && (!a.hasta || a.hasta >= lim); })
-        .map(function (a) { return { id: a.id || '', titular: String(a.usuario).toLowerCase(), titular_nombre: a.nombre || '', tipo: a.tipo || '', desde: a.desde, hasta: a.hasta || '', reemplazo: String(a.reemplazo).toLowerCase(), reemplazo_nombre: a.reemplazo_nombre || '' }; })
+        .map(function (a) { var o = { id: a.id || '', titular: String(a.usuario).toLowerCase(), titular_nombre: a.nombre || '', tipo: a.tipo || '', desde: a.desde, hasta: a.hasta || '', reemplazo: String(a.reemplazo).toLowerCase(), reemplazo_nombre: a.reemplazo_nombre || '' }; var sd = sedes[String(a.usuario).toLowerCase().trim()]; if (sd) o.sede = sd; return o; })
         .sort(function (x, y) { return String(x.desde).localeCompare(String(y.desde)); });
       var json = JSON.stringify(cob);
       if (json === ultimo) return Promise.resolve(true);
