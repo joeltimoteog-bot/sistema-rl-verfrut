@@ -83,7 +83,25 @@ function crear(D) {
         deSede = arr => arr.filter(x => (x.fo === 1 || SD.esOlmos(x, oS, { empresa: 'empresa', fundo: null, usuario: 'us', supervisor: 'supervisor' })) === quiere);
       }
     }
-    const baseAt = filtrarBase(deSede(AT.filas), false), baseVi = filtrarBase(deSede(TB ? TB.vis : visG), false), baseCa = filtrarBase(deSede(TB ? TB.cas : casG), false), baseFu = filtrarBase(deSede(fus), true);
+    /* _ESTADM_PROPIO_V1 (29-nov-2026, revision de seguridad): quien NO tiene un rol que ve todo (administrador, coordinador, jefa_rl)
+       recibe SOLO sus propios registros: los que llevan su nombre como supervisor o, en atenciones, su usuario. Antes solo la pantalla
+       lo impedia (la casilla "Estadisticas Admin" de Acceso a Modulos tambien deja ver todo). El usuario y el rol salen del token (mod/index.js los impone en estadm). Sin usuario = llamada interna: no cambia.
+       Si no se puede saber su nombre, no se le entrega nada ajeno (solo lo que lleva su usuario). */
+    let dePropio = (arr) => arr;
+    if (p.usuario) {
+      const uP = String(p.usuario).trim().toLowerCase(), rP = String(p.rol || "").trim().toLowerCase();
+      if (uP !== "jtimoteo" && ["administrador", "administrador 01", "administrador 02", "admin", "admin01", "admin02", "coordinador", "jefa_rl"].indexOf(rP) < 0) {
+        /* quien tiene encendida la casilla "Estadisticas Admin" (navEstadisticas) en Acceso a Modulos sigue viendo todo; si la casilla no se puede leer, no se le quita nada a nadie */
+        let conCasilla = false, sePudo = true;
+        try { const rq = await (await getPool()).request().input("epu", uP).query("SELECT permitido FROM dbo.PermisosModulos WHERE LOWER(usuario) = @epu AND modulo = 'navEstadisticas'"); conCasilla = !!(rq.recordset && rq.recordset.length && rq.recordset[0].permitido); } catch (eQ) { sePudo = false; }
+        if (sePudo && !conCasilla) {
+        let miN = "";
+        try { const oP = await SD.olmos(await getPool()); const yoP = oP.todos.filter((x) => x.usuario === uP)[0]; miN = yoP && yoP.nombre ? yoP.nombre : ""; } catch (eP) { miN = ""; }
+        dePropio = (arr) => arr.filter((x) => (!!miN && SD._N(x.supervisor) === miN) || (!!x.us && x.us === uP));
+        }
+      }
+    }
+    const baseAt = filtrarBase(dePropio(deSede(AT.filas)), false), baseVi = filtrarBase(dePropio(deSede(TB ? TB.vis : visG)), false), baseCa = filtrarBase(dePropio(deSede(TB ? TB.cas : casG)), false), baseFu = filtrarBase(dePropio(deSede(fus)), true);
     const at = filtrarFecha(baseAt), vi = filtrarFecha(baseVi), ca = filtrarFecha(baseCa), fu = filtrarFecha(baseFu);
     const refAnio = filtroAnio || anioActual;
     const esteMes = x => x.mes === mesActual && x.anio === refAnio;
