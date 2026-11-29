@@ -1213,7 +1213,11 @@ function _fbCargarEstadisticasEst(fbData) {
   // Tendencia desde Firebase
   const porMes = fbData.por_mes;
   if (porMes) {
-    const meses = Object.keys(porMes).sort();
+    /* _EST_TEND_CLAVES_V1 (29-nov-2026): las claves del resumen vienen como "2026_11" (o "2026-11") y hay algunas de fechas mal
+       escritas (anio 202, 204...). Antes se partian por "-" y la etiqueta salia "undefined 26_09", y esas claves malas ocupaban
+       los ultimos meses del grafico. Ahora solo cuentan claves anio-mes validas. */
+    const _mesOk = k => { const x = /^(\d{4})[-_](\d{2})$/.exec(String(k)); if (!x) return null; const an = +x[1], me = +x[2]; return (an >= 2015 && an <= new Date().getFullYear() + 1 && me >= 1 && me <= 12) ? [x[1], x[2]] : null; };
+    const meses = Object.keys(porMes).filter(_mesOk).sort();
     const ultimos = meses.slice(-6);
     const ctxT = document.getElementById('chartTendencia');
     if (ctxT && ultimos.length) {
@@ -1221,7 +1225,7 @@ function _fbCargarEstadisticasEst(fbData) {
       charts['tendencia'] = new Chart(ctxT, {
         type: 'line',
         data: {
-          labels: ultimos.map(k => { const [a,m] = k.split('-'); return ['','Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'][parseInt(m)] + ' ' + a.slice(2); }),
+          labels: ultimos.map(k => { const [a,m] = _mesOk(k); return ['','Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'][parseInt(m)] + ' ' + a.slice(2); }),
           datasets: [{
             label: 'Atenciones',
             data: ultimos.map(k => (porMes[k] || {}).total || 0),
