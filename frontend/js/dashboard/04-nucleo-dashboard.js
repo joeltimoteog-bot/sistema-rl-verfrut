@@ -6337,12 +6337,13 @@ async function cargarUs() {
   }
 }
 function abrirUs(){
-  ['us_u','us_p','us_n','us_c'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['us_u','us_p','us_n','us_c','us_area'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   abrir('mUs');
 }
 async function guardarUs() {
-  const d={action:'saveUsuario',usuario:v('us_u'),password:v('us_p'),nombre:v('us_n'),rol:v('us_r'),empresa:v('us_e'),correo:v('us_c')};
+  const d={action:'saveUsuario',usuario:v('us_u'),password:v('us_p'),nombre:v('us_n'),rol:v('us_r'),empresa:v('us_e'),correo:v('us_c'),area:v('us_area')};   /* _AREA_V1 (29-nov-2026): el area se elige al crear */
   if(!d.usuario||!d.password||!d.nombre){mostrarToast('❌ Completa todos los campos','error');return;}
+  if(!d.area){mostrarToast('❌ Elige el área del usuario (Relaciones Laborales o Bienestar Social)','error');return;}
   if(d.correo && !d.correo.includes('@')){mostrarToast('❌ Correo inválido','error');return;}
   try{
     const r=await apiPost(d);

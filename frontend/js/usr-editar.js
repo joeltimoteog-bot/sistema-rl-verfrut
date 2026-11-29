@@ -34,7 +34,7 @@
   function abrir(usuario) {
     var u = cache().filter(function (x) { return String(x.usuario || '') === usuario; })[0];
     if (!u) { aviso('No encuentro a ' + usuario + ' en la lista. Pulsa Actualizar y vuelve a intentar.'); return; }
-    var rolAct = String(u.rol || '').toLowerCase().trim(), empAct = String(u.empresa || '').toUpperCase().trim(), alcAct = String(u.alcance || 'PROPIO').toUpperCase().trim();
+    var rolAct = String(u.rol || '').toLowerCase().trim(), empAct = String(u.empresa || '').toUpperCase().trim(), alcAct = String(u.alcance || 'PROPIO').toUpperCase().trim(), areAct = String(u.area || 'RRLL').toUpperCase().trim() === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL';   /* _AREA_V1 */
     var opt = function (L, v) { var hay = L.some(function (o) { return o[0] === v; }); return (hay ? '' : '<option value="' + esc(v) + '" selected>' + esc(v || '(vacío)') + '</option>') + L.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); };
     var dueno = usuario.toLowerCase() === 'jtimoteo';
     var ov = document.createElement('div'); ov.id = 'ueOv';
@@ -43,6 +43,7 @@
       '<div><label>Rol</label><select id="ueR"' + (dueno ? ' disabled' : '') + '>' + opt(ROLES, rolAct) + '</select></div>' +
       '<div><label>Empresa / sede</label><select id="ueE">' + opt(EMPRESAS, empAct) + '</select></div>' +
       '<div><label>Alcance (cuánto ve en sus módulos)</label><select id="ueA"' + (dueno ? ' disabled' : '') + '>' + opt(ALCANCES, alcAct) + '</select></div>' +
+      '<div><label>Área (de qué equipo es)</label><select id="ueAr">' + opt([['RRLL', 'Relaciones Laborales'], ['BIENESTAR', 'Bienestar Social']], areAct) + '</select></div>' +   /* _AREA_V1 (29-nov-2026) */
       '<div><label>Correo</label><input id="ueC" type="email" value="' + esc(u.correo || '') + '"></div>' +
       '<div class="ue-n">Los módulos asignados en Acceso a Módulos no cambian. El alcance nunca cruza de sede, salvo General. El usuario verá el cambio de rol al volver a iniciar sesión.' + (dueno ? ' La cuenta del dueño siempre es Administrador.' : '') + '</div>' +
       '</div><div class="ue-f"><button class="c" type="button" id="ueX">Cancelar</button><button class="g" type="button" id="ueG">Guardar cambios</button></div></div>';
@@ -58,6 +59,7 @@
       if (!dueno && r !== rolAct) cambios.rol = r;
       if (em !== empAct) cambios.empresa = em;
       var al = document.getElementById('ueA').value; if (!dueno && al !== alcAct) cambios.alcance = al;
+      var ar = document.getElementById('ueAr').value; if (ar !== areAct) cambios.area = ar;   /* _AREA_V1 */
       if (c && c !== String(u.correo || '').trim()) cambios.correo = c;
       if (!Object.keys(cambios).length) { cerrar(); return; }
       if (cambios.nombre === '') { aviso('El nombre no puede quedar vacío.'); return; }
@@ -66,7 +68,7 @@
       try { res = await window.apiPost(Object.assign({ action: 'updateUsuario', usuario: usuario }, cambios)); } catch (e) { res = { success: false, error: e.message }; }
       if (!res || res.success === false) { bt.disabled = false; bt.textContent = 'Guardar cambios'; aviso('No se guardó: ' + ((res && res.error) || 'sin respuesta')); return; }
       Object.assign(u, cambios); cerrar();
-      aviso('✅ Usuario ' + usuario + ' actualizado' + (cambios.rol ? ' (rol: ' + cambios.rol + ')' : '') + (cambios.alcance ? ' (alcance: ' + cambios.alcance + ')' : ''), true);
+      aviso('✅ Usuario ' + usuario + ' actualizado' + (cambios.rol ? ' (rol: ' + cambios.rol + ')' : '') + (cambios.alcance ? ' (alcance: ' + cambios.alcance + ')' : '') + (cambios.area ? ' (área: ' + (cambios.area === 'BIENESTAR' ? 'Bienestar Social' : 'Relaciones Laborales') + ')' : ''), true);
       try {
         if (typeof _renderUs === 'function') { if (typeof _usCacheSet === 'function') _usCacheSet(cache()); _renderUs(); if (typeof cargarUs === 'function') cargarUs(true); }
         else if (typeof cargarUs === 'function') { try { delete CACHE.usuarios; } catch (e) {} cargarUs(); }
@@ -84,6 +86,9 @@
       var e = document.createElement('button'); e.type = 'button'; e.className = 'btn-a ue-btn'; e.textContent = '✏️ Editar';
       e.onclick = function () { abrir(m[1]); };
       b.insertAdjacentElement('afterend', e);
+      /* _AREA_V1 (29-nov-2026): marca visible de quien es de Bienestar Social (los demas son Relaciones Laborales) */
+      try { var uA = cache().filter(function (x) { return String(x.usuario || '') === m[1]; })[0];
+        if (uA && String(uA.area || '').toUpperCase() === 'BIENESTAR') { var ch = document.createElement('span'); ch.className = 'ue-area'; ch.textContent = 'Bienestar Social'; ch.style.cssText = 'display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700'; e.insertAdjacentElement('afterend', ch); } } catch (eA) {}
     });
   }
   function vigilar() {

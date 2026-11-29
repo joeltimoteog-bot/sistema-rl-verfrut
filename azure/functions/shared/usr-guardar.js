@@ -23,6 +23,7 @@ const DUENOS = ['jtimoteo'];
 const ROLES_EDITABLES = ['administrador', 'administrador 01', 'administrador 02', 'supervisor'];   /* _USR_EDITAR_V1: los del formulario de creacion */
 const EMPRESAS_EDITABLES = ['AMBAS', 'RAPEL', 'VERFRUT', 'OLMOS'];
 const ALCANCES_EDITABLES = ['PROPIO', 'SEDE', 'GENERAL'];   /* _ALCANCE_V1 */
+const AREAS_EDITABLES = ['RRLL', 'BIENESTAR'];   /* _AREA_V1 (29-nov-2026): area del usuario (Relaciones Laborales / Bienestar Social) */
 const esD = v => !!(v && typeof v === 'object' && typeof v.$d === 'string');
 const S = v => esD(v) ? v.$s : String(v == null ? '' : v);
 const p2 = n => (n < 10 ? '0' : '') + n;
@@ -122,6 +123,9 @@ async function ejecutar(pool, accion, b, operador, prueba, ahoraMs) {
     if (accion === 'saveUsuario') {
       const usuario = String(b.usuario || '').trim();
       if (!usuario || !hash) { await tx.rollback(); return no('Usuario y contraseña son obligatorios.'); }
+      /* _AREA_V1: si viene el area debe ser valida (se guarda despues de crear la fila). Solo vive en Supabase (no va a la hoja). */
+      const arN = b.area !== undefined && String(b.area || '').trim() ? String(b.area).trim().toUpperCase() : '';
+      if (arN && AREAS_EDITABLES.indexOf(arN) < 0) { await tx.rollback(); return no('Área no válida: ' + AREAS_EDITABLES.join(', ') + '.'); }
       const ex = await tx.request().query('SELECT id_sistema, usuario FROM dbo.usuarios WITH (UPDLOCK, HOLDLOCK)');
       if (ex.recordset.some(x => String(x.usuario || '').trim().toLowerCase() === usuario.toLowerCase())) { await tx.rollback(); return no('Ese usuario ya existe.'); }
       const ids = new Set(ex.recordset.map(x => String(x.id_sistema)));
@@ -133,6 +137,7 @@ async function ejecutar(pool, accion, b, operador, prueba, ahoraMs) {
         .input('f', sql.DateTime2, ahora).input('c', sql.NVarChar(200), fila[8] || null)
         .query(`INSERT INTO dbo.usuarios (id_sistema, usuario, password, nombre, rol, empresa, activo, fecha_creacion, correo, fecha_sync)
                 VALUES (@id, @u, @p, @n, @r, @e, 1, @f, @c, GETDATE())`);
+      if (arN) await tx.request().input('id', sql.NVarChar(50), id).input('ar', sql.NVarChar(20), arN).query('UPDATE dbo.usuarios SET area = @ar WHERE id_sistema = @id');   /* _AREA_V1 */
       cuerpo.fila = fila.slice(); cuerpo.fila[2] = hashHoja || hash;   /* _CLAVE_HOJA_SHA_V1 */
       resp = { success: true };
       extra._clave_ok = await bcrypt.compare(String(b.password).trim(), hash);
@@ -171,6 +176,10 @@ async function ejecutar(pool, accion, b, operador, prueba, ahoraMs) {
         if (ALCANCES_EDITABLES.indexOf(al) < 0) { await tx.rollback(); return no('Alcance no válido: ' + ALCANCES_EDITABLES.join(', ') + '.'); }
         if (DUENOS.indexOf(String(b.usuario).trim().toLowerCase()) >= 0 && al !== 'GENERAL') { await tx.rollback(); return no('La cuenta del dueño del sistema siempre tiene alcance General.'); }
         r.input('al', sql.NVarChar(20), al); sets.push('alcance = @al'); }
+      /* _AREA_V1 (29-nov-2026, decision de Joel): area a la que pertenece el usuario. Solo vive en Supabase (no va a la hoja). */
+      if (b.area !== undefined) { const ar = String(b.area || '').trim().toUpperCase();
+        if (AREAS_EDITABLES.indexOf(ar) < 0) { await tx.rollback(); return no('Área no válida: ' + AREAS_EDITABLES.join(', ') + '.'); }
+        r.input('ar', sql.NVarChar(20), ar); sets.push('area = @ar'); }
       if (sets.length) await r.query(`UPDATE dbo.usuarios SET ${sets.join(', ')}, fecha_sync = GETDATE() WHERE id_sistema = @id`);
       resp = { success: true };
 

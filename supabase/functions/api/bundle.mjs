@@ -73576,6 +73576,7 @@ var require_usr_guardar = __commonJS({
     var ROLES_EDITABLES = ["administrador", "administrador 01", "administrador 02", "supervisor"];
     var EMPRESAS_EDITABLES = ["AMBAS", "RAPEL", "VERFRUT", "OLMOS"];
     var ALCANCES_EDITABLES = ["PROPIO", "SEDE", "GENERAL"];
+    var AREAS_EDITABLES = ["RRLL", "BIENESTAR"];
     var esD = (v) => !!(v && typeof v === "object" && typeof v.$d === "string");
     var S = (v) => esD(v) ? v.$s : String(v == null ? "" : v);
     var p2 = (n) => (n < 10 ? "0" : "") + n;
@@ -73681,6 +73682,11 @@ var require_usr_guardar = __commonJS({
             await tx.rollback();
             return no("Usuario y contrase\xF1a son obligatorios.");
           }
+          const arN = b.area !== void 0 && String(b.area || "").trim() ? String(b.area).trim().toUpperCase() : "";
+          if (arN && AREAS_EDITABLES.indexOf(arN) < 0) {
+            await tx.rollback();
+            return no("\xC1rea no v\xE1lida: " + AREAS_EDITABLES.join(", ") + ".");
+          }
           const ex = await tx.request().query("SELECT id_sistema, usuario FROM dbo.usuarios WITH (UPDLOCK, HOLDLOCK)");
           if (ex.recordset.some((x) => String(x.usuario || "").trim().toLowerCase() === usuario.toLowerCase())) {
             await tx.rollback();
@@ -73704,6 +73710,7 @@ var require_usr_guardar = __commonJS({
           ];
           await tx.request().input("id", sql.NVarChar(50), id).input("u", sql.NVarChar(50), usuario).input("p", sql.NVarChar(255), hash).input("n", sql.NVarChar(200), fila[3]).input("r", sql.NVarChar(50), fila[4]).input("e", sql.NVarChar(50), fila[5]).input("f", sql.DateTime2, ahora).input("c", sql.NVarChar(200), fila[8] || null).query(`INSERT INTO dbo.usuarios (id_sistema, usuario, password, nombre, rol, empresa, activo, fecha_creacion, correo, fecha_sync)
                 VALUES (@id, @u, @p, @n, @r, @e, 1, @f, @c, GETDATE())`);
+          if (arN) await tx.request().input("id", sql.NVarChar(50), id).input("ar", sql.NVarChar(20), arN).query("UPDATE dbo.usuarios SET area = @ar WHERE id_sistema = @id");
           cuerpo.fila = fila.slice();
           cuerpo.fila[2] = hashHoja || hash;
           resp = { success: true };
@@ -73795,6 +73802,15 @@ var require_usr_guardar = __commonJS({
             }
             r.input("al", sql.NVarChar(20), al);
             sets.push("alcance = @al");
+          }
+          if (b.area !== void 0) {
+            const ar = String(b.area || "").trim().toUpperCase();
+            if (AREAS_EDITABLES.indexOf(ar) < 0) {
+              await tx.rollback();
+              return no("\xC1rea no v\xE1lida: " + AREAS_EDITABLES.join(", ") + ".");
+            }
+            r.input("ar", sql.NVarChar(20), ar);
+            sets.push("area = @ar");
           }
           if (sets.length) await r.query(`UPDATE dbo.usuarios SET ${sets.join(", ")}, fecha_sync = GETDATE() WHERE id_sistema = @id`);
           resp = { success: true };
@@ -81993,6 +82009,13 @@ var require_usuarios_lista = __commonJS({
             });
           } catch (eA) {
           }
+          const are = {};
+          try {
+            (await pool.request().query("SELECT usuario, area FROM dbo.usuarios")).recordset.forEach((x) => {
+              are[String(x.usuario || "").trim().toLowerCase()] = String(x.area || "").trim().toUpperCase();
+            });
+          } catch (eR) {
+          }
           const data = r.recordset.filter((u) => u.id_sistema && (incluirElim || !(u.eliminado === true || u.eliminado === 1))).map((u) => {
             const o = {};
             Object.keys(u).forEach((k) => {
@@ -82004,6 +82027,7 @@ var require_usuarios_lista = __commonJS({
             o.fecha_creacion = u.fecha_creacion instanceof Date ? u.fecha_creacion.toISOString() : u.fecha_creacion || "";
             o.fundos = FUNDOS_SUPERVISOR[o.usuario] || [];
             o.alcance = String(u.usuario || "").trim().toLowerCase() === "jtimoteo" ? "GENERAL" : ["PROPIO", "SEDE", "GENERAL"].indexOf(alc[String(u.usuario || "").trim().toLowerCase()]) >= 0 ? alc[String(u.usuario || "").trim().toLowerCase()] : "PROPIO";
+            o.area = are[String(u.usuario || "").trim().toLowerCase()] === "BIENESTAR" ? "BIENESTAR" : "RRLL";
             const fechaIso = (v) => v instanceof Date ? v.toISOString() : v ? String(v) : "";
             o.eliminado = u.eliminado === true || u.eliminado === 1;
             if (o.eliminado) o.baja = { en: u.eliminado_en instanceof Date ? u.eliminado_en.toISOString() : "", por: u.eliminado_por || "", motivo: u.motivo_baja || "" };
