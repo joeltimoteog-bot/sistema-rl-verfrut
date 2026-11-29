@@ -164,6 +164,15 @@
   /* actividad reciente: eventos /trafico (los mismos del Monitor); supervisor ve lo suyo, admin ve a todos */
   var COLOR = { ok: '#16a34a', nav: '#2563eb', consulta: '#7c3aed', error: '#dc2626' };
   function hace(ts) { var s = Math.max(0, Math.round((Date.now() - ts) / 1000)); if (s < 60) return 'hace ' + s + ' s'; var m = Math.round(s / 60); if (m < 60) return 'hace ' + m + ' min'; var h = Math.round(m / 60); if (h < 24) return 'hace ' + h + ' h'; return 'ayer'; }
+  /* _DESTINO_TEXTO_V1 (29-nov-2026): el destino guardado con cada movimiento conserva nombres antiguos ("Azure SQL", "Azure Blob",
+     "Firebase"). Aqui solo se TRADUCE al mostrarlo (lo guardado no se toca): hoy esos datos estan en Supabase. */
+  function destinoTxt(e) {
+    var d = String((e && e.destino) || '').trim();
+    if (/^azure sql$/i.test(d)) return 'Supabase';
+    if (/^azure blob$/i.test(d)) return 'Archivos';
+    if (/^firebase$/i.test(d)) return 'Registro de actividad';
+    return d;
+  }
   function feed() {
     var box = $('d2Feed'), u = usr(); if (!box || !u) return;
     var DB = (window.RLTrafico && RLTrafico.DB) || 'https://sistema-rl-verfrut-default-rtdb.firebaseio.com';
@@ -177,7 +186,7 @@
         var t = String(e.tipo || 'ok'); if (t !== 'error' && t !== 'nav' && t !== 'consulta') t = 'ok';
         var quien = String(e.u) === yo ? 'Tú' : String(e.n || e.u).split(' ').slice(0, 2).join(' ');
         var acc = String(e.accion || ''); if (quien === 'Tú') acc = acc.replace(/^Guardó/, 'Guardaste').replace(/^Registró/, 'Registraste').replace(/^Actualizó/, 'Actualizaste').replace(/^Eliminó/, 'Eliminaste').replace(/^Entró/, 'Entraste').replace(/^Subió/, 'Subiste').replace(/^Cerró/, 'Cerraste').replace(/^Inició/, 'Iniciaste');
-        return '<div class="e"><span class="dot" style="background:' + COLOR[t] + '"></span><div class="tx"><b>' + (quien === 'Tú' ? '' : esc(quien) + ' · ') + esc(acc) + (e.detalle ? ' ' + esc(e.detalle) : '') + '</b><span>' + esc(e.destino || '') + (String(e.sis || '').indexOf('RR') < 0 && e.sis ? ' · ' + esc(e.sis) : '') + '</span></div><span class="h">' + hace(e.ts) + '</span></div>';
+        return '<div class="e"><span class="dot" style="background:' + COLOR[t] + '"></span><div class="tx"><b>' + (quien === 'Tú' ? '' : esc(quien) + ' · ') + esc(acc) + (e.detalle ? ' ' + esc(e.detalle) : '') + '</b><span>' + esc(destinoTxt(e)) + (String(e.sis || '').indexOf('RR') < 0 && e.sis ? ' · ' + esc(e.sis) : '') + '</span></div><span class="h">' + hace(e.ts) + '</span></div>';
       }).join('');
     }).catch(function () { if (/Cargando/.test(box.textContent)) box.innerHTML = '<div class="vacio">Sin conexión con el registro de actividad.</div>'; });
   }
