@@ -101,8 +101,27 @@
     } catch (e) { console.warn('[_MILES_COMA_V1] tendencia:', e.message); }
   }
 
+  /* _TARJETAS_ANCHO_V1 (29-nov-2026): con la coma de miles la cifra es mas ancha y en ventanas angostas (portatil, ventana a medias,
+     celular) las 5 tarjetas del panel se cortaban. Solo en esa fila de tarjetas: 5 columnas cuando caben (1536 px o mas), 3 en
+     pantallas medianas, 2 en angostas, y la cifra y el icono se achican un poco. No cambia cifras ni consultas. */
+  function tarjetasAncho() {
+    try {
+      var h = document.getElementById('sH'), g = h && h.closest ? h.closest('.sg') : null; if (!g || g.classList.contains('sgm')) return;
+      g.classList.add('sgm');
+      if (document.getElementById('milesTarjetasCss')) return;
+      var c = document.createElement('style'); c.id = 'milesTarjetasCss';
+      c.textContent = '.sg.sgm .sc{min-width:0}.sg.sgm .sc>div:nth-child(2){min-width:0}.sg.sgm .sc-n{white-space:nowrap}' +
+        '@media(min-width:769px) and (max-width:1535px){.sg.sgm{grid-template-columns:repeat(3,1fr)}}' +
+        '@media(min-width:769px) and (max-width:1099px){.sg.sgm{grid-template-columns:repeat(2,1fr)}}' +
+        '@media(max-width:1099px){.sg.sgm .sc{padding:14px 14px 13px;gap:11px}.sg.sgm .sc-ic{width:42px;height:42px;font-size:20px}.sg.sgm .sc-n{font-size:28px}}' +
+        '@media(max-width:520px){.sg.sgm .sc{padding:12px 10px;gap:8px}.sg.sgm .sc-ic{width:30px;height:30px;font-size:15px;border-radius:9px}.sg.sgm .sc-n{font-size:22px}.sg.sgm .sc-l{font-size:9px;letter-spacing:.3px}}' +
+        '@media(max-width:380px){.sg.sgm .sc-ic{display:none}}';
+      document.head.appendChild(c);
+    } catch (e) {}
+  }
+
   function iniciar() {
-    todo(); envolverConteo(); registrarTendencia();
+    tarjetasAncho(); todo(); envolverConteo(); registrarTendencia();
     try { var _t = window.Chart && window.Chart.getChart && window.Chart.getChart('cTendAnual'); if (_t) _t.update('none'); } catch (e) {}
     setInterval(function () { todo(); envolverConteo(); }, 3000);
     console.log('[_MILES_COMA_V1] listo');
