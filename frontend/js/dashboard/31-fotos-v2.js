@@ -82,10 +82,10 @@ document.addEventListener('change',function(ev){
 /* ── 3) Subida: 2 a la vez, 1 reintento si se cortó, y el motivo si falla ─ */
 function traducir(err){
   err=String(err||'');
-  if(/HTTP 403/.test(err)&&/expir|AuthenticationFailed|Signature|not authorized/i.test(err))return 'el permiso de Azure para guardar archivos venció o no es válido (avisa a RR.LL.)';
-  if(/HTTP 403/.test(err))return 'Azure rechazó el archivo (permiso)';
+  if(/HTTP 403/.test(err)&&/expir|AuthenticationFailed|Signature|not authorized/i.test(err))return 'el permiso para guardar archivos venció o no es válido (avisa a RR.LL.)';
+  if(/HTTP 403/.test(err))return 'el servidor rechazó el archivo (permiso)';
   if(/HTTP 413|too large|Exceeded|limit/i.test(err))return 'la foto es demasiado grande';
-  if(/SAS Token no configurado/i.test(err))return 'falta configurar el permiso de Azure (avisa a RR.LL.)';
+  if(/SAS Token no configurado/i.test(err))return 'falta configurar el permiso para guardar archivos (avisa a RR.LL.)';
   if(/4 minutos/.test(err))return 'la subida tardó demasiado (señal débil); intenta con mejor señal';
   if(/Sin conexi/i.test(err))return 'sin conexión (revisa tu señal o el wifi)';
   return err.slice(0,140)||'sin respuesta del servidor';

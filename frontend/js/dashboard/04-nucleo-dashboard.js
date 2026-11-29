@@ -4709,7 +4709,7 @@ async function _marcarFinalizado(id, nro, doc, dni, supervisorOriginal) {
   const msg = `¿Confirmar que el siguiente documento fue regularizado?\n\n` +
               `📄 ${doc}\n` +
               `👤 Atendido originalmente por: ${supervisorOriginal}\n\n` +
-              `Se marcará como FINALIZADO en Google Sheets y Supabase.`;
+              `Se marcará como FINALIZADO en Supabase y en su copia de respaldo.`;
   if (!(await appConfirm(msg))) return;
 
   console.log('[marcarFinalizado] id=' + id + ' nro=' + nro + ' dni=' + dni);
@@ -8152,7 +8152,7 @@ async function generarInformeVisita() {
       guardarCacheLS();
       cargarVisitas(); // refrescar tabla automáticamente
       const msg = document.getElementById('guardandoMsg');
-      if(msg) msg.innerHTML = '✅ <b>Guardado correctamente en Google Sheets</b>';
+      if(msg) msg.innerHTML = '✅ <b>Guardado correctamente en el sistema</b>';
     }
   } catch(e) {
     const msg = document.getElementById('guardandoMsg');
