@@ -38,3 +38,6 @@ backend/.env
 backend/scripts/generar-passwords.js
 *.env
 !*.env.example
+
+# _CESES_V1 (29-nov-2026): archivos descargados de la hoja de finiquitos y suspensiones (datos personales): nunca a GitHub
+migracion/ceses-datos/
