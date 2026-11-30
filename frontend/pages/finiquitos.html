@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=14"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1: quien ve las dos sedes consulta la sede que eligio en el panel -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Finiquitos y suspensiones — Sistema RR.LL.</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
@@ -10,7 +11,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <!-- _CESES_V1 (29-nov-2026, pedido de Joel): modulo Finiquitos y suspensiones — PRIMERA VERSION, SOLO CONSULTA.
      Lee rl.ces_programacion por /api/mod/ces/*. No registra ni modifica nada. Quien entra lo decide el servidor
-     (jtimoteo o casilla navCeses encendida en Acceso a Modulos); esta pantalla solo muestra lo que el servidor entrega. -->
+     (jtimoteo o casilla navCeses encendida en Acceso a Modulos); esta pantalla solo muestra lo que el servidor entrega.
+     _CESES_SEDE_V1 (30-nov-2026): por sede, igual que los demas modulos. El servidor entrega solo la sede del usuario
+     (Olmos / Piura); quien ve las dos recibe la que eligio en el panel.
+     _CESES_PADRON_V1 (30-nov-2026): la busqueda tambien mira el padron de trabajadores de Supabase (Piura: Rapel y Verfrut;
+     Olmos: cuando se cargue su padron) y muestra la ficha del trabajador aunque no tenga registros. -->
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -19,6 +24,7 @@
   .top h1{font-family:'Barlow Condensed',Barlow,sans-serif;font-size:22px;margin:0;font-weight:700;letter-spacing:.3px;flex:1 1 220px;min-width:0}
   .top a{color:#fff;text-decoration:none;font-weight:600;font-size:14px;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:8px 12px;white-space:nowrap}
   .chip{font-size:12px;font-weight:700;background:#fde68a;color:#78350f;border-radius:999px;padding:4px 10px;white-space:nowrap}
+  .chip.sede{background:#dbeafe;color:#1e3a8a}
   .wrap{max-width:1100px;margin:0 auto;padding:16px}
   .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px}
   .card h2{font-family:'Barlow Condensed',Barlow,sans-serif;font-size:19px;margin:0 0 12px;color:#0a2463}
@@ -47,6 +53,8 @@
   .tags{display:flex;gap:6px;flex-wrap:wrap}
   .tag{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap}
   .t-f{background:#fee2e2;color:#991b1b}.t-s{background:#dbeafe;color:#1e40af}.t-x{background:#e2e8f0;color:#334155}.t-o{background:#fef3c7;color:#92400e}
+  .ficha{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;margin-top:10px}
+  .ficha h3{margin:0 0 8px;font-size:15px;color:#1e3a8a}
   .reg{border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-top:10px}
   .reg .cab{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
   .reg .cab b{font-size:15px}
@@ -73,6 +81,7 @@
 <body>
 <header class="top">
   <h1>Finiquitos y suspensiones</h1>
+  <span class="chip sede" id="chipSede" hidden></span>
   <span class="chip">Solo consulta</span>
   <a href="dashboard.html">← Volver al panel</a>
 </header>
@@ -121,7 +130,11 @@
     $('app').innerHTML = '<div class="bloqueo"><div class="i" aria-hidden="true">🔒</div><h2>' + esc(titulo) + '</h2><p>' + esc(texto) + '</p><a href="dashboard.html">← Volver al panel</a></div>';
   }
 
-  function pintarBase(res, porAnio) {
+  var SEDES = { PIURA: 'Sede Piura', OLMOS: 'Sede Olmos', TODO: 'Piura y Olmos' };
+  function pintarBase(res, porAnio, sede, empresas) {
+    var chip = $('chipSede'); if (chip && SEDES[sede]) { chip.textContent = SEDES[sede]; chip.hidden = false; }
+    var vacio = !Number(res.total);
+    var opEmp = (empresas || []).map(function (e) { return '<option>' + esc(e) + '</option>'; }).join('');
     var anios = (porAnio || []).map(function (a) { return esc(a.anio) + ': ' + miles(a.n); }).join(' · ');
     $('app').innerHTML =
       '<section class="card"><h2>Base registrada</h2>' +
@@ -132,13 +145,14 @@
           '<div class="kpi"><b>' + miles(res.sin_efecto) + '</b><span>Sin efecto</span></div>' +
           '<div class="kpi"><b>' + miles(res.trabajadores) + '</b><span>Trabajadores</span></div>' +
         '</div>' +
-        '<p class="nota">Fecha de documento: del ' + esc(fecha(res.desde)) + ' al ' + esc(fecha(res.hasta)) + (anios ? '. Por año — ' + anios : '') + '.<br>Esta versión solo consulta la base ya registrada: aquí no se registra ni se modifica nada.</p>' +
+        '<p class="nota">' + (vacio ? 'Todavía no hay registros de ' + esc(SEDES[sede] || 'esta sede').replace(/^Sede/, 'la sede') + '.' : 'Fecha de documento: del ' + esc(fecha(res.desde)) + ' al ' + esc(fecha(res.hasta)) + (anios ? '. Por año — ' + anios : '') + '.') + '<br>Esta versión solo consulta la base ya registrada: aquí no se registra ni se modifica nada.</p>' +
       '</section>' +
       '<section class="card"><h2>Buscar trabajador</h2>' +
         '<form id="fBuscar" class="fila" autocomplete="off">' +
           '<div class="campo" style="flex:3 1 220px"><label for="q">DNI o apellidos y nombres</label><input id="q" name="q" type="search" inputmode="search" maxlength="80" placeholder="Ej.: 01234567 o PEREZ GARCIA"></div>' +
           '<button class="btn" type="submit" id="bBuscar">Buscar</button>' +
         '</form>' +
+        '<p class="nota" style="margin-top:8px">Busca en el padrón de trabajadores y en la base de finiquitos y suspensiones.</p>' +
         '<div class="msg" id="mBuscar"></div><div class="lista" id="lista"></div><div id="hist"></div>' +
       '</section>' +
       '<section class="card"><h2>Descargar Excel por fecha de documento</h2>' +
@@ -146,7 +160,7 @@
           '<div class="campo"><label for="desde">Desde</label><input id="desde" type="date" required></div>' +
           '<div class="campo"><label for="hasta">Hasta</label><input id="hasta" type="date" required></div>' +
           '<div class="campo"><label for="medida">Medida</label><select id="medida"><option value="">Todas</option><option value="SUSPENSION">Suspensión</option><option value="FINIQUITO">Finiquito</option><option value="SIN EFECTO">Sin efecto</option></select></div>' +
-          '<div class="campo"><label for="empresa">Empresa</label><select id="empresa"><option value="">Todas</option><option>RAPEL</option><option>VERFRUT</option></select></div>' +
+          '<div class="campo"><label for="empresa">Empresa</label><select id="empresa"><option value="">Todas</option>' + opEmp + '</select></div>' +
           '<button class="btn sec" type="button" id="bContar">Contar</button>' +
           '<button class="btn ok" type="submit" id="bExp">Descargar Excel</button>' +
         '</form><div class="msg" id="mExp"></div>' +
@@ -171,12 +185,13 @@
     $('bBuscar').disabled = false;
     if (!d.success) { aviso('mBuscar', d.error || 'No se pudo buscar.', true); return; }
     var f = d.data || [];
-    if (!f.length) { aviso('mBuscar', 'No hay registros de finiquito ni suspensión con ese dato.'); return; }
-    aviso('mBuscar', f.length + (f.length === 1 ? ' trabajador encontrado.' : ' trabajadores encontrados.') + (d.hayMas ? ' Hay más coincidencias: escribe más datos para afinar.' : ''));
+    var np = notaPadron(d.padron);
+    if (!f.length) { aviso('mBuscar', 'No se encontró a nadie con ese dato, ni en el padrón ni en los registros.' + np); return; }
+    aviso('mBuscar', f.length + (f.length === 1 ? ' trabajador encontrado.' : ' trabajadores encontrados.') + (d.hayMas ? ' Hay más coincidencias: escribe más datos para afinar.' : '') + np);
     $('lista').innerHTML = f.map(function (p) {
       return '<button type="button" class="per" data-dni="' + esc(p.dni) + '" data-nom="' + esc(p.nombres) + '">' +
-        '<span><span class="n">' + esc(p.nombres) + '</span><br><span class="d">DNI ' + esc(p.dni) + ' · ' + esc(p.empresa || '') + ' · último documento ' + esc(fecha(p.ultima_fecha) || 'sin fecha') + '</span></span>' +
-        '<span class="tags">' + (p.suspensiones ? '<span class="tag t-s">' + miles(p.suspensiones) + ' susp.</span>' : '') + (p.finiquitos ? '<span class="tag t-f">' + miles(p.finiquitos) + ' finiq.</span>' : '') + (p.sin_efecto ? '<span class="tag t-x">' + miles(p.sin_efecto) + ' sin efecto</span>' : '') + '</span></button>';
+        '<span><span class="n">' + esc(p.nombres) + '</span><br><span class="d">DNI ' + esc(p.dni) + ' · ' + esc((p.padron && p.padron.empresa) || p.empresa || '') + (p.registros ? ' · último documento ' + esc(fecha(p.ultima_fecha) || 'sin fecha') : '') + '</span></span>' +
+        '<span class="tags">' + (p.padron ? '<span class="tag t-o">En padrón</span>' : '<span class="tag t-x">No figura en el padrón</span>') + (!p.registros ? '<span class="tag t-x">Sin registros</span>' : '') + (p.suspensiones ? '<span class="tag t-s">' + miles(p.suspensiones) + ' susp.</span>' : '') + (p.finiquitos ? '<span class="tag t-f">' + miles(p.finiquitos) + ' finiq.</span>' : '') + (p.sin_efecto ? '<span class="tag t-x">' + miles(p.sin_efecto) + ' sin efecto</span>' : '') + '</span></button>';
     }).join('');
     if (f.length === 1) historial(f[0].dni, f[0].nombres);
   }
@@ -188,8 +203,19 @@
     var d = await pedir('cesHistorial', { dni: dni });
     if (yo !== nHist) return;
     if (!d.success) { h.innerHTML = '<div class="msg err">' + esc(d.error || 'No se pudo cargar el historial.') + '</div>'; return; }
-    var f = d.data || [];
-    var html = '<h2 style="margin-top:18px">Historial de ' + esc(nombres || '') + ' — DNI ' + esc(dni) + ' (' + f.length + (f.length === 1 ? ' registro' : ' registros') + ')</h2>';
+    var f = d.data || [], t = d.trabajador;
+    var html = '<h2 style="margin-top:18px">' + esc((t && t.nombres) || nombres || '') + ' — DNI ' + esc(dni) + '</h2>';
+    if (t) {
+      var ts = t.tiempo ? (t.tiempo.anios + (t.tiempo.anios === 1 ? ' año, ' : ' años, ') + t.tiempo.meses + (t.tiempo.meses === 1 ? ' mes y ' : ' meses y ') + t.tiempo.dias + (t.tiempo.dias === 1 ? ' día' : ' días')) : '';
+      html += '<div class="ficha"><h3>Datos del padrón — ' + esc(t.sede === 'OLMOS' ? 'Sede Olmos' : 'Sede Piura') + '</h3><div class="datos">' +
+        fichaDato('Empresa', t.empresa) + fichaDato('Código', t.codigo_trab) + fichaDato('Cargo / oficio', t.oficio) + fichaDato('Zona de labor', t.zona_labor) + fichaDato('Ruta', t.ruta) +
+        fichaDato('Régimen', t.tipo_regimen) + fichaDato('Fecha de inicio', fecha(t.fecha_inicio)) + fichaDato('Fecha de término', fecha(t.fecha_termino)) +
+        fichaDato('Tiempo desde la fecha de inicio', ts) + fichaDato('Dirección', t.direccion) + '</div></div>';
+    } else {
+      html += '<div class="msg">No figura en el padrón de trabajadores' + (d.padron && d.padron.olmos === 'pendiente' ? ' (el padrón de la sede Olmos todavía no está cargado)' : '') + '.</div>';
+    }
+    html += '<h2 style="margin-top:18px">Finiquitos y suspensiones (' + f.length + (f.length === 1 ? ' registro' : ' registros') + ')</h2>';
+    if (!f.length) html += '<div class="msg">No tiene finiquitos ni suspensiones registrados.</div>';
     html += f.map(function (r, i) {
       var pr = PRINCIPALES.filter(function (k) { return r[k] != null && String(r[k]).trim() !== ''; }).map(function (k) { return dato(k, r[k]); }).join('');
       var resto = Object.keys(ETQ).filter(function (k) { return PRINCIPALES.indexOf(k) < 0 && k !== 'estatus' && k !== 'dni' && k !== 'nombres' && r[k] != null && String(r[k]).trim() !== ''; }).map(function (k) { return dato(k, r[k]); }).join('');
@@ -200,6 +226,14 @@
     }).join('');
     h.innerHTML = html;
     try { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+  }
+  function fichaDato(et, v) { return (v == null || String(v).trim() === '') ? '' : '<div class="dato"><small>' + esc(et) + '</small><span>' + esc(v) + '</span></div>'; }
+  function notaPadron(e) {
+    if (!e) return '';
+    var n = '';
+    if (e.olmos === 'pendiente') n += ' El padrón de la sede Olmos todavía no está cargado: de Olmos solo se muestran registros.';
+    if (e.olmos === 'error' || e.piura === 'error') n += ' No se pudo leer el padrón de ' + (e.piura === 'error' ? 'Piura' : 'Olmos') + ' en este momento: se muestran solo los registros.';
+    return n;
   }
   function dato(k, v) { var t = /^(fecha_|f_)/.test(k) ? fecha(v) : v; return '<div class="dato"><small>' + esc(ETQ[k] || k) + '</small><span>' + esc(t) + '</span></div>'; }
 
@@ -244,9 +278,8 @@
     var d = await pedir('cesResumen', {});
     if (d._status === 401) { bloqueo('Sesión vencida', d.error); return; }
     if (d.sin_acceso) { bloqueo('Módulo no asignado', d.error); return; }
-    if (d.otra_sede) { bloqueo('Sin acceso', d.error); return; }
     if (!d.success || !d.resumen) { bloqueo('No se pudo abrir el módulo', d.error || 'Intenta de nuevo en unos segundos.'); return; }
-    pintarBase(d.resumen, d.porAnio);
+    pintarBase(d.resumen, d.porAnio, d.sede, d.empresas);
   })();
   window._CESES_V1 = true;
 })();
