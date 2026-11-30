@@ -170,7 +170,7 @@ module.exports = async function (context, req) {
       {
         const _tu = String(_uSeg.usuario).toLowerCase().trim(), _tr = String(_uSeg.rol || '').toLowerCase().trim();
         const _bu = String(req.body.usuario == null ? '' : req.body.usuario).toLowerCase().trim(), _br = String(req.body.rol == null ? '' : req.body.rol).toLowerCase().trim();
-        const _siempre = ['horas', 'cap', 'estadm'].indexOf(String(context.bindingData.modulo)) >= 0;   /* _SEDE_SERVIDOR_V1: estadm separa por sede segun el usuario del token */
+        const _siempre = ['horas', 'cap', 'estadm', 'ces'].indexOf(String(context.bindingData.modulo)) >= 0;   /* _SEDE_SERVIDOR_V1: estadm separa por sede segun el usuario del token */
         if ((_bu && _bu !== _tu) || (_br && _br !== _tr)) context.log.warn('[mod] _SEG_SERVIDOR_V1: el cuerpo decia usuario/rol "' + _bu + '"/"' + _br + '" y el token "' + _tu + '"/"' + _tr + '": se usa el token');
         if (_bu !== _tu && (_bu || _siempre)) req.body.usuario = _tu;
         if (_br !== _tr && (_br || _siempre)) req.body.rol = _tr;
@@ -201,6 +201,20 @@ module.exports = async function (context, req) {
 };
 async function atender(context, req) {
   const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
+  /* _CESES_V1 (29-nov-2026): modulo Finiquitos y suspensiones (solo consulta). Su acceso lo decide shared/mod-ces.js:
+     solo jtimoteo y quien tenga encendida la casilla navCeses. El usuario es el del token verificado. */
+  if (modulo === "ces") {
+    try {
+      const rC = await require("../shared/mod-ces").atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      const txtC = JSON.stringify(rC.body), aeC = String((req.headers && req.headers["accept-encoding"]) || "");
+      if (rC.status === 200 && txtC.length > 200000 && /gzip/i.test(aeC)) context.res = { status: 200, isRaw: true, headers: { "Content-Type": "application/json; charset=utf-8", "Content-Encoding": "gzip" }, body: require("zlib").gzipSync(Buffer.from(txtC, "utf8")) };
+      else context.res = { status: rC.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: txtC };
+    } catch (eC) {
+      context.log.error("[mod/ces] " + accion + ": " + eC.message);
+      context.res = { status: 500, body: { success: false, error: "No se pudo completar la consulta. Intenta de nuevo en unos segundos." } };
+    }
+    return;
+  }
   const h = HANDLERS[modulo], fn = h && h.acciones[accion];
   if (!fn) { context.res = { status: 404, body: { success: false, error: 'Accion desconocida' } }; return; }
   try {
