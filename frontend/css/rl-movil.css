@@ -1,0 +1,36 @@
+/* ═══ rl-movil.css — _MOVIL_V1 (29-nov-2026, pedido de Joel) — el panel del Sistema RR.LL. en celular ═══
+   En un celular el panel medía unos 650 px de ancho (gráficos y tablas de ancho fijo dentro de rejillas) y el
+   navegador mostraba toda la página así de ancha: había que deslizar a la derecha y los formularios y avisos
+   salían a ese mismo ancho. Aquí SOLO hay reglas para pantallas de hasta 768 px: en computadora nada cambia.
+   Solo presentación: no toca datos ni consultas. Apagar: quitar la etiqueta <link> de este archivo. */
+@media (max-width: 768px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .main, .content, .sec { min-width: 0; max-width: 100%; }
+  /* rejillas: que cada tarjeta pueda encogerse al ancho de la pantalla */
+  .gg > *, .sg > *, .gc, .content > * { min-width: 0; }
+  .gc { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .gc canvas { max-width: 100% !important; }
+  #dashComparativa { grid-template-columns: repeat(2, 1fr) !important; }
+  /* barra superior */
+  .tb { gap: 8px; }
+  .tb-r { flex-shrink: 1; min-width: 0; gap: 6px; }
+  .tb-f { font-size: 10.5px; line-height: 1.2; }
+  .emp-b { padding: 3px 8px; letter-spacing: .5px; }
+  .tb-t { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* filtros de las listas: que bajen de línea en vez de cortarse */
+  .filtros { flex-wrap: wrap !important; padding: 10px 12px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .uiAtBar { flex-wrap: wrap; }
+  .uiAtBar > * { min-width: 0; max-width: 100%; }
+  .filtros .fi, .filtros select, .filtros input { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+  .card-h { flex-wrap: wrap; gap: 8px; }
+  /* formularios (ventanas): al ancho de la pantalla */
+  .ov { padding: 8px; }
+  .modal { width: auto !important; max-width: calc(100vw - 16px) !important; padding: 14px; box-sizing: border-box; }
+  .modal table { display: block; max-width: 100%; overflow-x: auto; }
+  .modal input, .modal select, .modal textarea { max-width: 100%; box-sizing: border-box; font-size: 16px; }   /* 16 px: el celular no hace zoom al escribir */
+  /* avisos cortos (abajo): de lado a lado, letra legible */
+  #_toast { left: 12px !important; right: 12px !important; bottom: 14px !important; padding: 11px 14px !important; font-size: 13px !important; line-height: 1.35; text-align: center; }
+}
+@media (max-width: 480px) {
+  .tb-f { display: none; }   /* la fecha ya sale en el saludo del panel */
+}
