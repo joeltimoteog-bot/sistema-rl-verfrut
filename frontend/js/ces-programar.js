@@ -1,0 +1,390 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   ces-programar.js — _CESES_PROGRAMAR_V1 (30-nov-2026, pedido de Joel)
+   Pestañas del modulo Finiquitos y suspensiones (frontend/pages/finiquitos.html):
+     · Programar   : lote de suspension / finiquito / sin efecto con los trabajadores del padron de Supabase.
+     · Programado  : resumen por fecha o rango de fechas, texto del correo y Excel con el formato de siempre.
+     · Retornos    : rutas por retornar (fin de suspension).
+     · Modificar   : desde el historial de un trabajador (dejar sin efecto, cambiar medida, retorno anticipado,
+                     ajustar fechas, editar datos).
+   Las reglas (indeterminado, tope de 30 dias, codigos SPP / RV / NO PROCEDE, solo obreros) las aplica el SERVIDOR;
+   esta pantalla solo muestra lo que el servidor calcula. Nada se graba sin pasar por "Validar" y confirmar.
+   Programar y modificar solo aparecen a quien tiene la casilla "Finiquitos y suspensiones: programar y modificar".
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  if (window._cesProgramar) return;
+  var A = null, CAT = null, SEDE = '';
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return A.esc(s); }
+  function fecha(s) { return A.fecha(s); }
+  function miles(n) { return A.miles(n); }
+  function hoy() { return (CAT && CAT.hoy) || new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10); }
+  function masDias(iso, n) { return new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
+  function plural(n, uno, varios) { return miles(n) + ' ' + (Number(n) === 1 ? uno : varios); }
+  function aviso(id, texto, tipo) { var m = $(id); if (!m) return; m.textContent = texto || ''; m.className = 'msg' + (tipo === 'err' ? ' err' : tipo === 'ok' ? ' okm' : ''); }
+
+  var CSS = '\
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}\
+.tabs button{border:1px solid #cbd5e1;background:#fff;color:#0a2463;font:inherit;font-weight:700;border-radius:999px;padding:9px 16px;min-height:44px;cursor:pointer}\
+.tabs button[aria-selected="true"]{background:#0a2463;color:#fff;border-color:#0a2463}\
+.msg.okm{color:#15803d;font-weight:700}\
+textarea{font-family:inherit;font-size:16px;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;width:100%;min-height:110px;color:#0f172a;resize:vertical}\
+textarea:focus{outline:3px solid #60a5fa;outline-offset:1px}\
+.sub{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:17px;color:#0a2463;margin:16px 0 8px}\
+.tablaw{overflow-x:auto;margin-top:10px;border:1px solid #e2e8f0;border-radius:10px}\
+table.tb{border-collapse:collapse;width:100%;font-size:14px;min-width:640px}\
+table.tb th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:12px;color:#334155;white-space:nowrap}\
+table.tb td{padding:8px 10px;border-top:1px solid #e2e8f0;vertical-align:top}\
+table.tb td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}\
+table.tb tr.tot td{background:#fff8e1;font-weight:700}\
+.al{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;margin:1px 3px 1px 0}\
+.al.r{background:#fee2e2;color:#991b1b}.al.a{background:#fef3c7;color:#92400e}.al.g{background:#e2e8f0;color:#334155}\
+.caja{border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}\
+.caja.r{background:#fef2f2;border:1px solid #fecaca;color:#7f1d1d}.caja.a{background:#fffbeb;border:1px solid #fde68a;color:#78350f}.caja.v{background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d}\
+.acc{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}\
+.btn.rojo{background:#b91c1c}\
+iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;margin-top:10px}\
+.modp{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;margin-top:10px}\
+.reg .acc{margin-top:6px}\
+.linkb{background:none;border:0;color:#0a2463;font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:8px 0;min-height:44px;text-decoration:underline}\
+@media (max-width:768px){.tabs button{flex:1 1 auto}iframe.correo{height:340px}}';
+
+  var TABS = [['Consultar', 'tabConsultar'], ['Programar', 'tabProgramar'], ['Programado y correo', 'tabProgramado'], ['Rutas por retornar', 'tabRetornos']];
+  function mostrar(id) {
+    TABS.forEach(function (t) { var p = $(t[1]); if (p) p.classList.toggle('oculto', t[1] !== id); });
+    var bs = $('tabs').querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', bs[i].getAttribute('data-tab') === id ? 'true' : 'false');
+  }
+
+  /* ───────────────────────── PROGRAMAR ───────────────────────── */
+  var VAL = null, grabando = false;
+  function pintarProgramar() {
+    var P = $('tabProgramar');
+    if (!CAT.puedeProgramar) {
+      P.innerHTML = '<section class="card"><h2>Programar</h2><div class="caja a">Tu acceso a este módulo es solo de consulta. Para programar o modificar, solicítalo al Coordinador de Relaciones Laborales.</div></section>';
+      return;
+    }
+    var fundos = (CAT.fundos || []).map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+    P.innerHTML =
+      '<section class="card"><h2>Programar suspensiones, finiquitos o sin efecto</h2>' +
+        '<form id="fProg" autocomplete="off">' +
+        '<div class="fila">' +
+          '<div class="campo"><label for="pMedida">Medida</label><select id="pMedida"><option value="SUSPENSION">Suspensión</option><option value="FINIQUITO">Finiquito</option><option value="SIN EFECTO">Sin efecto</option></select></div>' +
+          '<div class="campo"><label for="pDoc">Fecha Doc.</label><input id="pDoc" type="date" required></div>' +
+          '<div class="campo"><label for="pFirma">Fecha de firma (si es otra)</label><input id="pFirma" type="date"></div>' +
+        '</div>' +
+        '<div class="fila" id="pSusp" style="margin-top:10px">' +
+          '<div class="campo"><label for="pIni">Inicio de la suspensión</label><input id="pIni" type="date"></div>' +
+          '<div class="campo"><label for="pFin">Fin de la suspensión</label><input id="pFin" type="date"></div>' +
+          '<div class="campo"><label for="pRet">Estado de retorno</label><input id="pRet" type="text" maxlength="120" list="dlRet" value="MISMO SECTOR"><datalist id="dlRet"><option value="MISMO SECTOR"><option value="COMPROMISO ARANDANOS"></datalist></div>' +
+        '</div><div class="nota" id="pDias" style="margin:6px 0 0"></div>' +
+        '<div class="fila" style="margin-top:10px">' +
+          '<div class="campo"><label for="pFundo">Fundo / Zona</label><input id="pFundo" type="text" maxlength="120" list="dlFundo" required><datalist id="dlFundo">' + fundos + '</datalist></div>' +
+          '<div class="campo"><label for="pRuta">Ruta</label><input id="pRuta" type="text" maxlength="120"></div>' +
+          '<div class="campo"><label for="pCod">Código</label><input id="pCod" type="text" maxlength="40"></div>' +
+        '</div>' +
+        '<div class="campo" style="margin-top:10px"><label for="pObs">Observación (opcional)</label><input id="pObs" type="text" maxlength="500"></div>' +
+        '<div class="campo" style="margin-top:10px"><label for="pDnis">DNI de los trabajadores (uno por línea, o pegados desde Excel)</label><textarea id="pDnis" inputmode="numeric" placeholder="01234567&#10;76543210"></textarea></div>' +
+        '<p class="nota">Se buscan en el padrón de trabajadores de ' + esc(SEDE === 'OLMOS' ? 'la sede Olmos' : SEDE === 'PIURA' ? 'la sede Piura (Rapel y Verfrut)' : 'Piura y Olmos') + '. Máximo ' + miles(CAT.topes.max_lote) + ' por lote. Primero se valida; nada se graba hasta que confirmes.</p>' +
+        '<div class="acc"><button class="btn" type="submit" id="bValidar">Validar</button><button class="btn sec" type="button" id="bLimpiar">Limpiar</button></div>' +
+        '</form><div class="msg" id="mProg"></div><div id="pVista"></div>' +
+      '</section>';
+    $('pDoc').value = hoy();
+    $('fProg').addEventListener('submit', function (e) { e.preventDefault(); validar(); });
+    $('bLimpiar').addEventListener('click', function () { $('pDnis').value = ''; $('pRuta').value = ''; $('pCod').value = ''; $('pObs').value = ''; invalidar(); aviso('mProg', ''); });
+    $('pMedida').addEventListener('change', verSusp);
+    ['pMedida', 'pDoc', 'pFirma', 'pIni', 'pFin', 'pRet', 'pFundo', 'pRuta', 'pCod', 'pObs', 'pDnis'].forEach(function (id) { $(id).addEventListener('input', function () { invalidar(); if (id === 'pIni' || id === 'pFin') verDias(); }); });
+    $('pVista').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (!b) return;
+      var a = b.getAttribute('data-acc');
+      if (a === 'pedir') { $('pConf').classList.remove('oculto'); b.disabled = true; try { $('bGrabarSi').focus(); } catch (x) {} }
+      else if (a === 'no') { $('pConf').classList.add('oculto'); var g = $('bGrabar'); if (g) g.disabled = false; }
+      else if (a === 'si') grabar();
+    });
+    verSusp();
+  }
+  function verSusp() { var s = $('pMedida').value === 'SUSPENSION'; $('pSusp').classList.toggle('oculto', !s); $('pIni').required = s; $('pFin').required = s; verDias(); }
+  function verDias() {
+    var el = $('pDias'); if (!el) return; var i = $('pIni').value, f = $('pFin').value;
+    if ($('pMedida').value !== 'SUSPENSION' || !i || !f) { el.textContent = ''; return; }
+    if (f < i) { el.textContent = 'El fin es anterior al inicio.'; return; }
+    var n = Math.round((Date.parse(f) - Date.parse(i)) / 86400000) + 1;
+    el.textContent = plural(n, 'día calendario', 'días calendario') + (n > CAT.topes.dias_suspension ? ' — supera el tope de ' + CAT.topes.dias_suspension + ' días.' : '.');
+  }
+  function invalidar() { if (VAL) { VAL = null; var v = $('pVista'); if (v) v.innerHTML = ''; } }
+  function lote() {
+    return { medida: $('pMedida').value, fecha_doc: $('pDoc').value, fecha_firma: $('pFirma').value, fecha_inicio_sl: $('pIni').value, fecha_fin_sl: $('pFin').value, estado_retorno: $('pRet').value,
+      fundo_zona: $('pFundo').value, ruta: $('pRuta').value, codigo: $('pCod').value, observacion: $('pObs').value, dnis: $('pDnis').value };
+  }
+  var ALERTA = { INDETERMINADO: 'r', SIN_EFECTO: 'r', SUSP_30: 'r', SUSP_ACUM: 'a', PROXIMO: 'a', EMPLEADO: 'a', EMPLEADO_EXCLUIDO: 'g', REGIMEN_POR_DEFINIR: 'a' };
+  var nVal = 0;
+  async function validar() {
+    var L = lote(), yo = ++nVal;
+    if (!L.dnis.trim()) { aviso('mProg', 'Pega o escribe al menos un DNI.', 'err'); return; }
+    $('bValidar').disabled = true; aviso('mProg', 'Validando…'); $('pVista').innerHTML = ''; VAL = null;
+    var d = await A.pedir('cesValidar', L);
+    if (yo !== nVal) return;
+    $('bValidar').disabled = false;
+    if (!d.success) { aviso('mProg', d.error || 'No se pudo validar.', 'err'); return; }
+    aviso('mProg', '');
+    VAL = { lote: L, r: d };
+    var R = d.resumen, h = '';
+    h += '<h3 class="sub">Resultado de la validación</h3><div class="kpis">' +
+      '<div class="kpi"><b>' + miles(R.a_grabar) + '</b><span>Se grabarán</span></div><div class="kpi"><b>' + miles(R.ya_registrados) + '</b><span>Ya registrados</span></div>' +
+      '<div class="kpi"><b>' + miles(R.excluidos) + '</b><span>Excluidos</span></div><div class="kpi"><b>' + miles((d.noEncontrados || []).length) + '</b><span>No encontrados</span></div>' +
+      '<div class="kpi"><b>' + miles(R.indeterminados) + '</b><span>Indeterminados</span></div></div>';
+    if (R.sin_efecto) h += '<div class="caja r"><b>Personal con contrato indeterminado (más de 4 años y 6 meses):</b> ' + plural(R.sin_efecto, 'finiquito no procede y se grabará', 'finiquitos no proceden y se grabarán') + ' como SIN EFECTO. Coordinar con Legal.</div>';
+    else if (R.indeterminados) h += '<div class="caja r"><b>Hay ' + plural(R.indeterminados, 'trabajador', 'trabajadores') + ' con contrato indeterminado</b> (más de 4 años y 6 meses) en este lote.</div>';
+    if (R.proximos) h += '<div class="caja a"><b>' + plural(R.proximos, 'trabajador próximo', 'trabajadores próximos') + ' a indeterminado</b> (entre 4 años y 4 años 5 meses). Validar con Legal antes del finiquito.</div>';
+    if ((d.noEncontrados || []).length) h += '<div class="caja a"><b>No están en el padrón' + (d.padron && d.padron.olmos === 'pendiente' ? ' (el padrón de la sede Olmos todavía no está cargado)' : '') + ':</b> ' + esc(d.noEncontrados.join(', ')) + '</div>';
+    if ((d.malos || []).length) h += '<div class="caja a"><b>No son DNI y se ignoran:</b> ' + esc(d.malos.join(', ')) + '</div>';
+    if (d.padron && (d.padron.piura === 'error' || d.padron.olmos === 'error')) h += '<div class="caja r">No se pudo leer el padrón en este momento. Intenta de nuevo antes de grabar.</div>';
+    if (d.filas.length) {
+      h += '<div class="tablaw"><table class="tb"><thead><tr><th>DNI</th><th>Trabajador</th><th>Empresa</th><th>Contrato</th><th>Antigüedad</th><th>Se grabará</th><th>Cód.</th>' + (d.lote.medida === 'SUSPENSIÓN' ? '<th>Días</th><th>Retorno</th>' : '') + '<th>Avisos</th></tr></thead><tbody>';
+      d.filas.forEach(function (f) {
+        var al = (f.alertas || []).map(function (a) { return '<span class="al ' + (ALERTA[a.tipo] || 'g') + '">' + esc(a.msg) + '</span>'; }).join('');
+        if (f.ya_registrado) al += '<span class="al g">Ya registrado con esta fecha y medida: no se duplica</span>';
+        var que = f.excluido ? '<span class="tag t-x">No se graba</span>' : f.ya_registrado ? '<span class="tag t-x">Ya existe</span>' : '<span class="tag ' + (f.estatus === 'FINIQUITO' ? 't-f' : f.estatus === 'SIN EFECTO' ? 't-x' : 't-s') + '">' + esc(f.estatus) + '</span>';
+        h += '<tr><td>' + esc(f.dni) + '</td><td>' + esc(f.nombres) + '<br><span class="d" style="font-size:12px;color:#475569">' + esc(f.cargo || '') + '</span></td><td>' + esc(f.empresa) + '</td><td>' + esc(f.estado || '—') + '</td>' +
+          '<td style="white-space:nowrap">' + (f.anios == null ? '—' : esc(f.anios + 'a ' + f.meses + 'm ' + f.dias + 'd')) + '</td><td>' + que + '</td><td>' + esc(f.status02 || '—') + '</td>' +
+          (d.lote.medida === 'SUSPENSIÓN' ? '<td class="n">' + esc(f.cant_dias == null ? '—' : f.cant_dias) + '</td><td style="white-space:nowrap">' + esc(fecha(f.fecha_retorno) || '—') + '</td>' : '') + '<td>' + (al || '—') + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+    }
+    if (R.a_grabar > 0) {
+      h += '<div class="acc"><button class="btn ok" type="button" id="bGrabar" data-acc="pedir">Grabar ' + plural(R.a_grabar, 'registro', 'registros') + '</button></div>' +
+        '<div class="caja a oculto" id="pConf">Se van a grabar <b>' + plural(R.a_grabar, 'registro', 'registros') + '</b> con Fecha Doc. <b>' + esc(fecha(d.lote.fecha_doc)) + '</b> en <b>' + esc(d.lote.fundo_zona || '(sin fundo)') + '</b>' + (d.lote.ruta ? ', ruta <b>' + esc(d.lote.ruta) + '</b>' : '') + '. ¿Confirmas?' +
+        '<div class="acc"><button class="btn ok" type="button" id="bGrabarSi" data-acc="si">Sí, grabar</button><button class="btn sec" type="button" data-acc="no">No</button></div></div>';
+    } else h += '<div class="caja a">No hay nada nuevo que grabar en este lote.</div>';
+    h += '<div class="msg" id="mGrab"></div>';
+    $('pVista').innerHTML = h;
+    try { $('pVista').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (x) {}
+  }
+  async function grabar() {
+    if (grabando || !VAL) return;
+    grabando = true; var si = $('bGrabarSi'); if (si) si.disabled = true; aviso('mGrab', 'Grabando…');
+    try {
+      var d = await A.pedir('cesGrabar', VAL.lote);
+      if (!d.success) { aviso('mGrab', d.error || 'No se pudo grabar. Vuelve a validar: lo ya grabado no se duplica.', 'err'); if (si) si.disabled = false; return; }
+      var t = 'Grabados: ' + plural(d.grabados, 'registro', 'registros') + (d.duplicados ? ' · ya existían: ' + miles(d.duplicados) : '') + (d.excluidos ? ' · excluidos: ' + miles(d.excluidos) : '') + ((d.noEncontrados || []).length ? ' · no encontrados: ' + miles(d.noEncontrados.length) : '') + '.';
+      $('pVista').innerHTML = '<div class="caja v"><b>' + esc(t) + '</b>' + (d.ids ? '<br>Registros N.° ' + esc(d.ids.desde) + ' al ' + esc(d.ids.hasta) + '. Puedes verlos en "Programado y correo".' : '') + '</div>';
+      VAL = null; $('pDnis').value = '';
+    } finally { grabando = false; }
+  }
+
+  /* ───────────────────────── PROGRAMADO Y CORREO ───────────────────────── */
+  var PROG = null;
+  function pintarProgramado() {
+    $('tabProgramado').innerHTML =
+      '<section class="card"><h2>Programado por fecha de documento</h2>' +
+        '<form id="fPg" class="fila"><div class="campo"><label for="gDesde">Desde</label><input id="gDesde" type="date" required></div><div class="campo"><label for="gHasta">Hasta</label><input id="gHasta" type="date" required></div>' +
+        '<button class="btn" type="submit" id="bPg">Ver resumen</button></form>' +
+        '<div class="msg" id="mPg"></div><div id="gVista"></div></section>';
+    $('gDesde').value = hoy(); $('gHasta').value = hoy();
+    $('fPg').addEventListener('submit', function (e) { e.preventDefault(); programado(); });
+    $('gVista').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (!b || !PROG) return; var a = b.getAttribute('data-acc');
+      if (a === 'copiar') copiarCorreo(PROG.html, 'mPg2');
+      else if (a === 'excel') excelProgramado();
+      else if (a === 'correo') abrirCorreo(PROG.asunto);
+    });
+  }
+  async function programado() {
+    var de = $('gDesde').value, ha = $('gHasta').value;
+    if (!de || !ha) { aviso('mPg', 'Indica las dos fechas.', 'err'); return; }
+    $('bPg').disabled = true; aviso('mPg', 'Calculando…'); $('gVista').innerHTML = ''; PROG = null;
+    var d = await A.pedir('cesProgramado', { desde: de, hasta: ha });
+    $('bPg').disabled = false;
+    if (!d.success) { aviso('mPg', d.error || 'No se pudo calcular.', 'err'); return; }
+    var R = d.resumen, t = R.totales;
+    if (!t.registros) { aviso('mPg', 'No hay nada programado con esas fechas de documento.'); return; }
+    aviso('mPg', ''); PROG = { desde: d.desde, hasta: d.hasta, html: d.html, asunto: d.asunto };
+    var h = '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>' + miles(t.registros) + '</b><span>Registros</span></div><div class="kpi"><b>' + miles(t.suspensiones) + '</b><span>Suspensiones</span></div>' +
+      '<div class="kpi"><b>' + miles(t.finiquitos) + '</b><span>Finiquitos</span></div><div class="kpi"><b>' + miles(t.sin_efecto) + '</b><span>Sin efecto</span></div><div class="kpi"><b>' + miles(t.indeterminados) + '</b><span>Finiquitos a indeterminados</span></div></div>';
+    h += '<h3 class="sub">Por fecha y sector</h3><div class="tablaw"><table class="tb"><thead><tr><th>Fecha Doc.</th><th>Fundo / Sector</th><th>Rutas</th><th>Suspensiones</th><th>Finiquitos</th><th>Sin efecto</th><th>Total</th></tr></thead><tbody>' +
+      R.sectores.map(function (s) { return '<tr><td style="white-space:nowrap">' + esc(fecha(s.fecha_doc)) + '</td><td>' + esc(s.sector) + '</td><td>' + esc((s.rutas || []).join(', ') || '—') + '</td><td class="n">' + miles(s.suspensiones) + '</td><td class="n">' + miles(s.finiquitos) + '</td><td class="n">' + miles(s.sin_efecto) + '</td><td class="n"><b>' + miles(s.total) + '</b></td></tr>'; }).join('') + '</tbody></table></div>';
+    h += '<h3 class="sub">Correo del resumen</h3><div class="campo"><label for="gAsunto">Asunto</label><input id="gAsunto" type="text" readonly value="' + esc(d.asunto) + '"></div>' +
+      '<iframe class="correo" id="gMarco" title="Vista del correo" sandbox=""></iframe>' +
+      '<div class="acc"><button class="btn" type="button" data-acc="copiar">Copiar el correo</button><button class="btn ok" type="button" data-acc="excel">Descargar Excel (detalle)</button><button class="btn sec" type="button" data-acc="correo">Abrir correo nuevo</button></div>' +
+      '<p class="nota">Copia el correo, ábrelo en tu programa de correo, pega y adjunta el Excel. El envío automático desde el sistema todavía no está disponible.</p><div class="msg" id="mPg2"></div>';
+    $('gVista').innerHTML = h;
+    $('gMarco').srcdoc = '<!DOCTYPE html><html><body style="margin:12px">' + d.html + '</body></html>';
+  }
+  async function copiarCorreo(html, idMsg) {
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        var plano = document.createElement('div'); plano.innerHTML = html;
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plano.innerText || plano.textContent || ''], { type: 'text/plain' }) })]);
+        aviso(idMsg, 'Correo copiado. Pégalo en un correo nuevo.', 'ok'); return;
+      }
+    } catch (e) {}
+    try {
+      var c = document.createElement('div'); c.contentEditable = 'true'; c.style.position = 'fixed'; c.style.left = '-9999px'; c.innerHTML = html; document.body.appendChild(c);
+      var r = document.createRange(); r.selectNodeContents(c); var s = getSelection(); s.removeAllRanges(); s.addRange(r); var ok = document.execCommand('copy'); s.removeAllRanges(); document.body.removeChild(c);
+      aviso(idMsg, ok ? 'Correo copiado. Pégalo en un correo nuevo.' : 'No se pudo copiar: selecciona el texto de la vista y cópialo a mano.', ok ? 'ok' : 'err');
+    } catch (e2) { aviso(idMsg, 'No se pudo copiar: selecciona el texto de la vista y cópialo a mano.', 'err'); }
+  }
+  function abrirCorreo(asunto) { var a = document.createElement('a'); a.href = 'mailto:?subject=' + encodeURIComponent(asunto || ''); a.click(); }
+  async function excelProgramado() {
+    if (!PROG) return; aviso('mPg2', 'Preparando el Excel…');
+    var d = await A.pedir('cesExportar', { desde: PROG.desde, hasta: PROG.hasta });
+    if (!d.success) { aviso('mPg2', d.error || 'No se pudo preparar el Excel.', 'err'); return; }
+    var ok = await A.excel(d.data || [], 'Programado_' + PROG.desde + (PROG.hasta !== PROG.desde ? '_a_' + PROG.hasta : ''));
+    aviso('mPg2', ok ? 'Excel descargado: ' + plural((d.data || []).length, 'registro', 'registros') + '.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
+  }
+
+  /* ───────────────────────── RUTAS POR RETORNAR ───────────────────────── */
+  var RET = null;
+  function pintarRetornos() {
+    $('tabRetornos').innerHTML =
+      '<section class="card"><h2>Rutas por retornar (fin de suspensión)</h2>' +
+        '<form id="fRt" class="fila"><div class="campo"><label for="rDesde">Desde</label><input id="rDesde" type="date" required></div>' +
+        '<div class="campo"><label for="rDias">Días hacia adelante</label><select id="rDias"><option value="3">3 días</option><option value="7">7 días</option><option value="14">14 días</option><option value="30">30 días</option><option value="60">60 días</option></select></div>' +
+        '<button class="btn" type="submit" id="bRt">Ver retornos</button></form><div class="msg" id="mRt"></div><div id="rVista"></div></section>';
+    $('rDesde').value = hoy();
+    $('fRt').addEventListener('submit', function (e) { e.preventDefault(); retornos(); });
+    $('rVista').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (!b || !RET) return; var a = b.getAttribute('data-acc');
+      if (a === 'copiar') copiarCorreo(RET.html, 'mRt2'); else if (a === 'excel') excelRetornos(); else if (a === 'correo') abrirCorreo(RET.asunto);
+    });
+  }
+  async function retornos() {
+    $('bRt').disabled = true; aviso('mRt', 'Calculando…'); $('rVista').innerHTML = ''; RET = null;
+    var d = await A.pedir('cesRetornos', { desde: $('rDesde').value, dias: Number($('rDias').value) });
+    $('bRt').disabled = false;
+    if (!d.success) { aviso('mRt', d.error || 'No se pudo calcular.', 'err'); return; }
+    if (!d.resumen.personas) { aviso('mRt', 'No hay retornos del ' + fecha(d.desde) + ' al ' + fecha(d.hasta) + '.'); return; }
+    aviso('mRt', ''); RET = d;
+    var h = '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>' + miles(d.resumen.personas) + '</b><span>Personas</span></div><div class="kpi"><b>' + miles(d.resumen.rutas) + '</b><span>Rutas</span></div>' +
+      '<div class="kpi"><b>' + miles(d.resumen.fundos) + '</b><span>Fundos</span></div><div class="kpi"><b>' + miles(d.resumen.fechas) + '</b><span>Fechas</span></div></div>' +
+      '<p class="nota">Del ' + esc(fecha(d.desde)) + ' al ' + esc(fecha(d.hasta)) + '.</p>' +
+      '<div class="tablaw"><table class="tb"><thead><tr><th>Fecha de retorno</th><th>Fundo / Sector</th><th>Ruta</th><th>Código</th><th>Empresa</th><th>Estado de retorno</th><th>Personas</th></tr></thead><tbody>';
+    d.fechas.forEach(function (F) {
+      F.fundos.forEach(function (S) { S.rutas.forEach(function (x) {
+        var org = Object.keys(x.empresas || {}).map(function (e) { return e + (Object.keys(x.empresas).length > 1 ? ' ' + x.empresas[e] : ''); }).join(' / ');
+        h += '<tr><td style="white-space:nowrap"><b>' + esc(fecha(F.fecha)) + '</b></td><td>' + esc(S.fundo) + '</td><td>' + esc(x.ruta) + '</td><td>' + esc(x.codigo || '') + '</td><td>' + esc(org) + '</td><td>' + esc(x.estado_retorno || '') + '</td><td class="n"><b>' + miles(x.cant) + '</b></td></tr>'; }); });
+      h += '<tr class="tot"><td colspan="6" style="text-align:right">Total ' + esc(fecha(F.fecha)) + '</td><td class="n">' + miles(F.total) + '</td></tr>';
+    });
+    h += '</tbody></table></div><div class="acc"><button class="btn" type="button" data-acc="copiar">Copiar el correo</button><button class="btn ok" type="button" data-acc="excel">Descargar Excel (nominal)</button><button class="btn sec" type="button" data-acc="correo">Abrir correo nuevo</button></div><div class="msg" id="mRt2"></div>';
+    $('rVista').innerHTML = h;
+  }
+  async function excelRetornos() {
+    if (!RET) return;
+    var cab = ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO'];
+    var filas = (RET.detalle || []).map(function (x) { return [fecha(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, fecha(x.inicio_sl), fecha(x.fin_sl), x.dias == null ? '' : x.dias, x.estado_retorno || '']; });
+    var ok = await A.excelAoa([cab].concat(filas), 'Retornos', 'Retornos_' + RET.desde + '_' + RET.hasta);
+    aviso('mRt2', ok ? 'Excel descargado: ' + plural(filas.length, 'persona', 'personas') + '.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
+  }
+
+  /* ───────────────────────── MODIFICAR (desde el historial) ───────────────────────── */
+  var MOD = null;
+  function enHistorial(cont, filas) {
+    if (!CAT || !CAT.puedeProgramar || !cont) return;
+    var porId = {}; (filas || []).forEach(function (r) { porId[String(r.id)] = r; });
+    var regs = cont.querySelectorAll('.reg[data-id]');
+    for (var i = 0; i < regs.length; i++) {
+      var id = regs[i].getAttribute('data-id'); if (!porId[id]) continue;
+      var d = document.createElement('div'); d.className = 'acc';
+      d.innerHTML = '<button type="button" class="btn sec" data-mod="' + esc(id) + '">Modificar o dejar sin efecto</button><button type="button" class="linkb" data-cambios="' + esc(id) + '">Ver cambios</button>';
+      regs[i].appendChild(d);
+    }
+    if (cont._cesMod) return; cont._cesMod = true;
+    cont.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
+      if (b.hasAttribute('data-mod')) abrirMod(b, porIdActual(cont, b.getAttribute('data-mod')));
+      else if (b.hasAttribute('data-cambios')) verCambios(b);
+      else if (b.hasAttribute('data-macc')) accionMod(b.getAttribute('data-macc'));
+    });
+    cont.addEventListener('change', function (e) { if (e.target && e.target.id === 'mTipo') camposMod(); });
+    cont._filas = porId;
+  }
+  function porIdActual(cont, id) { return (cont._filas || {})[String(id)] || { id: id }; }
+  function cerrarMod() { var p = $('modPanel'); if (p && p.parentNode) p.parentNode.removeChild(p); MOD = null; }
+  function abrirMod(btn, r) {
+    cerrarMod();
+    var susp = /^SUSPENSI/i.test(String(r.estatus || ''));
+    var p = document.createElement('div'); p.className = 'modp'; p.id = 'modPanel';
+    p.innerHTML = '<div class="fila"><div class="campo"><label for="mTipo">Qué quieres hacer</label><select id="mTipo">' +
+      (String(r.estatus || '').toUpperCase() !== 'SIN EFECTO' ? '<option value="SIN_EFECTO">Dejar sin efecto</option>' : '') +
+      '<option value="CAMBIO_MEDIDA">Cambiar la medida</option>' + (susp ? '<option value="RETORNO_ANTICIPADO">Retorno anticipado</option><option value="AJUSTE_FECHAS">Ajustar fechas de la suspensión</option>' : '') +
+      '<option value="EDITAR_DATOS">Corregir fecha, fundo, ruta o código</option></select></div></div><div id="mCampos"></div>' +
+      '<div class="campo" style="margin-top:10px"><label for="mMotivo">Motivo (obligatorio)</label><input id="mMotivo" type="text" maxlength="500"></div>' +
+      '<div class="acc"><button type="button" class="btn" data-macc="ver">Ver el cambio</button><button type="button" class="btn sec" data-macc="cerrar">Cancelar</button></div><div class="msg" id="mMod"></div><div id="mVista"></div>';
+    btn.parentNode.parentNode.appendChild(p);
+    MOD = { r: r, lote: 'M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+    camposMod();
+  }
+  function camposMod() {
+    var t = $('mTipo').value, r = MOD.r, h = '';
+    if (t === 'CAMBIO_MEDIDA') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mMedida">Nueva medida</label><select id="mMedida"><option value="SUSPENSION">Suspensión</option><option value="FINIQUITO">Finiquito</option><option value="SIN EFECTO">Sin efecto</option></select></div>' +
+      '<div class="campo"><label for="mIni">Inicio (si es suspensión)</label><input id="mIni" type="date"></div><div class="campo"><label for="mFin">Fin (si es suspensión)</label><input id="mFin" type="date"></div></div>';
+    else if (t === 'RETORNO_ANTICIPADO') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mRet">Nueva fecha de retorno</label><input id="mRet" type="date"></div></div>';
+    else if (t === 'AJUSTE_FECHAS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mIni">Inicio</label><input id="mIni" type="date" value="' + esc(String(r.fecha_inicio_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="mFin">Fin</label><input id="mFin" type="date" value="' + esc(String(r.fecha_fin_sl || '').slice(0, 10)) + '"></div>' +
+      '<div class="campo"><label for="mRet">Retorno (vacío = se calcula)</label><input id="mRet" type="date"></div></div>';
+    else if (t === 'EDITAR_DATOS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mDoc">Fecha Doc.</label><input id="mDoc" type="date" value="' + esc(String(r.fecha_doc || '').slice(0, 10)) + '"></div><div class="campo"><label for="mFundo">Fundo / Zona</label><input id="mFundo" type="text" maxlength="120" list="dlFundo" value="' + esc(r.fundo_zona || '') + '"></div>' +
+      '<div class="campo"><label for="mRuta">Ruta</label><input id="mRuta" type="text" maxlength="120" value="' + esc(r.ruta || '') + '"></div><div class="campo"><label for="mCod">Código</label><input id="mCod" type="text" maxlength="40" value="' + esc(r.codigo || '') + '"></div></div>';
+    $('mCampos').innerHTML = h; $('mVista').innerHTML = ''; aviso('mMod', '');
+  }
+  function pedidoMod() {
+    var t = $('mTipo').value, v = function (id) { var e = $(id); return e ? e.value : ''; };
+    var b = { id: Number(MOD.r.id), motivo: v('mMotivo'), lote_mod: MOD.lote };
+    if (t === 'SIN_EFECTO') { b.tipo = 'CAMBIO_MEDIDA'; b.medida = 'SIN EFECTO'; }
+    else if (t === 'CAMBIO_MEDIDA') { b.tipo = t; b.medida = v('mMedida'); b.fecha_inicio_sl = v('mIni'); b.fecha_fin_sl = v('mFin'); }
+    else if (t === 'RETORNO_ANTICIPADO') { b.tipo = t; b.fecha_retorno = v('mRet'); }
+    else if (t === 'AJUSTE_FECHAS') { b.tipo = t; b.fecha_inicio_sl = v('mIni'); b.fecha_fin_sl = v('mFin'); b.fecha_retorno = v('mRet'); }
+    else { b.tipo = 'EDITAR_DATOS'; b.nuevo_fecha_doc = v('mDoc'); b.nuevo_fundo = v('mFundo'); b.nuevo_ruta = v('mRuta'); b.nuevo_codigo = v('mCod'); }
+    return b;
+  }
+  var modOcupado = false;
+  async function accionMod(a) {
+    if (a === 'cerrar') { cerrarMod(); return; }
+    if (!MOD || modOcupado) return;
+    var b = pedidoMod();
+    if (a === 'ver') {
+      if (String(b.motivo).trim().length < 5) { aviso('mMod', 'Escribe el motivo (mínimo 5 letras).', 'err'); return; }
+      modOcupado = true; aviso('mMod', 'Calculando…'); $('mVista').innerHTML = '';
+      try {
+        var d = await A.pedir('cesModificarVista', b);
+        if (!d.success) { aviso('mMod', d.error || 'No se pudo calcular.', 'err'); return; }
+        if (!d.cambios.length) { aviso('mMod', (d.omitidos[0] && d.omitidos[0].motivo) || 'No hay cambio que aplicar.', 'err'); return; }
+        aviso('mMod', '');
+        $('mVista').innerHTML = '<div class="caja a"><b>Quedará así:</b> ' + esc(d.cambios[0].resumen) + (d.avisos.length ? '<br><b>' + esc(d.avisos.join(' · ')) + '</b>' : '') +
+          '<div class="acc"><button type="button" class="btn ok" data-macc="aplicar">Aplicar el cambio</button></div></div>';
+        MOD.pedido = b;
+      } finally { modOcupado = false; }
+    } else if (a === 'aplicar' && MOD.pedido) {
+      modOcupado = true; aviso('mMod', 'Aplicando…');
+      try {
+        var r = await A.pedir('cesModificar', MOD.pedido);
+        if (!r.success) { aviso('mMod', r.error || 'No se pudo aplicar.', 'err'); return; }
+        if (!r.modificados && !r.repetido) { aviso('mMod', (r.omitidos[0] && r.omitidos[0].motivo) || 'No se aplicó ningún cambio.', 'err'); return; }
+        var dni = MOD.r.dni, nom = MOD.r.nombres; cerrarMod();
+        A.historial(dni, nom);
+      } finally { modOcupado = false; }
+    }
+  }
+  async function verCambios(btn) {
+    var id = Number(btn.getAttribute('data-cambios')), caja = btn.parentNode.parentNode, prev = caja.querySelector('.cambios');
+    if (prev) { caja.removeChild(prev); return; }
+    var c = document.createElement('div'); c.className = 'cambios msg'; c.textContent = 'Cargando cambios…'; caja.appendChild(c);
+    var d = await A.pedir('cesModificaciones', { id: id });
+    if (!d.success) { c.className = 'cambios msg err'; c.textContent = d.error || 'No se pudo leer.'; return; }
+    if (!d.data.length) { c.textContent = 'Este registro no tiene cambios registrados en este sistema.'; return; }
+    c.className = 'cambios'; c.innerHTML = '<div class="tablaw"><table class="tb"><thead><tr><th>Fecha</th><th>Usuario</th><th>Cambio</th><th>Motivo</th></tr></thead><tbody>' +
+      d.data.map(function (m) { return '<tr><td style="white-space:nowrap">' + esc(m.fecha_hora) + '</td><td>' + esc(m.usuario) + '</td><td>' + esc(m.tipo) + '</td><td>' + esc(m.motivo) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+
+  async function iniciar(api, sede) {
+    A = api; SEDE = sede || '';
+    var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    var d = await A.pedir('cesCatalogos', {});
+    if (!d.success) return;   /* sin catalogos la pantalla queda como consulta */
+    CAT = d;
+    var nav = $('tabs');
+    nav.innerHTML = TABS.map(function (t, i) { return '<button type="button" role="tab" data-tab="' + t[1] + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '">' + t[0] + '</button>'; }).join('');
+    nav.hidden = false;
+    nav.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-tab]') : null; if (b) mostrar(b.getAttribute('data-tab')); });
+    pintarProgramar(); pintarProgramado(); pintarRetornos();
+    var chip = $('chipModo'); if (chip) chip.textContent = d.puedeProgramar ? 'Consulta y programación' : 'Solo consulta';
+  }
+  window._cesProgramar = { iniciar: iniciar, enHistorial: enHistorial };
+})();

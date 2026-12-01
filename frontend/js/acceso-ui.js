@@ -24,7 +24,7 @@
   var GEN_INI = '05:30', GEN_FIN = '17:00';
   var GRUPOS = [
     { n: 'Principal', ic: '🏠', c: ['mod_dashboard', 'navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navMisEstadisticas'] },
-    { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'navCasos', 'navFusiones', 'mod_capacitaciones', 'navMantenimiento', 'navSolicitudes', 'navHoras', 'navAlmuerzos', 'navInventario', 'navPreaviso', 'navCeses', 'navCalcRemu', 'navBienestar'] },
+    { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'navCasos', 'navFusiones', 'mod_capacitaciones', 'navMantenimiento', 'navSolicitudes', 'navHoras', 'navAlmuerzos', 'navInventario', 'navPreaviso', 'navCeses', 'ces_programar', 'navCalcRemu', 'navBienestar'] },
     { n: 'Análisis y gerencia', ic: '📈', c: ['navRes', 'navEstadisticas', 'navKpis', 'navEval360'] },
     { n: 'Sistema ETI', ic: '🎓', c: ['navProgEti', 'navAppEti', 'eti_acceso', 'etiv_dashboard', 'etiv_programacion', 'etiv_registro', 'etiv_tabla', 'etiv_ranking', 'etiv_estadisticas', 'etiv_usuarios', 'etiv_mipanel'] },
     { n: 'Bienestar Social (otro sistema)', ic: '💚', c: ['bs_acceso', 'bs_admin', 'bs_ficha', 'bs_sugerencias_acceso', 'bs_quejas', 'bs_accidentes', 'bs_hostigamiento', 'bs_subsidios', 'bs_rendiciones', 'bs_panel', 'bs_estadisticas', 'bs_expediente', 'bs_auditoria', 'bs_descansos', 'bs_gestion_social', 'bs_gs_gestantes', 'bs_gs_canal', 'bs_gs_condiciones', 'bs_gs_datos', 'bs_gs_comite', 'bs_gs_adolescentes', 'bs_gs_lactario', 'bs_gs_discapacidad', 'bs_gs_lactancia'] },   /* _BS_GESTION_SOCIAL_V1 (14-nov-2026) · V5: submódulos separados */
@@ -66,6 +66,7 @@
      ['ev_acceso', 'Evaluaciones ETI: puede ingresar', '📝'],
      /* _EV_PANTALLAS_V1 (25-nov-2026): una casilla por pantalla de Evaluaciones ETI; solo quitan */
      ['ev_p_estadisticas', 'Evaluaciones ETI: Estadísticas', '📊'], ['ev_p_indicadores', 'Evaluaciones ETI: Indicadores / Dashboard', '📈'], ['ev_p_trafico', 'Evaluaciones ETI: Tráfico en vivo', '📡'], ['ev_p_evaluar', 'Evaluaciones ETI: Nueva Evaluación', '📝'], ['ev_p_qr', 'Evaluaciones ETI: Evaluación QR', '📱'], ['ev_p_encuesta', 'Evaluaciones ETI: Encuesta de satisfacción', '⭐'], ['ev_p_mis', 'Evaluaciones ETI: Evaluaciones por supervisor / Mis evaluaciones', '🗂️'], ['ev_p_cumplimiento', 'Evaluaciones ETI: Cumplimiento', '🎯'], ['ev_p_alertas', 'Evaluaciones ETI: Alertas de reforzamiento', '🔔'], ['ev_p_conectados', 'Evaluaciones ETI: Conectados', '🟢'], ['ev_p_informes', 'Evaluaciones ETI: Centro de informes', '📑'], ['ev_p_usuarios', 'Evaluaciones ETI: Usuarios', '👥'],
+     ['ces_programar', 'Finiquitos y suspensiones: programar y modificar', '📝'],   /* _CESES_PROGRAMAR_V1 (30-nov-2026): sin esta casilla el modulo es solo de consulta */
      ['cumpl_equipo', 'Alertas del equipo de Gestión Humana (cumplimiento)', '🚨'],   /* _CUMPL_EQUIPO_CASILLA_V1 (25-nov-2026) */
      ['navActividad', 'Actividad de Usuarios', '📊'], ['act_todos', 'Actividad: ver a TODOS los usuarios', '👥']].forEach(function (x) { if (!hay[x[0]]) out.push({ clave: x[0], etiqueta: x[1], ic: x[2] }); });
     return out;
@@ -92,14 +93,14 @@
         clearTimeout(t);
         var j = await r.json();
         if (j && j.success && Array.isArray(j.data) && j.data.length) {
-          return j.data.map(function (u) { return { usuario: String(u.usuario || '').toLowerCase(), nombre: u.nombre || '', rol: u.rol || '', empresa: u.empresa || '', activo: u.activo !== false }; });
+          return j.data.map(function (u) { return { usuario: String(u.usuario || '').toLowerCase(), nombre: u.nombre || '', rol: u.rol || '', empresa: u.empresa || '', sector: u.sector || '', activo: u.activo !== false }; });
         }
       }
     } catch (e) { console.warn('[_ACCESO_UI_V3] usuarios Supabase: ' + (e && e.message) + ' -> Google'); }
     var d = await apiPost({ action: 'permisosUsuarios', usuario: yo.usuario, rol: yo.rol });
     if (!d || !d.success) { await new Promise(function (r) { setTimeout(r, 1500); }); d = await apiPost({ action: 'permisosUsuarios', usuario: yo.usuario, rol: yo.rol }); }
     if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo leer la lista de usuarios');
-    return (d.usuarios || []).map(function (u) { return { usuario: String(u.usuario || '').toLowerCase(), nombre: u.nombre || '', rol: u.rol || '', empresa: u.empresa || '', activo: u.activo !== false }; });
+    return (d.usuarios || []).map(function (u) { return { usuario: String(u.usuario || '').toLowerCase(), nombre: u.nombre || '', rol: u.rol || '', empresa: u.empresa || '', sector: u.sector || '', activo: u.activo !== false }; });
   }
   async function cargarTodo(forzar) {
     if (S.cargado && !forzar) return;
@@ -122,10 +123,29 @@
     /* _ETI_PANTALLAS_V2 (26-nov-2026): sin casilla nueva guardada se muestra lo que hoy ve: apagada si la anterior (eti_p_) estaba apagada; las del equipo segun "Capacitaciones ETI (programar)"; Mi Panel y Usuarios encendidas */
     etiv_dashboard: function (p) { return p.eti_p_dashboard === false ? false : !!p.navAppEti; }, etiv_programacion: function (p) { return p.eti_p_programacion === false ? false : !!p.navAppEti; }, etiv_registro: function (p) { return p.eti_p_registro === false ? false : !!p.navAppEti; }, etiv_tabla: function (p) { return p.eti_p_tabla === false ? false : !!p.navAppEti; }, etiv_ranking: function (p) { return p.eti_p_ranking === false ? false : !!p.navAppEti; }, etiv_estadisticas: function (p) { return p.eti_p_estadisticas === false ? false : !!p.navAppEti; }, etiv_usuarios: function (p) { return p.eti_p_usuarios === false ? false : true; }, etiv_mipanel: function (p) { return p.eti_p_mipanel === false ? false : true; },
     ev_p_estadisticas: function (p) { return true; }, ev_p_indicadores: function (p) { return true; }, ev_p_trafico: function (p) { return true; }, ev_p_evaluar: function (p) { return true; }, ev_p_qr: function (p) { return true; }, ev_p_encuesta: function (p) { return true; }, ev_p_mis: function (p) { return true; }, ev_p_cumplimiento: function (p) { return true; }, ev_p_alertas: function (p) { return true; }, ev_p_conectados: function (p) { return true; }, ev_p_informes: function (p) { return true; }, ev_p_usuarios: function (p) { return true; } };   /* _ETI_PANTALLAS_V1 (25-nov-2026): sin casilla guardada salen encendidas (como hoy) */   /* _CUMPL_EQUIPO_CASILLA_V1: sin casilla guardada sale encendida (como hoy); solo tiene efecto en roles de administrador y solo cuando se guarda APAGADA */
-  function valP(p, k) { if (!p) return false; if (p[k] === undefined && DEF_BS[k]) return DEF_BS[k](p); return !!p[k]; }
+  /* _ACCESO_SIS_DEF_V1 (30-nov-2026): "ETI Capacitaciones: ingresar" y "Evaluaciones ETI: puede ingresar" SIN casilla guardada se
+     muestran como el usuario las tiene HOY en el ingreso (misma regla de index.html: aplicarVisibilidadModulos). Antes salian
+     desmarcadas aunque el usuario si veia las tarjetas, y al guardar cualquier otro cambio se le grababan en NO y las perdia.
+     Si el usuario ya tiene guardada alguna casilla de los otros sistemas (bs_, eti_, ev_), el ingreso ya se guia solo por las
+     casillas: ahi lo no guardado vale NO, y asi se muestra. Solo cambia lo que se MUESTRA al abrir; nada se graba hasta Guardar. */
+  var SOLO_RRLL_SIS = ['ovilela', 'jchavez', 'dsanchez', 'jsiancas'];
+  function defSistema(k, p, u) {
+    if (!u) return false;
+    if (p && Object.keys(p).some(function (x) { return /^(bs|eti|ev)_/.test(x); })) return false;
+    var usu = String(u.usuario || '').toLowerCase().trim(), rol = String(u.rol || '').toLowerCase().trim();
+    var adm = ['administrador', 'administrador 01', 'administrador 02', 'admin', 'admin01', 'admin02'].indexOf(rol) >= 0 || usu === 'jtimoteo';
+    var sup = rol.indexOf('supervisor') === 0, solo = SOLO_RRLL_SIS.indexOf(usu) >= 0;
+    var bien = String(u.sector || '').toUpperCase().trim() === 'BIENESTAR SOCIAL';
+    if (k === 'eti_acceso') return !solo && (adm || sup) && !(bien && !adm);
+    if (k === 'ev_acceso') return !(solo || (bien && !adm));
+    return false;
+  }
+  function valP(p, k, u) {
+    if ((k === 'eti_acceso' || k === 'ev_acceso') && (!p || p[k] === undefined)) return defSistema(k, p, u);
+    if (!p) return false; if (p[k] === undefined && DEF_BS[k]) return DEF_BS[k](p); return !!p[k]; }
   function resumenUsuario(u) {
     var p = S.permisos[u.usuario], cat = S.cat, n = 0, tot = cat.length;
-    if (p) cat.forEach(function (m) { if (valP(p, m.clave)) n++; });
+    if (p) cat.forEach(function (m) { if (valP(p, m.clave, u)) n++; });
     var h = S.horarios[u.usuario];
     return { tienePerm: !!p, n: n, tot: tot, hor: h || null };
   }
@@ -312,7 +332,7 @@
   /* ── pestaña modulos ── */
   function pintarModulos(u, r) {
     var P = $('ac3Pane'), p = S.permisos[u.usuario] || null;
-    if (!S.edit) { S.edit = {}; S.cat.forEach(function (m) { S.edit[m.clave] = valP(p, m.clave); }); }
+    if (!S.edit) { S.edit = {}; S.cat.forEach(function (m) { S.edit[m.clave] = valP(p, m.clave, u); }); }
     var otros = S.usuarios.filter(function (x) { return x.usuario !== u.usuario && S.permisos[x.usuario]; });
     P.innerHTML =
       (p ? '' : '<div class="estado gen" style="margin-bottom:12px"><span class="big">ℹ️</span><div><b>Todavía no tiene permisos definidos.</b> ' + (u.activo ? 'Si es un usuario antiguo ve el menú de siempre; si es nuevo solo ve Mi Dashboard, Mis Atenciones y Mis Estadísticas. ' : '') + 'En cuanto guardes, mandan los interruptores de abajo.</div></div>') +
@@ -331,7 +351,7 @@
     P.querySelectorAll('.mod').forEach(function (el) { el.onclick = function () { var k = el.getAttribute('data-k'); S.edit[k] = !S.edit[k]; el.classList.toggle('on', S.edit[k]); cuenta(); setDirty(true); }; });
     $('ac3Todos').onclick = function () { S.cat.forEach(function (m) { S.edit[m.clave] = true; }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.add('on'); }); cuenta(); setDirty(true); };
     $('ac3Nada').onclick = function () { S.cat.forEach(function (m) { S.edit[m.clave] = false; }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.remove('on'); }); cuenta(); setDirty(true); };
-    $('ac3Copiar').onchange = function () { var o = S.permisos[this.value]; if (!o) return; S.cat.forEach(function (m) { S.edit[m.clave] = valP(o, m.clave); }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.toggle('on', !!S.edit[el.getAttribute('data-k')]); }); cuenta(); setDirty(true); toast('Copiado de ' + this.value + ' (aún sin guardar)'); this.value = ''; };
+    $('ac3Copiar').onchange = function () { var o = S.permisos[this.value]; if (!o) return; var uo = null, vo = this.value; S.usuarios.forEach(function (x) { if (x.usuario === vo) uo = x; }); S.cat.forEach(function (m) { S.edit[m.clave] = valP(o, m.clave, uo); }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.toggle('on', !!S.edit[el.getAttribute('data-k')]); }); cuenta(); setDirty(true); toast('Copiado de ' + this.value + ' (aún sin guardar)'); this.value = ''; };
     cuenta();
     $('ac3Est').innerHTML = p ? '<span style="color:#15803d">✔ Permisos definidos: mandan estos interruptores.</span>' : '';
     $('ac3Btns').innerHTML = '<button class="btn pri" id="ac3Guardar">💾 Guardar módulos</button>';

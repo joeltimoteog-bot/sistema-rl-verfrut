@@ -180,7 +180,7 @@ module.exports = async function (context, req) {
   const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
   req._sedeU = (_uSeg && _uSeg.usuario && !_uSeg.interno) ? { usuario: _uSeg.usuario } : null;   /* _MOD_SEDE_V1 */
   let clave = '';
-  try { clave = modulo + '/' + accion + '|' + SD.vistaPedida() + '|' + JSON.stringify(req.body || {}).slice(0, 2000); } catch (e) { clave = ''; }
+  try { clave = modulo + '/' + accion + '|' + SD.vistaPedida() + '|' + JSON.stringify(req.body || {}).slice(0, modulo === 'ces' ? 200000 : 2000);   /* _CESES_PROGRAMAR_V1: en ces la clave lleva el pedido completo (un lote largo no se confunde con otro) */ } catch (e) { clave = ''; }
   if (clave && _enCurso.has(clave)) {
     try {
       const r = await _enCurso.get(clave);

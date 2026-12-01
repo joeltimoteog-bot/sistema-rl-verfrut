@@ -15,7 +15,9 @@
      _CESES_SEDE_V1 (30-nov-2026): por sede, igual que los demas modulos. El servidor entrega solo la sede del usuario
      (Olmos / Piura); quien ve las dos recibe la que eligio en el panel.
      _CESES_PADRON_V1 (30-nov-2026): la busqueda tambien mira el padron de trabajadores de Supabase (Piura: Rapel y Verfrut;
-     Olmos: cuando se cargue su padron) y muestra la ficha del trabajador aunque no tenga registros. -->
+     Olmos: cuando se cargue su padron) y muestra la ficha del trabajador aunque no tenga registros.
+     _CESES_PROGRAMAR_V1 (30-nov-2026): pestañas Programar, Programado y correo, Rutas por retornar, y Modificar desde el
+     historial (../js/ces-programar.js). El Excel sale con las 33 columnas y los titulos del sistema anterior. -->
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -82,7 +84,7 @@
 <header class="top">
   <h1>Finiquitos y suspensiones</h1>
   <span class="chip sede" id="chipSede" hidden></span>
-  <span class="chip">Solo consulta</span>
+  <span class="chip" id="chipModo">Solo consulta</span>
   <a href="dashboard.html">← Volver al panel</a>
 </header>
 
@@ -90,17 +92,20 @@
   <div class="card"><div class="msg" id="inicio">Comprobando tu acceso…</div></div>
 </main>
 
+<script src="../js/ces-programar.js?v=1"></script>
 <script>
 (function () {
   'use strict';
   var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/mod/ces/';
   var XLSX_URL = '../lib/xlsx.full.min.js';
-  var ETQ = { id: 'ID', dni: 'DNI', nombres: 'APELLIDOS Y NOMBRES', empresa: 'EMPRESA', f_inicio: 'F. INICIO', f_renovacion: 'F. RENOVACIÓN', f_termino: 'F. TÉRMINO',
-    fundo: 'FUNDO', cargo: 'CARGO', direccion: 'DIRECCIÓN', anios: 'AÑOS', meses: 'MESES', dias: 'DÍAS', estado: 'ESTADO', ruta: 'RUTA', codigo: 'CÓDIGO',
-    fundo_zona: 'FUNDO / ZONA', estatus: 'MEDIDA', semana_mes: 'SEMANA / MES', fecha_firma: 'FECHA FIRMA', mes: 'MES', anio: 'AÑO', fecha_doc: 'FECHA DOC.',
-    fecha_inicio_sl: 'INICIO SUSPENSIÓN', fecha_fin_sl: 'FIN SUSPENSIÓN', fecha_retorno: 'FECHA RETORNO', cant_dias: 'CANT. DÍAS', observacion: 'OBSERVACIÓN',
-    estado_retorno: 'ESTADO RETORNO', fecha_pago: 'FECHA PAGO', status02: 'STATUS 02', responsable_sector: 'RESPONSABLE SECTOR', apoyos: 'APOYOS',
-    horario_firma: 'HORARIO FIRMA', origen: 'ORIGEN', creado_en: 'CREADO EN' };
+  /* titulos y orden de las 33 columnas del Excel del sistema anterior (COLS_EXCEL) */
+  var COLS_EXCEL = [['DNI', 'dni'], ['NOMBRES Y APELLIDOS ', 'nombres'], ['EMPRESA', 'empresa'], ['F.INICIO', 'f_inicio'], ['F.DE RENOVACIÓN DE CONTRATO', 'f_renovacion'], ['F.DE TERMINO DE CONTRATO', 'f_termino'],
+    ['FUNDO', 'fundo'], ['CARGO', 'cargo'], ['DIRECCION', 'direccion'], ['AÑOS', 'anios'], ['MESES', 'meses'], ['DIAS', 'dias'], ['ESTADO', 'estado'], ['RUTA', 'ruta'], ['CODIGO', 'codigo'], ['FUNDO / ZONA', 'fundo_zona'], ['ESTATUS ', 'estatus'],
+    ['Semana / Mes', 'semana_mes'], ['Fecha DE FIRMA DEL Documento', 'fecha_firma'], ['MES ', 'mes'], ['AÑO', 'anio'], ['Fecha Doc.', 'fecha_doc'], ['Fecha Inicio SL', 'fecha_inicio_sl'], ['Fecha Fin SL', 'fecha_fin_sl'],
+    ['Fecha Retorno a Labores', 'fecha_retorno'], ['Cant. Días', 'cant_dias'], ['Observación', 'observacion'], ['Estado Retorno', 'estado_retorno'], ['FECHA DE PAGO ', 'fecha_pago'], ['status 02', 'status02'],
+    ['RESPONSABLE SECTOR', 'responsable_sector'], ['APOYOS', 'apoyos'], ['HORARIO FIRMA', 'horario_firma']];
+  var ETQ = { id: 'N.° de registro', origen: 'Origen', creado_en: 'Registrado el' };
+  COLS_EXCEL.forEach(function (c) { ETQ[c[1]] = c[0].trim(); });
   var PRINCIPALES = ['fecha_doc', 'empresa', 'fundo_zona', 'ruta', 'cargo', 'codigo', 'fecha_inicio_sl', 'fecha_fin_sl', 'cant_dias', 'fecha_retorno', 'observacion'];
 
   function $(id) { return document.getElementById(id); }
@@ -137,6 +142,7 @@
     var opEmp = (empresas || []).map(function (e) { return '<option>' + esc(e) + '</option>'; }).join('');
     var anios = (porAnio || []).map(function (a) { return esc(a.anio) + ': ' + miles(a.n); }).join(' · ');
     $('app').innerHTML =
+      '<nav class="tabs" id="tabs" role="tablist" hidden></nav><div id="tabConsultar">' +
       '<section class="card"><h2>Base registrada</h2>' +
         '<div class="kpis">' +
           '<div class="kpi"><b>' + miles(res.total) + '</b><span>Registros</span></div>' +
@@ -145,7 +151,7 @@
           '<div class="kpi"><b>' + miles(res.sin_efecto) + '</b><span>Sin efecto</span></div>' +
           '<div class="kpi"><b>' + miles(res.trabajadores) + '</b><span>Trabajadores</span></div>' +
         '</div>' +
-        '<p class="nota">' + (vacio ? 'Todavía no hay registros de ' + esc(SEDES[sede] || 'esta sede').replace(/^Sede/, 'la sede') + '.' : 'Fecha de documento: del ' + esc(fecha(res.desde)) + ' al ' + esc(fecha(res.hasta)) + (anios ? '. Por año — ' + anios : '') + '.') + '<br>Esta versión solo consulta la base ya registrada: aquí no se registra ni se modifica nada.</p>' +
+        '<p class="nota">' + (vacio ? 'Todavía no hay registros de ' + esc(SEDES[sede] || 'esta sede').replace(/^Sede/, 'la sede') + '.' : 'Fecha de documento: del ' + esc(fecha(res.desde)) + ' al ' + esc(fecha(res.hasta)) + (anios ? '. Por año — ' + anios : '') + '.') + '</p>' +
       '</section>' +
       '<section class="card"><h2>Buscar trabajador</h2>' +
         '<form id="fBuscar" class="fila" autocomplete="off">' +
@@ -164,7 +170,7 @@
           '<button class="btn sec" type="button" id="bContar">Contar</button>' +
           '<button class="btn ok" type="submit" id="bExp">Descargar Excel</button>' +
         '</form><div class="msg" id="mExp"></div>' +
-      '</section>';
+      '</section></div><div id="tabProgramar" class="oculto"></div><div id="tabProgramado" class="oculto"></div><div id="tabRetornos" class="oculto"></div>';
     $('fBuscar').addEventListener('submit', function (e) { e.preventDefault(); buscar(); });
     $('fExp').addEventListener('submit', function (e) { e.preventDefault(); exportar(false); });
     $('bContar').addEventListener('click', function () { exportar(true); });
@@ -220,11 +226,12 @@
       var pr = PRINCIPALES.filter(function (k) { return r[k] != null && String(r[k]).trim() !== ''; }).map(function (k) { return dato(k, r[k]); }).join('');
       var resto = Object.keys(ETQ).filter(function (k) { return PRINCIPALES.indexOf(k) < 0 && k !== 'estatus' && k !== 'dni' && k !== 'nombres' && r[k] != null && String(r[k]).trim() !== ''; }).map(function (k) { return dato(k, r[k]); }).join('');
       var idm = 'mas' + i;
-      return '<div class="reg"><div class="cab"><b>' + esc(fecha(r.fecha_doc) || 'Sin fecha de documento') + '</b><span class="tag ' + claseMedida(r.estatus) + '">' + esc(r.estatus || 'SIN MEDIDA') + '</span></div>' +
+      return '<div class="reg" data-id="' + esc(r.id) + '"><div class="cab"><b>' + esc(fecha(r.fecha_doc) || 'Sin fecha de documento') + '</b><span class="tag ' + claseMedida(r.estatus) + '">' + esc(r.estatus || 'SIN MEDIDA') + '</span></div>' +
         '<div class="datos">' + pr + '</div>' +
         (resto ? '<button type="button" class="mas" data-mas="' + idm + '" aria-expanded="false">Ver todos los datos</button><div class="datos oculto" id="' + idm + '">' + resto + '</div>' : '') + '</div>';
     }).join('');
     h.innerHTML = html;
+    try { if (window._cesProgramar) window._cesProgramar.enHistorial(h, f); } catch (e) {}
     try { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
   }
   function fichaDato(et, v) { return (v == null || String(v).trim() === '') ? '' : '<div class="dato"><small>' + esc(et) + '</small><span>' + esc(v) + '</span></div>'; }
@@ -247,6 +254,22 @@
   /* una celda que empieza con = + - @ se guarda como texto: asi Excel nunca la toma por formula */
   function celda(v) { return v == null ? '' : String(v); }
 
+  /* todas las celdas van como TEXTO: ninguna se toma por formula */
+  async function excelAoa(aoa, hoja, nombre) {
+    try { await cargarXlsx(); } catch (e) { return false; }
+    var ws = XLSX.utils.aoa_to_sheet(aoa.map(function (f) { return f.map(celda); }));
+    Object.keys(ws).forEach(function (a) { if (a.charAt(0) !== '!' && ws[a]) { ws[a].t = 's'; ws[a].v = String(ws[a].v == null ? '' : ws[a].v); delete ws[a].f; } });
+    ws['!cols'] = aoa[0].map(function (t) { return { wch: /NOMBRES|DIRECCION|Observaci/i.test(t) ? 34 : 16 }; });
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, String(hoja).slice(0, 31));
+    XLSX.writeFile(wb, nombre + '.xlsx');
+    return true;
+  }
+  /* Excel con las 33 columnas y los titulos del sistema anterior */
+  function excelRegistros(filas, nombre) {
+    var aoa = [COLS_EXCEL.map(function (c) { return c[0]; })];
+    filas.forEach(function (r) { aoa.push(COLS_EXCEL.map(function (c) { return /^(fecha_|f_)/.test(c[1]) ? fecha(r[c[1]]) : celda(r[c[1]]); })); });
+    return excelAoa(aoa, 'Programado', nombre);
+  }
   var ocupado = false;
   async function exportar(soloContar) {
     if (ocupado) return;
@@ -261,15 +284,7 @@
       if (soloContar) { aviso('mExp', miles(d.total) + (d.total === 1 ? ' registro' : ' registros') + ' en ese rango' + (d.total > d.maximo ? '. Supera el máximo por archivo (' + miles(d.maximo) + '): acorta las fechas o filtra.' : '.'), d.total > d.maximo); return; }
       var f = d.data || [];
       if (!f.length) { aviso('mExp', 'No hay registros en ese rango.'); return; }
-      try { await cargarXlsx(); } catch (e) { aviso('mExp', 'No se pudo cargar el generador de Excel. Revisa tu conexión e intenta de nuevo.', true); return; }
-      var cols = (d.columnas || Object.keys(f[0])).filter(function (k) { return k !== 'id'; });
-      var aoa = [cols.map(function (k) { return ETQ[k] || k; })];
-      f.forEach(function (r) { aoa.push(cols.map(function (k) { return /^(fecha_|f_)/.test(k) ? fecha(r[k]) : celda(r[k]); })); });
-      var ws = XLSX.utils.aoa_to_sheet(aoa);
-      Object.keys(ws).forEach(function (a) { if (a.charAt(0) !== '!' && ws[a]) { ws[a].t = 's'; ws[a].v = String(ws[a].v == null ? '' : ws[a].v); delete ws[a].f; } });
-      ws['!cols'] = cols.map(function (k) { return { wch: k === 'nombres' || k === 'direccion' || k === 'observacion' ? 34 : 16 }; });
-      var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Finiquitos y suspensiones');
-      XLSX.writeFile(wb, 'Finiquitos_y_suspensiones_' + desde + '_a_' + hasta + '.xlsx');
+      if (!(await excelRegistros(f, 'Finiquitos_y_suspensiones_' + desde + '_a_' + hasta))) { aviso('mExp', 'No se pudo cargar el generador de Excel. Revisa tu conexión e intenta de nuevo.', true); return; }
       aviso('mExp', 'Archivo descargado: ' + miles(f.length) + (f.length === 1 ? ' registro.' : ' registros.'));
     } finally { ocupado = false; $('bExp').disabled = false; $('bContar').disabled = false; }
   }
@@ -280,6 +295,7 @@
     if (d.sin_acceso) { bloqueo('Módulo no asignado', d.error); return; }
     if (!d.success || !d.resumen) { bloqueo('No se pudo abrir el módulo', d.error || 'Intenta de nuevo en unos segundos.'); return; }
     pintarBase(d.resumen, d.porAnio, d.sede, d.empresas);
+    try { if (window._cesProgramar) await window._cesProgramar.iniciar({ pedir: pedir, esc: esc, fecha: fecha, miles: miles, excel: excelRegistros, excelAoa: excelAoa, historial: historial }, d.sede); } catch (e) {}
   })();
   window._CESES_V1 = true;
 })();
