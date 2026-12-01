@@ -499,6 +499,32 @@ async function modificar_(b, cs, usuario, vistaPrevia) {
   };
   return vistaPrevia ? trabajo(pg()) : conCandado_(trabajo);
 }
+/* _CESES_RUTA_V1 (01-dic-2026): todos los suspendidos de una RUTA (por nombre de ruta o por codigo), para modificarlos de una sola
+   vez; igual que suspendidosRuta_ del sistema anterior. Por defecto solo vigentes (retorno >= hoy). Opcional: fundo, fecha de
+   retorno exacta (fila de Retornos) o Fecha Doc. (trae TODOS los registros de la ruta en esa fecha, de cualquier medida). */
+async function cesRuta(b, cs) {
+  const q = String(b.ruta == null ? '' : b.ruta).toUpperCase().trim().slice(0, 120); if (!q) return { success: false, error: 'Indica la ruta o el código' };
+  const fundo = String(b.fundo == null ? '' : b.fundo).toUpperCase().trim().slice(0, 120), fret = iso_(b.fecha_retorno), hoy = hoyLima(), todas = b.vigentes === false;
+  const tieneCod = b.codigo !== undefined && b.codigo !== null, codQ = tieneCod ? codigoTxt_(b.codigo) : null;
+  const fdoc = iso_(b.fecha_doc);
+  const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND (upper(btrim(coalesce(ruta, ''))) = $1 OR ($2::boolean AND (upper(btrim(coalesce(codigo, ''))) = $1 OR (btrim(coalesce(codigo, '')) ~ '^[0-9]+([.]0+)?$' AND $1 ~ '^[0-9]+([.]0+)?$' AND btrim(codigo)::numeric = $1::numeric)))) AND ($3::text IS NULL OR fecha_doc = $3::text) AND ($3::text IS NOT NULL OR estatus LIKE 'SUSPENSI%')
+     AND ($3::text IS NOT NULL OR $4::boolean OR coalesce(fecha_retorno, fecha_fin_sl, '') >= $5::text) ORDER BY id DESC LIMIT 20000`, [q, !tieneCod, fdoc, todas || !!fret, toISO_(addDays_(parseISO_(hoy), -2))]);
+  const out = [];
+  r.rows.forEach(x => {
+    if (!fdoc && !esSusp_(x.estatus)) return;
+    const rRuta = String(x.ruta || '').toUpperCase().trim(), rCod = codigoTxt_(x.codigo);
+    if (tieneCod) { if (rRuta !== q || !mismoCodigo_(rCod, codQ)) return; }
+    else if (rRuta !== q && !mismoCodigo_(rCod, q)) return;
+    if (fundo && String(x.fundo_zona || x.fundo || '').toUpperCase().trim() !== fundo) return;
+    if (fdoc) { if (iso_(x.fecha_doc) === fdoc) out.push(x); return; }
+    const fin = iso_(x.fecha_fin_sl), ret = iso_(x.fecha_retorno) || (fin ? toISO_(addDays_(parseISO_(fin), 1)) : null);
+    if (fret && ret !== fret) return;
+    if (!todas && !fret && (!ret || ret < hoy)) return;
+    out.push(x);
+  });
+  out.sort((a, c) => String(a.fecha_retorno || '').localeCompare(String(c.fecha_retorno || '')) || String(a.nombres || '').localeCompare(String(c.nombres || '')));
+  return { success: true, ruta: q, codigo: codQ, total: out.length, filas: out.slice(0, 500), recortado: out.length > 500 };
+}
 async function cesModificarVista(b, cs, sede, usuario) { return modificar_(b, cs, usuario, true); }
 async function cesModificar(b, cs, sede, usuario) { return modificar_(b, cs, usuario, false); }
 async function cesModificaciones(b, cs) {
@@ -622,10 +648,40 @@ async function cesRetornos(b, cs) {
   out.success = true;
   return out;
 }
-const ESCRIBEN = { cesGrabar: 1, cesModificar: 1 };
-const MSG_SIN_PROGRAMAR = 'Tu acceso a Finiquitos y suspensiones es solo de consulta. Para programar o modificar, solicítalo al Coordinador de Relaciones Laborales.';
 
-const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos };
+/* ── _CESES_CORREO_V1 (30-nov-2026): datos del correo para el envio automatico. Lo pide el Apps Script del RR.LL.
+   (ces-correo.js) con la sesion del usuario; aqui se decide quien puede y que datos van. El Apps Script solo envia. ── */
+const COLS_EXCEL = [['DNI', 'dni'], ['NOMBRES Y APELLIDOS ', 'nombres'], ['EMPRESA', 'empresa'], ['F.INICIO', 'f_inicio'], ['F.DE RENOVACIÓN DE CONTRATO', 'f_renovacion'], ['F.DE TERMINO DE CONTRATO', 'f_termino'],
+  ['FUNDO', 'fundo'], ['CARGO', 'cargo'], ['DIRECCION', 'direccion'], ['AÑOS', 'anios'], ['MESES', 'meses'], ['DIAS', 'dias'], ['ESTADO', 'estado'], ['RUTA', 'ruta'], ['CODIGO', 'codigo'], ['FUNDO / ZONA', 'fundo_zona'], ['ESTATUS ', 'estatus'],
+  ['Semana / Mes', 'semana_mes'], ['Fecha DE FIRMA DEL Documento', 'fecha_firma'], ['MES ', 'mes'], ['AÑO', 'anio'], ['Fecha Doc.', 'fecha_doc'], ['Fecha Inicio SL', 'fecha_inicio_sl'], ['Fecha Fin SL', 'fecha_fin_sl'],
+  ['Fecha Retorno a Labores', 'fecha_retorno'], ['Cant. Días', 'cant_dias'], ['Observación', 'observacion'], ['Estado Retorno', 'estado_retorno'], ['FECHA DE PAGO ', 'fecha_pago'], ['status 02', 'status02'],
+  ['RESPONSABLE SECTOR', 'responsable_sector'], ['APOYOS', 'apoyos'], ['HORARIO FIRMA', 'horario_firma']];
+const MAX_CORREO = 5000;
+const celdaX = v => v == null ? '' : String(v);
+async function cesCorreoDatos(b, cs, sede, usuario) {
+  const tipo = String(b.tipo || '');
+  if (tipo === 'programado') {
+    const p = await cesProgramado(b, cs);
+    if (!p.success) return p;
+    if (!p.resumen.totales.registros) return { success: false, error: 'No hay nada programado con esas fechas de documento.' };
+    if (p.resumen.totales.registros > MAX_CORREO) return { success: false, error: 'Hay más de ' + MAX_CORREO + ' registros en ese rango: acorta las fechas para enviarlo por correo.' };
+    const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND fecha_doc <= $2 ORDER BY fecha_doc, id LIMIT ${MAX_CORREO}`, [p.desde, p.hasta]);
+    return { success: true, tipo, asunto: p.asunto, html: p.html, hoja: 'Programado', nombre: 'Programado_' + p.desde + (p.hasta !== p.desde ? '_a_' + p.hasta : ''), cabecera: COLS_EXCEL.map(c => c[0]),
+      filas: r.rows.map(x => COLS_EXCEL.map(c => /^(fecha_|f_)/.test(c[1]) ? (iso_(x[c[1]]) ? dmy_(iso_(x[c[1]])) : celdaX(x[c[1]])) : celdaX(x[c[1]]))), total: r.rows.length, usuario };
+  }
+  if (tipo === 'retornos') {
+    const t = await cesRetornos(b, cs);
+    if (!t.success) return t;
+    if (!t.resumen.personas) return { success: false, error: 'No hay retornos en ese rango.' };
+    return { success: true, tipo, asunto: t.asunto, html: t.html, hoja: 'Retornos', nombre: 'Retornos_' + t.desde + '_' + t.hasta, cabecera: ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO'],
+      filas: t.detalle.map(x => [dmy_(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, dmy_(x.inicio_sl), dmy_(x.fin_sl), celdaX(x.dias), x.estado_retorno || ''].map(celdaX)), total: t.detalle.length, usuario };
+  }
+  return { success: false, error: 'Tipo de correo no válido.' };
+}
+const ESCRIBEN = { cesGrabar: 1, cesModificar: 1, cesCorreoDatos: 1 };
+const MSG_SIN_PROGRAMAR = 'Tu acceso a Finiquitos y suspensiones es solo de consulta. Para programar, modificar o enviar correos, solicítalo al Coordinador de Relaciones Laborales.';
+
+const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta };
 /* usuario = el del token verificado (mod/index.js). Devuelve { status, body } */
 async function atender(accion, body, usuario) {
   const fn = ACCIONES[accion];

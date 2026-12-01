@@ -18,7 +18,7 @@ if (-not (Test-Path "$RAIZ\supabase\functions\api\index.ts"))   { Alto 'Falta su
 Write-Host "`n== 1/2 Subiendo la funcion 'api' a Supabase ==" -ForegroundColor Cyan
 Push-Location $RAIZ
 try {
-  npx -y supabase@latest functions deploy api --project-ref $REF --no-verify-jwt --use-api --yes
+  npx -y supabase@3.4.0 functions deploy api --project-ref $REF --no-verify-jwt --use-api --yes
   if ($LASTEXITCODE -ne 0) { Alto 'No se pudo subir la funcion (falta "npx supabase login"?)' }
 } finally { Pop-Location }
 

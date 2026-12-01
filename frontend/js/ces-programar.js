@@ -49,7 +49,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
 .linkb{background:none;border:0;color:#0a2463;font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:8px 0;min-height:44px;text-decoration:underline}\
 @media (max-width:768px){.tabs button{flex:1 1 auto}iframe.correo{height:340px}}';
 
-  var TABS = [['Consultar', 'tabConsultar'], ['Programar', 'tabProgramar'], ['Programado y correo', 'tabProgramado'], ['Rutas por retornar', 'tabRetornos']];
+  var TABS = [['Consultar', 'tabConsultar'], ['Programar', 'tabProgramar'], ['Programado y correo', 'tabProgramado'], ['Rutas por retornar', 'tabRetornos'], ['Modificar por ruta', 'tabRuta']];
   function mostrar(id) {
     TABS.forEach(function (t) { var p = $(t[1]); if (p) p.classList.toggle('oculto', t[1] !== id); });
     var bs = $('tabs').querySelectorAll('button'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', bs[i].getAttribute('data-tab') === id ? 'true' : 'false');
@@ -186,6 +186,9 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
       if (a === 'copiar') copiarCorreo(PROG.html, 'mPg2');
       else if (a === 'excel') excelProgramado();
       else if (a === 'correo') abrirCorreo(PROG.asunto);
+      else if (a === 'enviar') pedirEnvio('g', { tipo: 'programado', desde: PROG.desde, hasta: PROG.hasta }, 'el resumen de lo programado del ' + fecha(PROG.desde) + (PROG.hasta !== PROG.desde ? ' al ' + fecha(PROG.hasta) : ''));
+      else if (a === 'enviarNo') $('gConf').classList.add('oculto');
+      else if (a === 'enviarSi') enviarCorreo('g');
     });
   }
   async function programado() {
@@ -205,9 +208,44 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     h += '<h3 class="sub">Correo del resumen</h3><div class="campo"><label for="gAsunto">Asunto</label><input id="gAsunto" type="text" readonly value="' + esc(d.asunto) + '"></div>' +
       '<iframe class="correo" id="gMarco" title="Vista del correo" sandbox=""></iframe>' +
       '<div class="acc"><button class="btn" type="button" data-acc="copiar">Copiar el correo</button><button class="btn ok" type="button" data-acc="excel">Descargar Excel (detalle)</button><button class="btn sec" type="button" data-acc="correo">Abrir correo nuevo</button></div>' +
-      '<p class="nota">Copia el correo, ábrelo en tu programa de correo, pega y adjunta el Excel. El envío automático desde el sistema todavía no está disponible.</p><div class="msg" id="mPg2"></div>';
+      '<div class="msg" id="mPg2"></div>' + cajaEnvio('g');
     $('gVista').innerHTML = h;
     $('gMarco').srcdoc = '<!DOCTYPE html><html><body style="margin:12px">' + d.html + '</body></html>';
+  }
+  /* ── _CESES_CORREO_V1: envio automatico. La pantalla solo manda el pedido (tipo y fechas) y los destinatarios;
+     el contenido lo arma el servidor y lo envia el Apps Script del RR.LL. (accion cesCorreoEnviar) ── */
+  function cajaEnvio(pre) {
+    if (!CAT.puedeProgramar) return '';
+    var g = function (k) { try { return localStorage.getItem('rl_ces_' + k) || ''; } catch (e) { return ''; } };
+    return '<h3 class="sub">Enviar por correo</h3><div class="fila"><div class="campo" style="flex:2 1 260px"><label for="' + pre + 'Para">Para (correos @unifrutti.com, separados por coma)</label><input id="' + pre + 'Para" type="text" maxlength="600" autocomplete="off" value="' + esc(g('para')) + '"></div>' +
+      '<div class="campo" style="flex:2 1 260px"><label for="' + pre + 'Cc">Con copia (opcional)</label><input id="' + pre + 'Cc" type="text" maxlength="600" autocomplete="off" value="' + esc(g('cc')) + '"></div>' +
+      '<button class="btn" type="button" data-acc="enviar">Enviar por correo</button></div>' +
+      '<div class="caja a oculto" id="' + pre + 'Conf"></div><div class="msg" id="' + pre + 'Env"></div>';
+  }
+  var enviando = false;
+  function pedirEnvio(pre, pedido, texto) {
+    var para = $(pre + 'Para').value.trim(), cc = $(pre + 'Cc').value.trim();
+    if (!para) { aviso(pre + 'Env', 'Escribe al menos un destinatario en "Para".', 'err'); return; }
+    aviso(pre + 'Env', '');
+    var c = $(pre + 'Conf');
+    c.innerHTML = 'Se enviará <b>' + esc(texto) + '</b> a <b>' + esc(para) + '</b>' + (cc ? ' con copia a <b>' + esc(cc) + '</b>' : '') + ', con el Excel adjunto. ¿Confirmas?' +
+      '<div class="acc"><button class="btn ok" type="button" data-acc="enviarSi">Sí, enviar</button><button class="btn sec" type="button" data-acc="enviarNo">No</button></div>';
+    c.classList.remove('oculto'); c._pedido = Object.assign({ action: 'cesCorreoEnviar', para: para, cc: cc }, pedido);
+  }
+  async function enviarCorreo(pre) {
+    var c = $(pre + 'Conf'); if (enviando || !c || !c._pedido) return;
+    var api = ''; try { api = sessionStorage.getItem('api') || ''; } catch (e) {}
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(api)) { aviso(pre + 'Env', 'No se encontró la dirección de envío. Vuelve a ingresar al sistema e intenta de nuevo.', 'err'); return; }
+    enviando = true; var b = c.querySelector('button[data-acc="enviarSi"]'); if (b) b.disabled = true; aviso(pre + 'Env', 'Enviando el correo…');
+    try {
+      var d = null;
+      try { var r = await fetch(api, { method: 'POST', body: JSON.stringify(c._pedido) }); d = await r.json(); } catch (e) { d = null; }
+      if (!d) { aviso(pre + 'Env', 'No se pudo confirmar el envío. Antes de reintentar, revisa si el correo llegó.', 'err'); if (b) b.disabled = false; return; }
+      if (!d.success) { aviso(pre + 'Env', d.error || 'No se pudo enviar el correo.', 'err'); if (b) b.disabled = false; return; }
+      try { localStorage.setItem('rl_ces_para', c._pedido.para); localStorage.setItem('rl_ces_cc', c._pedido.cc); } catch (e) {}
+      c.classList.add('oculto'); c._pedido = null;
+      aviso(pre + 'Env', 'Correo enviado a ' + (d.para || []).join(', ') + ((d.cc || []).length ? ' (copia: ' + d.cc.join(', ') + ')' : '') + ' con ' + plural(d.registros, 'registro', 'registros') + ' en el adjunto.' + (d.nota ? ' ' + d.nota : ''), 'ok');
+    } finally { enviando = false; }
   }
   async function copiarCorreo(html, idMsg) {
     try {
@@ -244,7 +282,11 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     $('fRt').addEventListener('submit', function (e) { e.preventDefault(); retornos(); });
     $('rVista').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (!b || !RET) return; var a = b.getAttribute('data-acc');
+      if (a === 'ruta') { irARuta({ ruta: b.getAttribute('data-ruta'), codigo: b.getAttribute('data-cod'), fundo: b.getAttribute('data-fundo'), fecha_retorno: b.getAttribute('data-ret') }); return; }
       if (a === 'copiar') copiarCorreo(RET.html, 'mRt2'); else if (a === 'excel') excelRetornos(); else if (a === 'correo') abrirCorreo(RET.asunto);
+      else if (a === 'enviar') pedirEnvio('r', { tipo: 'retornos', desde: RET.desde, dias: RET.dias }, 'las rutas por retornar del ' + fecha(RET.desde) + ' al ' + fecha(RET.hasta));
+      else if (a === 'enviarNo') $('rConf').classList.add('oculto');
+      else if (a === 'enviarSi') enviarCorreo('r');
     });
   }
   async function retornos() {
@@ -257,14 +299,15 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     var h = '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>' + miles(d.resumen.personas) + '</b><span>Personas</span></div><div class="kpi"><b>' + miles(d.resumen.rutas) + '</b><span>Rutas</span></div>' +
       '<div class="kpi"><b>' + miles(d.resumen.fundos) + '</b><span>Fundos</span></div><div class="kpi"><b>' + miles(d.resumen.fechas) + '</b><span>Fechas</span></div></div>' +
       '<p class="nota">Del ' + esc(fecha(d.desde)) + ' al ' + esc(fecha(d.hasta)) + '.</p>' +
-      '<div class="tablaw"><table class="tb"><thead><tr><th>Fecha de retorno</th><th>Fundo / Sector</th><th>Ruta</th><th>Código</th><th>Empresa</th><th>Estado de retorno</th><th>Personas</th></tr></thead><tbody>';
+      '<div class="tablaw"><table class="tb"><thead><tr><th>Fecha de retorno</th><th>Fundo / Sector</th><th>Ruta</th><th>Código</th><th>Empresa</th><th>Estado de retorno</th><th>Personas</th>' + (CAT.puedeProgramar ? '<th></th>' : '') + '</tr></thead><tbody>';
     d.fechas.forEach(function (F) {
       F.fundos.forEach(function (S) { S.rutas.forEach(function (x) {
         var org = Object.keys(x.empresas || {}).map(function (e) { return e + (Object.keys(x.empresas).length > 1 ? ' ' + x.empresas[e] : ''); }).join(' / ');
-        h += '<tr><td style="white-space:nowrap"><b>' + esc(fecha(F.fecha)) + '</b></td><td>' + esc(S.fundo) + '</td><td>' + esc(x.ruta) + '</td><td>' + esc(x.codigo || '') + '</td><td>' + esc(org) + '</td><td>' + esc(x.estado_retorno || '') + '</td><td class="n"><b>' + miles(x.cant) + '</b></td></tr>'; }); });
-      h += '<tr class="tot"><td colspan="6" style="text-align:right">Total ' + esc(fecha(F.fecha)) + '</td><td class="n">' + miles(F.total) + '</td></tr>';
+        h += '<tr><td style="white-space:nowrap"><b>' + esc(fecha(F.fecha)) + '</b></td><td>' + esc(S.fundo) + '</td><td>' + esc(x.ruta) + '</td><td>' + esc(x.codigo || '') + '</td><td>' + esc(org) + '</td><td>' + esc(x.estado_retorno || '') + '</td><td class="n"><b>' + miles(x.cant) + '</b></td>' +
+          (CAT.puedeProgramar ? '<td><button type="button" class="btn sec" data-acc="ruta" data-ruta="' + esc(x.ruta) + '" data-cod="' + esc(x.codigo || '') + '" data-fundo="' + esc(S.fundo) + '" data-ret="' + esc(F.fecha) + '">Modificar ruta</button></td>' : '') + '</tr>'; }); });
+      h += '<tr class="tot"><td colspan="6" style="text-align:right">Total ' + esc(fecha(F.fecha)) + '</td><td class="n">' + miles(F.total) + '</td>' + (CAT.puedeProgramar ? '<td></td>' : '') + '</tr>';
     });
-    h += '</tbody></table></div><div class="acc"><button class="btn" type="button" data-acc="copiar">Copiar el correo</button><button class="btn ok" type="button" data-acc="excel">Descargar Excel (nominal)</button><button class="btn sec" type="button" data-acc="correo">Abrir correo nuevo</button></div><div class="msg" id="mRt2"></div>';
+    h += '</tbody></table></div><div class="acc"><button class="btn" type="button" data-acc="copiar">Copiar el correo</button><button class="btn ok" type="button" data-acc="excel">Descargar Excel (nominal)</button><button class="btn sec" type="button" data-acc="correo">Abrir correo nuevo</button></div><div class="msg" id="mRt2"></div>' + cajaEnvio('r');
     $('rVista').innerHTML = h;
   }
   async function excelRetornos() {
@@ -273,6 +316,113 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     var filas = (RET.detalle || []).map(function (x) { return [fecha(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, fecha(x.inicio_sl), fecha(x.fin_sl), x.dias == null ? '' : x.dias, x.estado_retorno || '']; });
     var ok = await A.excelAoa([cab].concat(filas), 'Retornos', 'Retornos_' + RET.desde + '_' + RET.hasta);
     aviso('mRt2', ok ? 'Excel descargado: ' + plural(filas.length, 'persona', 'personas') + '.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
+  }
+
+  /* ───────────────────────── MODIFICAR POR RUTA (_CESES_RUTA_V1, 01-dic-2026) ─────────────────────────
+     Todos los registros de una ruta de una sola vez: retorno anticipado, ajuste de fechas, sin efecto, cambio de medida
+     o correccion de Fecha Doc. / fundo / ruta / codigo. Siempre: buscar -> elegir -> ver el cambio -> aplicar. */
+  var RUTA = null, rutaOcupado = false;
+  function pintarRuta() {
+    var P = $('tabRuta'); if (!P) return;
+    if (!CAT.puedeProgramar) { P.innerHTML = '<section class="card"><h2>Modificar por ruta</h2><div class="caja a">Tu acceso a este módulo es solo de consulta.</div></section>'; return; }
+    P.innerHTML = '<section class="card"><h2>Modificar una ruta completa</h2>' +
+      '<form id="fRu" class="fila" autocomplete="off"><div class="campo"><label for="uRuta">Ruta o código</label><input id="uRuta" type="text" maxlength="120" required></div>' +
+      '<div class="campo"><label for="uFundo">Fundo / Zona (opcional)</label><input id="uFundo" type="text" maxlength="120" list="dlFundo"></div>' +
+      '<div class="campo"><label for="uDoc">Fecha Doc. (opcional)</label><input id="uDoc" type="date"></div>' +
+      '<button class="btn" type="submit" id="bRu">Buscar</button></form>' +
+      '<p class="nota">Sin Fecha Doc. trae a los suspendidos vigentes de la ruta (los que aún no retornan). Con Fecha Doc. trae todos los registros de la ruta en esa fecha, de cualquier medida, para corregirlos.</p>' +
+      '<div class="msg" id="mRu"></div><div id="uVista"></div></section>';
+    $('fRu').addEventListener('submit', function (e) { e.preventDefault(); buscarRuta({ ruta: $('uRuta').value, fundo: $('uFundo').value, fecha_doc: $('uDoc').value }); });
+    $('uVista').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-uacc]') : null; if (!b) return; var a = b.getAttribute('data-uacc');
+      if (a === 'todos' || a === 'ninguno') { var cs = $('uVista').querySelectorAll('input[data-id]'); for (var i = 0; i < cs.length; i++) cs[i].checked = a === 'todos'; contarRuta(); limpiarVistaRuta(); }
+      else if (a === 'ver') verRuta(); else if (a === 'aplicar') aplicarRuta();
+    });
+    $('uVista').addEventListener('change', function (e) { if (!e.target) return; if (e.target.id === 'uTipo') camposRuta(); else if (e.target.hasAttribute && e.target.hasAttribute('data-id')) { contarRuta(); limpiarVistaRuta(); } });
+    $('uVista').addEventListener('input', function (e) { if (e.target && /^um/.test(e.target.id || '')) limpiarVistaRuta(); });
+  }
+  function irARuta(f) { mostrar('tabRuta'); if (!$('uRuta')) return; $('uRuta').value = f.ruta || ''; $('uFundo').value = f.fundo || ''; $('uDoc').value = ''; buscarRuta(f); }
+  var nRuta = 0;
+  async function buscarRuta(f) {
+    var yo = ++nRuta, ped = { ruta: String(f.ruta || '').trim() };
+    if (!ped.ruta) { aviso('mRu', 'Escribe la ruta o el código.', 'err'); return; }
+    if (f.fundo) ped.fundo = f.fundo; if (f.fecha_doc) ped.fecha_doc = f.fecha_doc; if (f.fecha_retorno) ped.fecha_retorno = f.fecha_retorno;
+    if (f.codigo !== undefined && f.codigo !== null && f.fecha_retorno) ped.codigo = f.codigo;   /* desde Retornos: ruta + codigo exacto (un solo carro) */
+    $('bRu').disabled = true; aviso('mRu', 'Buscando…'); $('uVista').innerHTML = ''; RUTA = null;
+    var d = await A.pedir('cesRuta', ped);
+    if (yo !== nRuta) return;
+    $('bRu').disabled = false;
+    if (!d.success) { aviso('mRu', d.error || 'No se pudo buscar.', 'err'); return; }
+    if (!d.total) { aviso('mRu', ped.fecha_doc ? 'No hay registros de esa ruta con esa Fecha Doc.' : 'No hay suspendidos vigentes en esa ruta.'); return; }
+    aviso('mRu', '');
+    RUTA = { ped: ped, filas: d.filas, lote: 'R' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+    var haySusp = d.filas.some(function (r) { return /^SUSPENSI/i.test(String(r.estatus || '')); });
+    var h = '<h3 class="sub">' + esc(d.ruta) + (ped.codigo !== undefined && ped.codigo !== '' ? ' · código ' + esc(ped.codigo) : '') + (ped.fundo ? ' · ' + esc(String(ped.fundo).toUpperCase()) : '') + (ped.fecha_retorno ? ' · retorno ' + esc(fecha(ped.fecha_retorno)) : '') + (ped.fecha_doc ? ' · Fecha Doc. ' + esc(fecha(ped.fecha_doc)) : '') + ' — ' + plural(d.total, 'registro', 'registros') + '</h3>' +
+      (d.recortado ? '<div class="caja a">Se muestran los primeros 500. Afina con fundo o Fecha Doc.</div>' : '') +
+      '<div class="acc"><button type="button" class="linkb" data-uacc="todos">Marcar todos</button><button type="button" class="linkb" data-uacc="ninguno">Quitar todos</button><span class="msg" id="uCuenta" style="margin:0;align-self:center"></span></div>' +
+      '<div class="tablaw"><table class="tb"><thead><tr><th></th><th>DNI</th><th>Trabajador</th><th>Medida</th><th>Fecha Doc.</th><th>Ruta</th><th>Cód.</th><th>Inicio</th><th>Fin</th><th>Retorno</th><th>Días</th></tr></thead><tbody>' +
+      d.filas.map(function (r) { return '<tr><td><input type="checkbox" data-id="' + esc(r.id) + '" checked aria-label="Incluir a ' + esc(r.nombres) + '" style="width:22px;height:22px;min-height:0"></td><td>' + esc(r.dni) + '</td><td>' + esc(r.nombres) + '</td><td><span class="tag ' + (r.estatus === 'FINIQUITO' ? 't-f' : r.estatus === 'SIN EFECTO' ? 't-x' : 't-s') + '">' + esc(r.estatus || '—') + '</span></td>' +
+        '<td style="white-space:nowrap">' + esc(fecha(r.fecha_doc)) + '</td><td>' + esc(r.ruta || '') + '</td><td>' + esc(r.codigo || '') + '</td><td style="white-space:nowrap">' + esc(fecha(r.fecha_inicio_sl) || '—') + '</td><td style="white-space:nowrap">' + esc(fecha(r.fecha_fin_sl) || '—') + '</td><td style="white-space:nowrap">' + esc(fecha(r.fecha_retorno) || '—') + '</td><td class="n">' + esc(r.cant_dias == null ? '—' : r.cant_dias) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="modp"><div class="fila"><div class="campo"><label for="uTipo">Qué quieres hacer con los marcados</label><select id="uTipo">' +
+        (haySusp ? '<option value="RETORNO_ANTICIPADO">Retorno anticipado</option><option value="AJUSTE_FECHAS">Ajustar fechas de la suspensión</option>' : '') +
+        '<option value="EDITAR_DATOS">Corregir fecha, fundo, ruta o código</option><option value="SIN_EFECTO">Dejar sin efecto</option><option value="CAMBIO_MEDIDA">Cambiar la medida</option></select></div></div><div id="uCampos"></div>' +
+        '<div class="campo" style="margin-top:10px"><label for="uMotivo">Motivo (obligatorio)</label><input id="uMotivo" type="text" maxlength="500"></div>' +
+        '<div class="acc"><button type="button" class="btn" data-uacc="ver">Ver el cambio</button></div><div class="msg" id="mRu2"></div><div id="uCambio"></div></div>';
+    $('uVista').innerHTML = h; camposRuta(); contarRuta();
+  }
+  function marcadosRuta() { var cs = $('uVista').querySelectorAll('input[data-id]'), o = []; for (var i = 0; i < cs.length; i++) if (cs[i].checked) o.push(Number(cs[i].getAttribute('data-id'))); return o; }
+  function contarRuta() { var c = $('uCuenta'); if (c) c.textContent = plural(marcadosRuta().length, 'marcado', 'marcados'); }
+  function limpiarVistaRuta() { var c = $('uCambio'); if (c) c.innerHTML = ''; if (RUTA) RUTA.pedido = null; }
+  function camposRuta() {
+    var t = $('uTipo').value, r = RUTA.filas[0] || {}, h = '';
+    if (t === 'RETORNO_ANTICIPADO') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umRet">Nueva fecha de retorno</label><input id="umRet" type="date"></div></div>';
+    else if (t === 'AJUSTE_FECHAS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umIni">Inicio</label><input id="umIni" type="date" value="' + esc(String(r.fecha_inicio_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="umFin">Fin</label><input id="umFin" type="date" value="' + esc(String(r.fecha_fin_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="umRet">Retorno (vacío = se calcula)</label><input id="umRet" type="date"></div></div>';
+    else if (t === 'CAMBIO_MEDIDA') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umMedida">Nueva medida</label><select id="umMedida"><option value="SUSPENSION">Suspensión</option><option value="FINIQUITO">Finiquito</option><option value="SIN EFECTO">Sin efecto</option></select></div><div class="campo"><label for="umIni">Inicio (si es suspensión)</label><input id="umIni" type="date"></div><div class="campo"><label for="umFin">Fin (si es suspensión)</label><input id="umFin" type="date"></div></div>';
+    else if (t === 'EDITAR_DATOS') h = '<p class="nota" style="margin-top:10px">Llena solo lo que cambia; lo que dejes vacío queda como está.</p><div class="fila"><div class="campo"><label for="umDoc">Nueva Fecha Doc.</label><input id="umDoc" type="date"></div><div class="campo"><label for="umFundo">Nuevo fundo / zona</label><input id="umFundo" type="text" maxlength="120" list="dlFundo"></div>' +
+      '<div class="campo"><label for="umRuta">Nueva ruta</label><input id="umRuta" type="text" maxlength="120"></div><div class="campo"><label for="umCod">Nuevo código</label><input id="umCod" type="text" maxlength="40"></div></div>';
+    $('uCampos').innerHTML = h; limpiarVistaRuta(); aviso('mRu2', '');
+  }
+  function pedidoRuta() {
+    var t = $('uTipo').value, v = function (id) { var e = $(id); return e ? e.value : ''; };
+    var b = { ids: marcadosRuta(), motivo: v('uMotivo'), lote_mod: RUTA.lote };
+    if (t === 'SIN_EFECTO') { b.tipo = 'CAMBIO_MEDIDA'; b.medida = 'SIN EFECTO'; }
+    else if (t === 'CAMBIO_MEDIDA') { b.tipo = t; b.medida = v('umMedida'); b.fecha_inicio_sl = v('umIni'); b.fecha_fin_sl = v('umFin'); }
+    else if (t === 'RETORNO_ANTICIPADO') { b.tipo = t; b.fecha_retorno = v('umRet'); }
+    else if (t === 'AJUSTE_FECHAS') { b.tipo = t; b.fecha_inicio_sl = v('umIni'); b.fecha_fin_sl = v('umFin'); b.fecha_retorno = v('umRet'); }
+    else { b.tipo = 'EDITAR_DATOS'; b.nuevo_fecha_doc = v('umDoc'); b.nuevo_fundo = v('umFundo'); b.nuevo_ruta = v('umRuta'); b.nuevo_codigo = v('umCod'); }
+    return b;
+  }
+  function omitidosHtml(om) {
+    if (!om || !om.length) return '';
+    var g = {}; om.forEach(function (o) { g[o.motivo] = (g[o.motivo] || 0) + 1; });
+    return '<br><b>No se cambian ' + miles(om.length) + ':</b> ' + Object.keys(g).map(function (m) { return esc(m) + ' (' + g[m] + ')'; }).join(' · ');
+  }
+  async function verRuta() {
+    if (!RUTA || rutaOcupado) return;
+    var b = pedidoRuta();
+    if (!b.ids.length) { aviso('mRu2', 'Marca al menos un registro.', 'err'); return; }
+    if (String(b.motivo).trim().length < 5) { aviso('mRu2', 'Escribe el motivo (mínimo 5 letras).', 'err'); return; }
+    rutaOcupado = true; aviso('mRu2', 'Calculando…'); $('uCambio').innerHTML = '';
+    try {
+      var d = await A.pedir('cesModificarVista', b);
+      if (!d.success) { aviso('mRu2', d.error || 'No se pudo calcular.', 'err'); return; }
+      aviso('mRu2', '');
+      if (!d.cambios.length) { $('uCambio').innerHTML = '<div class="caja r"><b>No hay ningún cambio que aplicar.</b>' + omitidosHtml(d.omitidos) + '</div>'; return; }
+      RUTA.pedido = b;
+      $('uCambio').innerHTML = '<div class="caja a"><b>Se cambiarán ' + plural(d.cambios.length, 'registro', 'registros') + '.</b> Ejemplo: ' + esc(d.cambios[0].nombres || '') + ' — ' + esc(d.cambios[0].resumen) +
+        (d.avisos.length ? '<br><b>' + esc(d.avisos.slice(0, 5).join(' · ')) + '</b>' : '') + omitidosHtml(d.omitidos) +
+        '<div class="acc"><button type="button" class="btn ok" data-uacc="aplicar">Aplicar a ' + plural(d.cambios.length, 'registro', 'registros') + '</button></div></div>';
+    } finally { rutaOcupado = false; }
+  }
+  async function aplicarRuta() {
+    if (!RUTA || !RUTA.pedido || rutaOcupado) return;
+    rutaOcupado = true; aviso('mRu2', 'Aplicando…'); var bt = $('uCambio').querySelector('button[data-uacc="aplicar"]'); if (bt) bt.disabled = true;
+    try {
+      var r = await A.pedir('cesModificar', RUTA.pedido);
+      if (!r.success) { aviso('mRu2', r.error || 'No se pudo aplicar. Vuelve a pulsar "Ver el cambio": lo ya aplicado no se repite.', 'err'); if (bt) bt.disabled = false; return; }
+      var txt = r.repetido ? 'Este cambio ya estaba aplicado (' + plural(r.modificados, 'registro', 'registros') + ').' : 'Cambio aplicado a ' + plural(r.modificados, 'registro', 'registros') + '.';
+      $('uVista').innerHTML = '<div class="caja v"><b>' + esc(txt) + '</b>' + omitidosHtml(r.omitidos) + '</div>'; RUTA = null; aviso('mRu', '');
+    } finally { rutaOcupado = false; }
   }
 
   /* ───────────────────────── MODIFICAR (desde el historial) ───────────────────────── */
@@ -383,7 +533,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     nav.innerHTML = TABS.map(function (t, i) { return '<button type="button" role="tab" data-tab="' + t[1] + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '">' + t[0] + '</button>'; }).join('');
     nav.hidden = false;
     nav.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-tab]') : null; if (b) mostrar(b.getAttribute('data-tab')); });
-    pintarProgramar(); pintarProgramado(); pintarRetornos();
+    pintarProgramar(); pintarProgramado(); pintarRetornos(); pintarRuta();
     var chip = $('chipModo'); if (chip) chip.textContent = d.puedeProgramar ? 'Consulta y programación' : 'Solo consulta';
   }
   window._cesProgramar = { iniciar: iniciar, enHistorial: enHistorial };
