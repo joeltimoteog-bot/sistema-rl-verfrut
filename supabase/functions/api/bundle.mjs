@@ -80133,6 +80133,24 @@ var require_mod_ces = __commonJS({
       return { filas, estado };
     }
 
+    /* _CESES_SEXO_V1 (2-dic-2026, Joel): los Excel llevan el sexo (F / M) que figura en el padron. No se guarda en la tabla de
+       ceses: se lee del padron al exportar, solo para los DNI que el usuario ya esta viendo. Quien ya no esta en el padron sale vacio. */
+    async function sexoDe_(dnis) {
+      const out = {}, formas = {};
+      (dnis || []).forEach(d => { const k = dni8(d); if (/^\d{8}$/.test(k)) { formas[k] = 1; formas[k.replace(/^0+/, '') || '0'] = 1; } });
+      const lista = Object.keys(formas);
+      if (!lista.length) return out;
+      for (const p of PADRONES) {
+        try {
+          if (p.sede === 'OLMOS') { const ex = await pg().query('SELECT to_regclass($1) IS NOT NULL AS hay', [p.tabla]); if (!(ex.rows[0] && ex.rows[0].hay)) continue; }
+          const r = await pg().query(`SELECT btrim(dni::text) AS dni, upper(btrim(sexo::text)) AS sexo FROM ${p.tabla} WHERE btrim(dni::text) = ANY($1::text[])`, [lista]);
+          r.rows.forEach(f => { const k = dni8(f.dni); if ((f.sexo === 'F' || f.sexo === 'M') && !out[k]) out[k] = f.sexo; });
+        } catch (e) { /* sin padron o sin la columna: el sexo sale vacio, lo demas no se afecta */ }
+      }
+      return out;
+    }
+    async function conSexo_(filas) { const m = await sexoDe_(filas.map(x => x.dni)); filas.forEach(x => { x.sexo = m[dni8(x.dni)] || ''; }); return filas; }
+
     async function cesBuscar(b, cs, sede) {
       const q = String(b.q == null ? '' : b.q).trim();
       if (!q) return { success: false, error: 'Escribe un DNI o un nombre.' };
@@ -80172,7 +80190,7 @@ var require_mod_ces = __commonJS({
       const d8 = ('00000000' + d).slice(-8);
       const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND dni = $1 ORDER BY fecha_doc DESC NULLS LAST, id DESC LIMIT ${MAX_HISTORIAL}`, [d8]);
       const pad = await buscarPadron(sede, 'btrim(dni::text) = ANY($1::text[])', [[d8, d]], 3);
-      return { success: true, data: conSede_(r.rows), trabajador: pad.filas[0] || null, padron: pad.estado };
+      return { success: true, data: await conSexo_(conSede_(r.rows)), trabajador: pad.filas[0] || null, padron: pad.estado };
     }
     async function cesExportar(b, cs) {
       const desde = String(b.desde || '').trim(), hasta = String(b.hasta || '').trim();
@@ -80191,7 +80209,7 @@ var require_mod_ces = __commonJS({
       if (b.soloContar === true) return { success: true, total: tot, maximo: MAX_EXPORTAR };
       if (tot > MAX_EXPORTAR) return { success: false, total: tot, maximo: MAX_EXPORTAR, error: 'Ese rango tiene ' + tot + ' registros; el máximo por archivo es ' + MAX_EXPORTAR + '. Acorta las fechas o filtra por medida o empresa.' };
       const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${w.join(' AND ')} ORDER BY fecha_doc, fundo_zona, ruta, nombres, id`, v);
-      return { success: true, total: tot, columnas: COLS, data: conSede_(r.rows) };
+      return { success: true, total: tot, columnas: COLS, data: await conSexo_(conSede_(r.rows)) };
     }
 
     /* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -80693,6 +80711,7 @@ var require_mod_ces = __commonJS({
       const out = { desde: ini, hasta: lim, dias, resumen: { personas: nominal.length, rutas, fechas: fechas.length, fundos: Object.keys(porFundo).length }, fechas,
         por_fundo: Object.keys(porFundo).sort().map(f => ({ fundo: f, cant: porFundo[f] })), por_empresa: Object.keys(porEmp).sort().map(e => ({ empresa: e, cant: porEmp[e] })),
         detalle: nominal.sort((a, b) => a.retorno.localeCompare(b.retorno) || a.fundo.localeCompare(b.fundo) || a.ruta.localeCompare(b.ruta) || a.codigo.localeCompare(b.codigo, 'es', { numeric: true }) || String(a.nombres || '').localeCompare(String(b.nombres || ''))) };
+      await conSexo_(out.detalle);   /* _CESES_SEXO_V1 */
       let h = '';
       if (!fechas.length) h = '<b>RUTAS POR RETORNAR (' + dmy_(ini) + ' al ' + dmy_(lim) + ')</b><br>Sin retornos programados en el rango.<br><br>';
       else { h = '<b>RUTAS POR RETORNAR (' + dmy_(ini) + ' al ' + dmy_(lim) + ') — ' + out.resumen.personas + ' persona(s) en ' + rutas + ' ruta(s)</b><table style="border-collapse:collapse;font-family:Tahoma;font-size:10pt;margin:6px 0 14px;"><tr><th ' + TH + '>Fecha retorno</th><th ' + TH + '>Fundo / Sector</th><th ' + TH + '>Ruta</th><th ' + TH + '>Código</th><th ' + TH + '>Organización</th><th ' + TH + '>Personas</th></tr>';
@@ -80723,15 +80742,15 @@ var require_mod_ces = __commonJS({
         if (!p.resumen.totales.registros) return { success: false, error: 'No hay nada programado con esas fechas de documento.' };
         if (p.resumen.totales.registros > MAX_CORREO) return { success: false, error: 'Hay más de ' + MAX_CORREO + ' registros en ese rango: acorta las fechas para enviarlo por correo.' };
         const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND fecha_doc <= $2 ORDER BY fecha_doc, id LIMIT ${MAX_CORREO}`, [p.desde, p.hasta]);
-        return { success: true, tipo, asunto: p.asunto, html: p.html, hoja: 'Programado', nombre: 'Programado_' + p.desde + (p.hasta !== p.desde ? '_a_' + p.hasta : ''), cabecera: COLS_EXCEL.map(c => c[0]).concat(['SEDE']),
-          filas: r.rows.map(x => COLS_EXCEL.map(c => /^(fecha_|f_)/.test(c[1]) ? (iso_(x[c[1]]) ? dmy_(iso_(x[c[1]])) : celdaX(x[c[1]])) : celdaX(x[c[1]])).concat([sedeFila_(x.empresa)])), total: r.rows.length, usuario };
+        return { success: true, tipo, asunto: p.asunto, html: p.html, hoja: 'Programado', nombre: 'Programado_' + p.desde + (p.hasta !== p.desde ? '_a_' + p.hasta : ''), cabecera: COLS_EXCEL.map(c => c[0]).concat(['SEDE', 'SEXO']),
+          filas: (await conSexo_(r.rows)).map(x => COLS_EXCEL.map(c => /^(fecha_|f_)/.test(c[1]) ? (iso_(x[c[1]]) ? dmy_(iso_(x[c[1]])) : celdaX(x[c[1]])) : celdaX(x[c[1]])).concat([sedeFila_(x.empresa), x.sexo || ''])), total: r.rows.length, usuario };
       }
       if (tipo === 'retornos') {
         const t = await cesRetornos(b, cs);
         if (!t.success) return t;
         if (!t.resumen.personas) return { success: false, error: 'No hay retornos en ese rango.' };
-        return { success: true, tipo, asunto: t.asunto, html: t.html, hoja: 'Retornos', nombre: 'Retornos_' + t.desde + '_' + t.hasta, cabecera: ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO', 'SEDE'],
-          filas: t.detalle.map(x => [dmy_(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, dmy_(x.inicio_sl), dmy_(x.fin_sl), celdaX(x.dias), x.estado_retorno || '', x.sede].map(celdaX)), total: t.detalle.length, usuario };
+        return { success: true, tipo, asunto: t.asunto, html: t.html, hoja: 'Retornos', nombre: 'Retornos_' + t.desde + '_' + t.hasta, cabecera: ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO', 'SEDE', 'SEXO'],
+          filas: t.detalle.map(x => [dmy_(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, dmy_(x.inicio_sl), dmy_(x.fin_sl), celdaX(x.dias), x.estado_retorno || '', x.sede, x.sexo || ''].map(celdaX)), total: t.detalle.length, usuario };
       }
       return { success: false, error: 'Tipo de correo no válido.' };
     }
