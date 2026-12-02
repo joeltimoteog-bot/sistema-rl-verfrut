@@ -1,0 +1,47 @@
+/* ═══ rl-movil-paginas.css — _MOVIL_V2 (02-dic-2026, pedido de Joel) — las otras páginas del Sistema RR.LL. en celular ═══
+   Mismo criterio que rl-movil.css (panel): en un celular estas páginas medían más que la pantalla (barra superior,
+   tarjetas y rejillas de ancho fijo) y había que deslizar a la derecha. Aquí SOLO hay reglas para pantallas de hasta
+   768 px: en computadora nada cambia. Solo presentación: no toca datos ni consultas.
+   Páginas: almuerzos, estadisticas, estadisticas-atenciones, evaluacion360, mantenimiento, resumen, usuarios.
+   Apagar en una página: quitar la etiqueta <link> de este archivo. */
+@media (max-width: 768px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .main, .content, .wrap, .container { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  /* barra superior */
+  .topbar { padding: 10px 12px; gap: 6px 8px; min-width: 0; flex-wrap: wrap; height: auto; min-height: 50px; }
+  .topbar > * { min-width: 0; }
+  .tb-t { font-size: 15px; line-height: 1.1; min-width: 0; }
+  .tb-r { flex-shrink: 1; min-width: 0; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .tb-f { font-size: 10.5px; line-height: 1.2; }
+  .emp-b { padding: 3px 8px; letter-spacing: .5px; }
+  .content { padding: 14px 12px; }
+  /* rejillas y filas flexibles: que cada hijo pueda encogerse */
+  .content [style*="grid"] > *, .content [style*="display:flex"] > *, .content [style*="display: flex"] > * { min-width: 0; }
+  .card, .card-h { min-width: 0; max-width: 100%; }
+  .card-h { flex-wrap: wrap; gap: 8px; }
+  /* tablas: deslizar dentro de su caja, no toda la página */
+  .tw, .table-wrap, .tabla-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  canvas { max-width: 100% !important; }
+  /* ventanas */
+  .modal { max-width: calc(100vw - 16px) !important; box-sizing: border-box; }
+  .modal input, .modal select, .modal textarea { max-width: 100%; box-sizing: border-box; font-size: 16px; }
+  /* ajustes por página */
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }            /* almuerzos */
+  .kpi { min-width: 0; padding: 11px 12px; }
+  .card > div:has(> table) { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .top { flex-wrap: wrap; padding: 10px 12px; gap: 8px; }                           /* estadisticas-atenciones */
+  .top > * { min-width: 0; }
+  .top-sp { display: none; }
+  .top-t { font-size: 16px; }
+  .tabs { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }               /* mantenimiento */
+  .tabs .tab { flex: 1 1 45%; min-width: 0; white-space: normal; }
+  .sg { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }              /* resumen */
+  .sc { min-width: 0; padding: 12px; gap: 8px; }
+  .sc > div { min-width: 0; }
+  .sc-l { overflow-wrap: anywhere; }
+  .card-h > div { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+}
+@media (max-width: 480px) {
+  .tb-f { display: none; }
+  .top-user #uNombre { display: none; }   /* queda la inicial; el nombre ya esta en el panel */
+}
