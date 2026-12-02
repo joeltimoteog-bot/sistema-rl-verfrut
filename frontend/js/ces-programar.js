@@ -47,7 +47,14 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
 .modp{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px;margin-top:10px}\
 .reg .acc{margin-top:6px}\
 .linkb{background:none;border:0;color:#0a2463;font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:8px 0;min-height:44px;text-decoration:underline}\
-@media (max-width:768px){.tabs button{flex:1 1 auto}iframe.correo{height:340px}}';
+.h3e{margin:16px 0 6px;font-size:15px}\
+.kpie{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0}.kpie div{border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc}.kpie b{display:block;font-size:22px;color:#0a2463}.kpie span{font-size:12px;color:#475569}\
+.leye{font-size:12px;color:#475569;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.leye i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:6px}\
+.barrase{display:flex;align-items:flex-end;gap:6px;height:190px;border-bottom:1px solid #cbd5e1;padding-top:8px;overflow-x:auto}\
+.bse{flex:1 1 0;min-width:22px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}.bse .pila{width:70%;display:flex;flex-direction:column;border-radius:4px 4px 0 0;overflow:hidden;min-height:0}.bse .ne{font-size:11px;font-weight:700;color:#0f172a}.bse .fe{font-size:10px;color:#64748b;margin-top:3px;white-space:nowrap}\
+.tbin input{width:100%;min-width:110px;font:inherit;font-size:13px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;min-height:36px}\
+@media (max-width:768px){.tabs button{flex:1 1 auto}iframe.correo{height:340px}.kpie{grid-template-columns:repeat(2,1fr)}.barrase{gap:3px}.bse .fe{font-size:9px}\
+.tbin thead{display:none}.tbin,.tbin tbody,.tbin tr,.tbin td{display:block;width:100%;box-sizing:border-box}.tb.tbin{min-width:0}.tbin td.n{text-align:left}.tbin tr{border-bottom:2px solid #e2e8f0;padding:8px 10px}.tbin td{border:0;padding:3px 0}.tbin td.n:before{content:"Registros: "}.tbin input{min-width:0}.tbin .btn{width:100%}}';
 
   var TABS = [['Consultar', 'tabConsultar'], ['Programar', 'tabProgramar'], ['Programado y correo', 'tabProgramado'], ['Rutas por retornar', 'tabRetornos'], ['Modificar por ruta', 'tabRuta']];
   function mostrar(id) {
@@ -453,7 +460,8 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     for (var i = 0; i < regs.length; i++) {
       var id = regs[i].getAttribute('data-id'); if (!porId[id]) continue;
       var d = document.createElement('div'); d.className = 'acc';
-      d.innerHTML = '<button type="button" class="btn sec" data-mod="' + esc(id) + '">Modificar o dejar sin efecto</button><button type="button" class="linkb" data-cambios="' + esc(id) + '">Ver cambios</button>';
+      d.innerHTML = '<button type="button" class="btn sec" data-mod="' + esc(id) + '">Modificar o dejar sin efecto</button><button type="button" class="linkb" data-cambios="' + esc(id) + '">Ver cambios</button>' +
+        (CAT.puedeEliminar ? '<button type="button" class="linkb" style="color:#b91c1c" data-elim="' + esc(id) + '">Eliminar</button>' : '');
       regs[i].appendChild(d);
     }
     if (cont._cesMod) return; cont._cesMod = true;
@@ -461,6 +469,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
       var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.hasAttribute('data-mod')) abrirMod(b, porIdActual(cont, b.getAttribute('data-mod')));
       else if (b.hasAttribute('data-cambios')) verCambios(b);
+      else if (b.hasAttribute('data-elim') && CAT.puedeEliminar) abrirEliminar(b);
       else if (b.hasAttribute('data-macc')) accionMod(b.getAttribute('data-macc'));
     });
     cont.addEventListener('change', function (e) { if (e.target && e.target.id === 'mTipo') camposMod(); });
@@ -590,6 +599,129 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     aviso('mCm2', ok ? 'Excel descargado.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
   }
 
+  /* ───────────────────────── ESTADÍSTICAS (_CESES_FALTANTES_V1) ───────────────────────── */
+  var EST = null, COL_EST = { finiquitos: '#b91c1c', suspensiones: '#d97706', sin_efecto: '#64748b' };
+  function pintarEstadisticas() {
+    var P = $('tabEstadisticas'); if (!P) return;
+    var elegir = CAT.comparativo ? '<div class="campo"><label for="eSede">Sede</label><select id="eSede"><option value="">Las dos sedes</option><option value="PIURA">Piura</option><option value="OLMOS">Olmos</option></select></div>' : '';
+    P.innerHTML = '<section class="card"><h2>Estadísticas</h2><form id="fEs" class="fila">' + elegir + '<button class="btn" type="submit" id="bEs">Calcular</button></form>' +
+      '<p class="nota">Solo cantidades de tu sede, por fecha de documento: últimas 12 semanas y últimos 30 días; retornos de los próximos 14 días.</p><div class="msg" id="mEs"></div><div id="eVista"></div></section>';
+    $('fEs').addEventListener('submit', function (e) { e.preventDefault(); estadisticas(); });
+    $('eVista').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (b && EST && b.getAttribute('data-acc') === 'excelE') excelEstadisticas(); });
+  }
+  function tablaTipos(titulo, campo, filas) {
+    if (!filas.length) return '';
+    var h = '<h3 class="h3e">' + titulo + '</h3><div class="tablaw"><table class="tb"><thead><tr><th>' + (campo === 'fundo' ? 'Fundo / Zona' : 'Empresa') + '</th><th>Finiquitos</th><th>Suspensiones</th><th>Sin efecto</th><th>Total</th></tr></thead><tbody>';
+    filas.forEach(function (x) { h += '<tr><td>' + esc(x[campo]) + '</td><td class="n">' + miles(x.finiquitos) + '</td><td class="n">' + miles(x.suspensiones) + '</td><td class="n">' + miles(x.sin_efecto) + '</td><td class="n"><b>' + miles(x.finiquitos + x.suspensiones + x.sin_efecto) + '</b></td></tr>'; });
+    return h + '</tbody></table></div>';
+  }
+  async function estadisticas() {
+    $('bEs').disabled = true; aviso('mEs', 'Calculando…'); $('eVista').innerHTML = ''; EST = null;
+    var d = await A.pedir('cesEstadisticas', { sede: $('eSede') ? $('eSede').value : '' });
+    $('bEs').disabled = false;
+    if (!d.success) { aviso('mEs', d.error || 'No se pudo calcular.', 'err'); return; }
+    aviso('mEs', ''); EST = d;
+    var t = d.totales30, max = 1;
+    d.semanas.forEach(function (s) { max = Math.max(max, s.finiquitos + s.suspensiones + s.sin_efecto); });
+    var h = '<p class="nota">Vista: ' + esc(d.vista === 'TODO' ? 'las dos sedes' : (NOM_SEDE[d.vista] || d.vista)) + '. Últimos 30 días por Fecha Doc.: del ' + esc(fecha(d.rango.dias30_desde)) + ' al ' + esc(fecha(d.rango.hasta)) + '.</p>' +
+      '<div class="kpie"><div><b>' + miles(t.finiquitos) + '</b><span>Finiquitos (30 días)</span></div><div><b>' + miles(t.suspensiones) + '</b><span>Suspensiones (30 días)</span></div>' +
+      '<div><b>' + miles(t.sin_efecto) + '</b><span>Sin efecto (30 días)</span></div><div><b>' + miles(d.retornos14) + '</b><span>Retornos próximos 14 días</span></div></div>' +
+      '<h3 class="h3e">Últimas 12 semanas (semana que empieza el lunes)</h3><div class="leye"><i style="background:' + COL_EST.finiquitos + '"></i>Finiquitos <i style="background:' + COL_EST.suspensiones + '"></i>Suspensiones <i style="background:' + COL_EST.sin_efecto + '"></i>Sin efecto</div><div class="barrase">';
+    d.semanas.forEach(function (s) {
+      var tot = s.finiquitos + s.suspensiones + s.sin_efecto, alto = Math.round(tot / max * 140);
+      h += '<div class="bse" title="Semana del ' + esc(fecha(s.semana)) + ': ' + tot + '"><span class="ne">' + (tot ? miles(tot) : '') + '</span><div class="pila" style="height:' + alto + 'px">' +
+        ['sin_efecto', 'suspensiones', 'finiquitos'].map(function (k) { return s[k] ? '<div style="flex:' + s[k] + ';background:' + COL_EST[k] + '"></div>' : ''; }).join('') +
+        '</div><span class="fe">' + esc(fecha(s.semana).slice(0, 5)) + '</span></div>';
+    });
+    h += '</div>' + tablaTipos('Últimos 30 días por fundo', 'fundo', d.por_fundo) + tablaTipos('Últimos 30 días por empresa', 'empresa', d.por_empresa);
+    if (!(t.finiquitos + t.suspensiones + t.sin_efecto)) h += '<div class="caja a">No hay nada programado en los últimos 30 días.</div>';
+    var conRet = d.retornos.filter(function (x) { return x.n; });
+    h += '<h3 class="h3e">Retornos de suspensión, próximos 14 días</h3>' + (conRet.length ? '<div class="tablaw"><table class="tb"><thead><tr><th>Fecha</th><th>Retornan</th></tr></thead><tbody>' +
+      conRet.map(function (x) { return '<tr><td>' + esc(fecha(x.fecha)) + '</td><td class="n">' + miles(x.n) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="nota">No hay retornos en los próximos 14 días.</p>');
+    h += '<div class="acc"><button class="btn ok" type="button" data-acc="excelE">Descargar Excel</button></div><div class="msg" id="mEs2"></div>';
+    $('eVista').innerHTML = h;
+    try { var bz = $('eVista').querySelector('.barrase'); if (bz) bz.scrollLeft = bz.scrollWidth; } catch (e) {}   /* si no caben, se ven primero las semanas recientes */
+  }
+  async function excelEstadisticas() {
+    var d = EST; if (!d) return;
+    var aoa = [['ESTADÍSTICAS FINIQUITOS Y SUSPENSIONES', d.vista === 'TODO' ? 'PIURA Y OLMOS' : d.vista, 'al ' + fecha(d.hoy)], [], ['SEMANA (LUNES)', 'FINIQUITOS', 'SUSPENSIONES', 'SIN EFECTO', 'TOTAL']];
+    d.semanas.forEach(function (s) { aoa.push([fecha(s.semana), s.finiquitos, s.suspensiones, s.sin_efecto, s.finiquitos + s.suspensiones + s.sin_efecto]); });
+    aoa.push([]); aoa.push(['FUNDO / ZONA (30 DÍAS)', 'FINIQUITOS', 'SUSPENSIONES', 'SIN EFECTO', 'TOTAL']);
+    d.por_fundo.forEach(function (x) { aoa.push([x.fundo, x.finiquitos, x.suspensiones, x.sin_efecto, x.finiquitos + x.suspensiones + x.sin_efecto]); });
+    aoa.push([]); aoa.push(['EMPRESA (30 DÍAS)', 'FINIQUITOS', 'SUSPENSIONES', 'SIN EFECTO', 'TOTAL']);
+    d.por_empresa.forEach(function (x) { aoa.push([x.empresa, x.finiquitos, x.suspensiones, x.sin_efecto, x.finiquitos + x.suspensiones + x.sin_efecto]); });
+    aoa.push([]); aoa.push(['FECHA DE RETORNO', 'RETORNAN']);
+    d.retornos.forEach(function (x) { aoa.push([fecha(x.fecha), x.n]); });
+    var ok = await A.excelAoa(aoa, 'Estadisticas', 'Estadisticas_finiquitos_' + d.hoy);
+    aviso('mEs2', ok ? 'Excel descargado.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
+  }
+
+  /* ───────────────────────── FIRMAS Y RESPONSABLES (_CESES_FALTANTES_V1) ───────────────────────── */
+  function inp(id, v, extra) { var e = extra || '', m = /aria-label="([^"]*)"/.exec(e); if (m && !/placeholder=/.test(e)) e += ' placeholder="' + m[1] + '"'; return '<input id="' + id + '" value="' + esc(v || '') + '" maxlength="200"' + e + '>'; }
+  function pintarFirmas() {
+    var P = $('tabFirmas'); if (!P) return;
+    P.innerHTML = '<section class="card"><h2>Responsables por fundo</h2><p class="nota">Se usan en el correo de lo programado cuando la fecha no tiene firmas propias.</p><div class="msg" id="mRe"></div><div id="fyRVista"></div></section>' +
+      '<section class="card"><h2>Firmas por Fecha Doc. y sector</h2><form id="fFi" class="fila"><div class="campo"><label for="fiDoc">Fecha Doc.</label><input id="fiDoc" type="date" required></div>' +
+      '<button class="btn" type="submit" id="bFi">Ver sectores</button></form><div class="msg" id="mFi"></div><div id="fVista"></div></section>';
+    $('fiDoc').value = hoy();
+    $('fFi').addEventListener('submit', function (e) { e.preventDefault(); cargarFirmas(true); });
+    P.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-gr],button[data-gf]') : null; if (!b) return;
+      if (b.hasAttribute('data-gr')) guardarResp(b); else guardarFirma(b);
+    });
+    cargarFirmas(false);
+  }
+  async function cargarFirmas(soloFirmas) {
+    var fd = $('fiDoc').value; if (!soloFirmas) aviso('mRe', 'Cargando…'); $('bFi').disabled = true; aviso('mFi', 'Cargando…');
+    var d = await A.pedir('cesFirmas', { fecha_doc: fd });
+    $('bFi').disabled = false;
+    if (!d.success) { aviso('mFi', d.error || 'No se pudo cargar.', 'err'); if (!soloFirmas) aviso('mRe', d.error || 'No se pudo cargar.', 'err'); return; }
+    aviso('mFi', '');
+    if (!soloFirmas) {
+      aviso('mRe', '');
+      $('fyRVista').innerHTML = '<div class="tablaw"><table class="tb tbin"><thead><tr><th>Fundo</th><th>Analista</th><th>Correo analista</th><th>Supervisor</th><th>Correo supervisor</th><th></th></tr></thead><tbody>' +
+        d.responsables.map(function (x, i) { return '<tr data-fundo="' + esc(x.fundo) + '"><td><b>' + esc(x.fundo) + '</b></td><td>' + inp('fyrA' + i, x.analista, ' aria-label="Analista"') + '</td><td>' + inp('fyrCA' + i, x.correo_analista, ' type="email" aria-label="Correo analista"') +
+          '</td><td>' + inp('fyrS' + i, x.supervisor, ' aria-label="Supervisor"') + '</td><td>' + inp('fyrCS' + i, x.correo_supervisor, ' type="email" aria-label="Correo supervisor"') + '</td><td><button type="button" class="btn sec" data-gr="' + i + '">Guardar</button></td></tr>'; }).join('') +
+        '</tbody></table></div>';
+    }
+    $('fVista').innerHTML = !d.firmas.length ? '<div class="caja a">No hay nada programado de tu sede con Fecha Doc. ' + esc(fecha(d.fecha_doc)) + '.</div>' :
+      '<p class="nota">Fecha Doc. ' + esc(fecha(d.fecha_doc)) + '. Si dejas vacío el responsable, el correo usa al supervisor del fundo.</p><div class="tablaw"><table class="tb tbin"><thead><tr><th>Sector</th><th>Registros</th><th>Responsable</th><th>Apoyos</th><th>Horario</th><th>Sector reasignado</th><th></th></tr></thead><tbody>' +
+      d.firmas.map(function (x, i) { return '<tr data-sector="' + esc(x.sector) + '" data-fd="' + esc(d.fecha_doc) + '"><td><b>' + esc(x.sector) + '</b></td><td class="n">' + miles(x.registros) + '</td><td>' + inp('fyfR' + i, x.responsable, ' aria-label="Responsable"') +
+        '</td><td>' + inp('fyfA' + i, x.apoyos, ' aria-label="Apoyos"') + '</td><td>' + inp('fyfH' + i, x.horario, ' aria-label="Horario" placeholder="Ej. 7:00 a 13:00"') + '</td><td>' + inp('fyfS' + i, x.sector_reasignado, ' aria-label="Sector reasignado"') +
+        '</td><td><button type="button" class="btn sec" data-gf="' + i + '">Guardar</button></td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  async function guardarResp(b) {
+    var i = b.getAttribute('data-gr'), tr = b.closest('tr'); b.disabled = true; aviso('mRe', 'Guardando…');
+    var d = await A.pedir('cesResponsableGuardar', { fundo: tr.getAttribute('data-fundo'), analista: $('fyrA' + i).value, correo_analista: $('fyrCA' + i).value, supervisor: $('fyrS' + i).value, correo_supervisor: $('fyrCS' + i).value });
+    b.disabled = false; aviso('mRe', d.success ? 'Guardado: ' + d.fundo + '.' : (d.error || 'No se pudo guardar.'), d.success ? 'ok' : 'err');
+  }
+  async function guardarFirma(b) {
+    var i = b.getAttribute('data-gf'), tr = b.closest('tr'); b.disabled = true; aviso('mFi', 'Guardando…');
+    var d = await A.pedir('cesFirmaGuardar', { fecha_doc: tr.getAttribute('data-fd'), sector: tr.getAttribute('data-sector'), responsable: $('fyfR' + i).value, apoyos: $('fyfA' + i).value, horario: $('fyfH' + i).value, sector_reasignado: $('fyfS' + i).value });
+    b.disabled = false; aviso('mFi', d.success ? 'Guardado: ' + d.sector + ' del ' + fecha(d.fecha_doc) + '.' : (d.error || 'No se pudo guardar.'), d.success ? 'ok' : 'err');
+  }
+
+  /* ───────────────────────── ELIMINAR REGISTRO (solo el Coordinador; _CESES_FALTANTES_V1) ───────────────────────── */
+  function abrirEliminar(btn) {
+    var id = btn.getAttribute('data-elim'), reg = btn.closest('.reg'), viejo = $('elimPanel'); if (viejo && viejo.parentNode) viejo.parentNode.removeChild(viejo);
+    var p = document.createElement('div'); p.className = 'caja r'; p.id = 'elimPanel';
+    p.innerHTML = '<b>Eliminar este registro</b><p style="margin:6px 0">Se borra de la programación. Antes se guarda una copia completa en la bitácora de cambios.</p>' +
+      '<div class="campo"><label for="elMot">Motivo (obligatorio)</label><input id="elMot" maxlength="500" placeholder="Ej. registro duplicado"></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:700"><input type="checkbox" id="elOk" style="width:22px;height:22px;min-height:0;flex:0 0 22px;margin:0"> Confirmo que quiero eliminar este registro</label>' +
+      '<div class="acc"><button type="button" class="btn rojo" id="elSi" data-id="' + esc(id) + '">Eliminar</button><button type="button" class="btn sec" id="elNo">Cancelar</button></div><div class="msg" id="mEl"></div>';
+    reg.appendChild(p);
+    $('elNo').addEventListener('click', function () { p.parentNode.removeChild(p); });
+    $('elSi').addEventListener('click', async function () {
+      var mot = $('elMot').value.trim();
+      if (mot.length < 5) { aviso('mEl', 'Escribe el motivo (mínimo 5 letras).', 'err'); return; }
+      if (!$('elOk').checked) { aviso('mEl', 'Marca la casilla de confirmación.', 'err'); return; }
+      this.disabled = true; aviso('mEl', 'Eliminando…');
+      var d = await A.pedir('cesEliminar', { id: this.getAttribute('data-id'), motivo: mot });
+      if (!d.success) { this.disabled = false; aviso('mEl', d.error || 'No se pudo eliminar.', 'err'); return; }
+      reg.innerHTML = '<div class="caja v">Registro eliminado (' + esc(d.resumen || '') + '). La copia quedó en la bitácora de cambios.</div>';
+    });
+  }
+
   async function iniciar(api, sede) {
     A = api; SEDE = sede || '';
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -597,11 +729,14 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     if (!d.success) return;   /* sin catalogos la pantalla queda como consulta */
     CAT = d;
     if (d.comparativo && $('tabComparativo') && !TABS.some(function (t) { return t[1] === 'tabComparativo'; })) TABS.push(['Comparativo', 'tabComparativo']);   /* _CESES_COMPARATIVO_V1: solo quien ve las dos sedes */
+    if ($('tabEstadisticas') && !TABS.some(function (t) { return t[1] === 'tabEstadisticas'; })) TABS.push(['Estadísticas', 'tabEstadisticas']);   /* _CESES_FALTANTES_V1 */
+    if (d.puedeProgramar && $('tabFirmas') && !TABS.some(function (t) { return t[1] === 'tabFirmas'; })) TABS.push(['Firmas y responsables', 'tabFirmas']);
     var nav = $('tabs');
     nav.innerHTML = TABS.map(function (t, i) { return '<button type="button" role="tab" data-tab="' + t[1] + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '">' + t[0] + '</button>'; }).join('');
     nav.hidden = false;
     nav.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-tab]') : null; if (b) mostrar(b.getAttribute('data-tab')); });
     pintarProgramar(); pintarProgramado(); pintarRetornos(); pintarRuta(); if (d.comparativo) pintarComparativo();
+    pintarEstadisticas(); if (d.puedeProgramar) pintarFirmas();
     var chip = $('chipModo'); if (chip) chip.textContent = d.puedeProgramar ? 'Consulta y programación' : 'Solo consulta';
   }
   window._cesProgramar = { iniciar: iniciar, enHistorial: enHistorial };

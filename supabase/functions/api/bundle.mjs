@@ -80506,7 +80506,7 @@ var require_mod_ces = __commonJS({
       const f = await pg().query(`SELECT upper(btrim(fundo_zona)) AS v, count(*)::int AS n FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND coalesce(btrim(fundo_zona), '') <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 60`, [desde]);
       let prog = false; try { prog = await puedeProgramar(usuario); } catch (e) { prog = false; }
       const fundosSede = {}; sedesDe_(sede).forEach(x => { fundosSede[x] = FUNDOS_SEDE[x].slice(); });   /* _CESES_SEDE_LOTE_V1 */
-      return { success: true, fundos: f.rows.map(x => x.v).sort(), fundosSede, comparativo: sede === 'TODO', puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
+      return { success: true, fundos: f.rows.map(x => x.v).sort(), fundosSede, comparativo: sede === 'TODO', puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, puedeEliminar: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
         topes: { dias_suspension: DIAS_MAX_SUSPENSION, dias_anual: DIAS_SUSP_ACUM_ANUAL, max_lote: MAX_LOTE } };
     }
     async function cesValidar(b, cs, sede, usuario) {
@@ -80858,7 +80858,7 @@ var require_mod_ces = __commonJS({
       return { success: true, desde: R.desde, hasta: R.hasta, sedes, porMes: Object.keys(pm).sort().map(k => pm[k]) };
     }
 
-    const ESCRIBEN = { cesGrabar: 1, cesModificar: 1, cesCorreoDatos: 1 };
+    const ESCRIBEN = { cesGrabar: 1, cesModificar: 1, cesCorreoDatos: 1, cesResponsableGuardar: 1, cesFirmaGuardar: 1, cesEliminar: 1 };
     const MSG_SIN_PROGRAMAR = 'Tu acceso a Finiquitos y suspensiones es solo de consulta. Para programar, modificar o enviar correos, solicítalo al Coordinador de Relaciones Laborales.';
 
     /* ═══ _CESES_ALERTAS_V1 (02-dic-2026, pedido de Joel) — alertas diarias de Finiquitos y suspensiones dentro del RR.LL.
@@ -80949,7 +80949,94 @@ var require_mod_ces = __commonJS({
       return { status: 200, body: { success: true, fecha: hoyLima(), sedes, fuente: 'supabase' } };
     }
 
-    const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta, cesComparativo, cesAlertas };
+    /* ═══ _CESES_FALTANTES_V1 (02-dic-2026, pedido de Joel): lo que faltaba pasar del sistema anterior ═══
+       · cesEstadisticas: ultimas 12 semanas (por Fecha Doc.), ultimos 30 dias por fundo y por empresa, retornos de los proximos 14 dias.
+         Solo conteos, de la sede del usuario (alcance general puede elegir una sede).
+       · cesFirmas / cesResponsableGuardar / cesFirmaGuardar: responsables por fundo y firmas por Fecha Doc. y sector (las que van en
+         el correo de lo programado). Guardar exige la casilla ces_programar. Solo fundos / sectores de la sede del usuario.
+       · cesEliminar: borra un registro. SOLO jtimoteo. Motivo obligatorio. Antes de borrar se guarda la copia completa del registro
+         en rl.ces_modificaciones (tipo ELIMINAR, columna "antes"), para poder recuperarlo. ═══ */
+    function lunesISO_(iso) { const d = parseISO_(iso); if (!d) return null; return toISO_(addDays_(d, -((d.getUTCDay() + 6) % 7))); }
+    function vistaSede_(b, sede) { return sede === 'TODO' && (b.sede === 'PIURA' || b.sede === 'OLMOS') ? b.sede : sede; }
+    async function cesEstadisticas(b, cs, sede) {
+      const s = vistaSede_(b, sede), c2 = condSede(s), hoy = hoyLima(), lun = lunesISO_(hoy);
+      const desde12 = toISO_(addDays_(parseISO_(lun), -77)), desde30 = toISO_(addDays_(parseISO_(hoy), -29)), hasta14 = toISO_(addDays_(parseISO_(hoy), 14));
+      const TIPO = "CASE WHEN upper(estatus) = 'FINIQUITO' THEN 'finiquitos' WHEN upper(estatus) LIKE 'SUSPENSI%' THEN 'suspensiones' WHEN upper(estatus) = 'SIN EFECTO' THEN 'sin_efecto' END";
+      const r = await pg().query(`SELECT fecha_doc, ${TIPO} AS tipo, upper(coalesce(nullif(btrim(fundo_zona), ''), nullif(btrim(fundo), ''), '(SIN FUNDO)')) AS fundo,
+          upper(coalesce(nullif(btrim(empresa), ''), '(SIN EMPRESA)')) AS empresa, count(*)::int AS n
+        FROM rl.ces_programacion WHERE ${c2} AND fecha_doc >= $1 AND fecha_doc <= $2 GROUP BY 1, 2, 3, 4`, [desde12, hoy]);
+      const sem = {}; for (let i = 0; i < 12; i++) { const w = toISO_(addDays_(parseISO_(lun), -7 * (11 - i))); sem[w] = { semana: w, finiquitos: 0, suspensiones: 0, sin_efecto: 0 }; }
+      const fundos = {}, emps = {}, tot30 = { finiquitos: 0, suspensiones: 0, sin_efecto: 0 };
+      r.rows.forEach(x => {
+        if (!x.tipo) return; const fd = iso_(x.fecha_doc); if (!fd) return;
+        const w = lunesISO_(fd); if (sem[w]) sem[w][x.tipo] += x.n;
+        if (fd >= desde30) {
+          const F = fundos[x.fundo] = fundos[x.fundo] || { fundo: x.fundo, finiquitos: 0, suspensiones: 0, sin_efecto: 0 }; F[x.tipo] += x.n;
+          const E = emps[x.empresa] = emps[x.empresa] || { empresa: x.empresa, finiquitos: 0, suspensiones: 0, sin_efecto: 0 }; E[x.tipo] += x.n;
+          tot30[x.tipo] += x.n;
+        }
+      });
+      const rr = await pg().query(`SELECT fecha_retorno, fecha_fin_sl FROM rl.ces_programacion WHERE ${c2} AND upper(estatus) LIKE 'SUSPENSI%'
+         AND (fecha_retorno >= $1 OR (coalesce(fecha_retorno, '') = '' AND fecha_fin_sl >= $2))`, [hoy, toISO_(addDays_(parseISO_(hoy), -1))]);
+      const ret = {}; for (let i = 0; i <= 14; i++) ret[toISO_(addDays_(parseISO_(hoy), i))] = 0;
+      rr.rows.forEach(x => { const t = retornoAl_(x); if (t && t >= hoy && t <= hasta14) ret[t]++; });
+      return { success: true, vista: s, hoy, rango: { semanas_desde: desde12, dias30_desde: desde30, hasta: hoy, retornos_hasta: hasta14 },
+        semanas: Object.keys(sem).sort().map(k => sem[k]), totales30: tot30, retornos14: Object.keys(ret).sort().reduce((n, k) => n + ret[k], 0),
+        por_fundo: Object.keys(fundos).map(k => fundos[k]).sort((a, z) => (z.finiquitos + z.suspensiones + z.sin_efecto) - (a.finiquitos + a.suspensiones + a.sin_efecto) || a.fundo.localeCompare(z.fundo)),
+        por_empresa: Object.keys(emps).sort().map(k => emps[k]), retornos: Object.keys(ret).sort().map(k => ({ fecha: k, n: ret[k] })) };
+    }
+    const LIM_TXT_ = 200;
+    function txtF_(v, n) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n || LIM_TXT_); }
+    function correoOk_(v) { const s = txtF_(v, 120).toLowerCase(); if (!s) return ''; if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(s)) throw new ErrorUsuario('Correo no válido: ' + s); return s; }
+    function fundosDeSede_(sede) { const out = []; sedesDe_(sede).forEach(s => FUNDOS_SEDE[s].forEach(f => out.push(f))); return out; }
+    async function cesFirmas(b, cs, sede) {
+      const fundos = fundosDeSede_(sede), fd = iso_(b.fecha_doc) || hoyLima();
+      const rs = await pg().query('SELECT fundo, analista, correo_analista, supervisor, correo_supervisor, actualizado FROM rl.ces_responsables');
+      const resp = {}; rs.rows.forEach(x => { resp[String(x.fundo).toUpperCase().trim()] = x; });
+      const responsables = fundos.map(f => { const x = resp[f] || {}; return { fundo: f, analista: x.analista || '', correo_analista: x.correo_analista || '', supervisor: x.supervisor || '', correo_supervisor: x.correo_supervisor || '' }; });
+      /* el sector es el Fundo / Zona tal como lo usa el correo de lo programado (clave fecha_doc|sector, sin cambiar mayusculas) */
+      const sec = await pg().query(`SELECT coalesce(nullif(btrim(fundo_zona), ''), '(SIN FUNDO)') AS sector, count(*)::int AS n FROM rl.ces_programacion
+         WHERE ${cs} AND fecha_doc = $1 GROUP BY 1 ORDER BY 1`, [fd]);
+      const fr = await pg().query('SELECT sector, responsable, apoyos, horario, sector_reasignado FROM rl.ces_firmas WHERE fecha_doc = $1', [fd]);
+      const fm = {}; fr.rows.forEach(x => { fm[String(x.sector)] = x; });
+      const firmas = sec.rows.map(x => { const f = fm[x.sector] || {}; return { sector: x.sector, registros: x.n, responsable: f.responsable || '', apoyos: f.apoyos || '', horario: f.horario || '', sector_reasignado: f.sector_reasignado || '' }; });
+      return { success: true, fecha_doc: fd, responsables, firmas };
+    }
+    async function cesResponsableGuardar(b, cs, sede) {
+      const fundo = txtF_(b.fundo, 60).toUpperCase();
+      if (fundosDeSede_(sede).indexOf(fundo) < 0) throw new ErrorUsuario('Ese fundo no es de tu sede.');
+      const v = [fundo, txtF_(b.analista), correoOk_(b.correo_analista), txtF_(b.supervisor), correoOk_(b.correo_supervisor)];
+      await pg().query(`INSERT INTO rl.ces_responsables (fundo, analista, correo_analista, supervisor, correo_supervisor, actualizado) VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (fundo) DO UPDATE SET analista = EXCLUDED.analista, correo_analista = EXCLUDED.correo_analista, supervisor = EXCLUDED.supervisor, correo_supervisor = EXCLUDED.correo_supervisor, actualizado = now()`, v);
+      return { success: true, fundo };
+    }
+    async function cesFirmaGuardar(b, cs) {
+      const fd = iso_(b.fecha_doc), sector = txtF_(b.sector, 80);
+      if (!fd || !sector) throw new ErrorUsuario('Falta la Fecha Doc. o el sector.');
+      const ex = await pg().query(`SELECT count(*)::int AS n FROM rl.ces_programacion WHERE ${cs} AND fecha_doc = $1 AND coalesce(nullif(btrim(fundo_zona), ''), '(SIN FUNDO)') = $2`, [fd, sector]);
+      if (!ex.rows[0].n) throw new ErrorUsuario('No hay nada programado de tu sede en ese sector y fecha.');
+      await pg().query(`INSERT INTO rl.ces_firmas (fecha_doc, sector, responsable, apoyos, horario, sector_reasignado, actualizado) VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (fecha_doc, sector) DO UPDATE SET responsable = EXCLUDED.responsable, apoyos = EXCLUDED.apoyos, horario = EXCLUDED.horario, sector_reasignado = EXCLUDED.sector_reasignado, actualizado = now()`,
+        [fd, sector, txtF_(b.responsable), txtF_(b.apoyos), txtF_(b.horario, 60), txtF_(b.sector_reasignado, 60).toUpperCase()]);
+      return { success: true, fecha_doc: fd, sector };
+    }
+    async function cesEliminar(b, cs, sede, usuario) {
+      if (DUENOS.indexOf(usuario) < 0) return { success: false, error: 'Solo el Coordinador de Relaciones Laborales puede eliminar registros.' };
+      const id = Number(b.id), motivo = txtF_(b.motivo, 500);
+      if (!Number.isInteger(id) || id <= 0) throw new ErrorUsuario('Registro no válido.');
+      if (motivo.length < 5) throw new ErrorUsuario('Escribe el motivo (mínimo 5 letras).');
+      return conCandado_(async q => {
+        const r = await q.query(`SELECT * FROM rl.ces_programacion WHERE ${cs} AND id = $1::bigint`, [id]);
+        if (!r.rows.length) return { success: false, error: 'Registro no encontrado (o es de otra sede).' };
+        const f = r.rows[0], crypto = __require("crypto");
+        await q.query('INSERT INTO rl.ces_modificaciones (id_mod, fecha_hora, usuario, id_registro, dni, nombres, tipo, antes, despues, motivo, clave_original, lote_mod) VALUES ($1,$2,$3,$4::bigint,$5,$6,$7,$8,$9,$10,$11,$12)',
+          [crypto.randomUUID().replace(/-/g, '').slice(0, 16), ahora_(), usuario, id, f.dni, f.nombres, 'ELIMINAR', JSON.stringify(f), '', motivo, clavePro_(f.dni, f.fecha_doc, f.estatus, f.fecha_inicio_sl), null]);
+        await q.query('DELETE FROM rl.ces_programacion WHERE id = $1::bigint', [id]);
+        return { success: true, eliminado: id, resumen: [f.dni, f.estatus, iso_(f.fecha_doc) || ''].join(' · ') };
+      });
+    }
+
+    const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta, cesComparativo, cesAlertas, cesEstadisticas, cesFirmas, cesResponsableGuardar, cesFirmaGuardar, cesEliminar };
     /* usuario = el del token verificado (mod/index.js). Devuelve { status, body } */
     async function atender(accion, body, usuario) {
       const fn = ACCIONES[accion];
