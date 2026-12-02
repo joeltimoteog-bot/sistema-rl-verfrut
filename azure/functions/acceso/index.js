@@ -27,6 +27,9 @@ const esAdminHor = (t) => !!t && (A.usr(t.usuario) === 'jtimoteo' || AH_ROLES_AD
 const NO_AUTORIZADO = (msg) => ({ status: 403, body: { success: false, error: msg, requiereToken: true } });
 
 async function permisosListar(b, t) {
+  /* _ACCESO_SESION_V1 (2-dic-2026, Joel): los permisos solo se entregan con sesion valida del RR.LL.
+     (antes respondia a cualquiera que mandara un nombre de usuario) */
+  if (!t) return { status: 401, body: { success: false, error: 'Sin sesion valida', requiereToken: true } };
   const p = await A.pool();
   const quien = A.usr((t && t.usuario) || b.usuario);
   const rol = A.usr((t && t.rol) || b.rol);
@@ -145,7 +148,18 @@ async function accesoHorarioEliminar(b, t) {
   return { status: 200, body: { success: true, usuario: destino, aviso: 'Vuelve al horario general 05:30 a 17:00.', fuente: 'azure' } };
 }
 
-const ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar };
+/* _ACCESO_SESION_V1: el horario propio se consulta al ingresar (todavia sin sesion), asi que no se puede exigir token.
+   Sin sesion, o preguntando por otro usuario sin ser administrador, se entrega solo lo necesario para entrar:
+   nada de dias, horario ni vigencias, y un unico motivo generico cuando no tiene acceso. */
+function ahReducir(r, b, t) {
+  const propio = !!t && (A.usr(t.usuario) === A.usr(b && b.usuario) || esAdminHor(t));
+  if (propio || !r || !r.body || r.status !== 200) return r;
+  const x = r.body;
+  if (x.tieneAcceso === true) return { status: 200, body: { success: true, tieneAcceso: true, hastaHora: x.hastaHora, hasta: x.hasta, expiraEn: x.expiraEn, minutosRestantes: x.minutosRestantes, fuente: x.fuente, origen: x.origen } };
+  return { status: 200, body: { success: true, tieneAcceso: false, motivo: 'sin acceso por horario propio' } };
+}
+const accesoHorarioDeUsuarioSeguro = async (b, t) => ahReducir(await accesoHorarioDeUsuario(b), b, t);
+const ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario: accesoHorarioDeUsuarioSeguro, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar };
 
 module.exports = async function (context, req) {
   const accion = context.bindingData && context.bindingData.accion;

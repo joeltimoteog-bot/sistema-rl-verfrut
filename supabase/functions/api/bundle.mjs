@@ -10466,6 +10466,7 @@ var require_acceso = __commonJS({
     var esAdminHor = (t) => !!t && (A.usr(t.usuario) === "jtimoteo" || AH_ROLES_ADMIN.indexOf(A.usr(t.rol)) >= 0);
     var NO_AUTORIZADO = (msg) => ({ status: 403, body: { success: false, error: msg, requiereToken: true } });
     async function permisosListar(b, t) {
+      if (!t) return { status: 401, body: { success: false, error: "Sin sesion valida", requiereToken: true } };
       const p = await A.pool();
       const quien = A.usr(t && t.usuario || b.usuario);
       const rol = A.usr(t && t.rol || b.rol);
@@ -10621,7 +10622,15 @@ var require_acceso = __commonJS({
       if (!((r.rowsAffected && r.rowsAffected[0]) > 0)) return { status: 200, body: { success: false, error: "Ese usuario no tenia horario propio." } };
       return { status: 200, body: { success: true, usuario: destino, aviso: "Vuelve al horario general 05:30 a 17:00.", fuente: "azure" } };
     }
-    var ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar };
+    function ahReducir(r, b, t) {
+      const propio = !!t && (A.usr(t.usuario) === A.usr(b && b.usuario) || esAdminHor(t));
+      if (propio || !r || !r.body || r.status !== 200) return r;
+      const x = r.body;
+      if (x.tieneAcceso === true) return { status: 200, body: { success: true, tieneAcceso: true, hastaHora: x.hastaHora, hasta: x.hasta, expiraEn: x.expiraEn, minutosRestantes: x.minutosRestantes, fuente: x.fuente, origen: x.origen } };
+      return { status: 200, body: { success: true, tieneAcceso: false, motivo: "sin acceso por horario propio" } };
+    }
+    var accesoHorarioDeUsuarioSeguro = async (b, t) => ahReducir(await accesoHorarioDeUsuario(b), b, t);
+    var ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario: accesoHorarioDeUsuarioSeguro, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar };   /* _ACCESO_SESION_V1 */
     module.exports = async function(context, req) {
       const accion = context.bindingData && context.bindingData.accion;
       const fn = ACCIONES[accion];
