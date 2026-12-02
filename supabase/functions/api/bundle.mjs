@@ -80861,7 +80861,95 @@ var require_mod_ces = __commonJS({
     const ESCRIBEN = { cesGrabar: 1, cesModificar: 1, cesCorreoDatos: 1 };
     const MSG_SIN_PROGRAMAR = 'Tu acceso a Finiquitos y suspensiones es solo de consulta. Para programar, modificar o enviar correos, solicítalo al Coordinador de Relaciones Laborales.';
 
-    const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta, cesComparativo };
+    /* ═══ _CESES_ALERTAS_V1 (02-dic-2026, pedido de Joel) — alertas diarias de Finiquitos y suspensiones dentro del RR.LL.
+       Reemplaza los dos correos diarios del sistema anterior (enviarAlertasDiarias y correoRutasNuevos, apagados el 2-dic).
+       Cuatro bloques, por sede: 1) proximos a cumplir 4 anos y 6 meses (indeterminado) en los proximos 60 dias, solo obreros,
+       desde el padron; 2) retornos de suspension en los proximos 7 dias; 3) suspension acumulada en el ano >= 75 dias (tope 90);
+       4) rutas con TODO su personal suspendido con menos de 30 dias de trabajo.
+       · cesAlertas: con sesion (casilla navCeses), su sede; trae el detalle nominal para el Excel.
+       · cesAlertasResumen: SOLO para el Apps Script del RR.LL. con la clave interna (correo diario); solo conteos, sin nombres ni DNI. ═══ */
+    const ALERTA_DIAS_INDET = 60, ALERTA_DIAS_RET = 7, ALERTA_ACUM = 75, ALERTA_TOPE = 90, ALERTA_DIAS_NUEVOS = 30;
+    function fundoAl_(x) { return String(x.fundo_zona || x.fundo || '').toUpperCase().trim() || '(SIN FUNDO)'; }
+    function retornoAl_(x) { const ret = iso_(x.fecha_retorno); if (ret) return ret; const fin = iso_(x.fecha_fin_sl); return fin ? toISO_(addDays_(parseISO_(fin), 1)) : null; }
+    const NUM_DIAS_SQL = "coalesce(nullif(regexp_replace(coalesce(cant_dias::text, ''), '[^0-9.]', '', 'g'), '')::numeric, 0)";
+    async function alertasCalc_(sede, conDetalle) {
+      const hoy = hoyLima(), H = parseISO_(hoy), lim = toISO_(addDays_(H, ALERTA_DIAS_RET)), anio = hoy.slice(0, 4), cs = condSede(sede);
+      /* 1) proximos a indeterminado (padron de la sede) */
+      const indet = [];
+      for (const p of PADRONES) {
+        if (sede !== 'TODO' && p.sede !== sede) continue;
+        try {
+          if (p.sede === 'OLMOS') { const e = await pg().query('SELECT to_regclass($1) AS t', [p.tabla]); if (!e.rows[0] || !e.rows[0].t) continue; }
+          const r = await pg().query(`SELECT btrim(dni::text) AS dni, nombre_completo::text AS nombres, empresa::text AS empresa, zona_labor::text AS fundo,
+              oficio::text AS cargo, tipo_regimen::text AS regimen, to_char(fecha_inicio, 'YYYY-MM-DD') AS ini FROM ${p.tabla}
+              WHERE fecha_inicio IS NOT NULL AND fecha_inicio > ($1::date - interval '4 years 7 months') AND fecha_inicio < ($1::date - interval '4 years 3 months')`, [hoy]);
+          r.rows.forEach(x => {
+            if (clasificarRegimen_(x.regimen, x.cargo) === 'EMPLEADO') return;
+            const d = parseISO_(x.ini); if (!d) return;
+            const f46 = new Date(Date.UTC(d.getUTCFullYear() + 4, d.getUTCMonth() + 6, d.getUTCDate()));
+            const faltan = diffDias_(H, f46);
+            if (faltan < 0 || faltan > ALERTA_DIAS_INDET) return;
+            indet.push({ dni: dni8(x.dni), nombres: x.nombres, empresa: x.empresa, fundo: String(x.fundo || '').toUpperCase().trim() || '(SIN FUNDO)', f_inicio: x.ini, cumple: toISO_(f46), faltan_dias: faltan, sede: p.sede });
+          });
+        } catch (e) { if (p.sede !== 'OLMOS') throw e; }
+      }
+      indet.sort((a, b) => a.faltan_dias - b.faltan_dias || a.fundo.localeCompare(b.fundo));
+      /* 2) retornos de los proximos 7 dias  y  4) rutas con todo su personal nuevo (suspendidos que aun no retornan) */
+      const rs = await pg().query(`SELECT dni, nombres, empresa, fundo, fundo_zona, ruta, codigo, f_inicio, fecha_doc, fecha_inicio_sl, fecha_fin_sl, fecha_retorno FROM rl.ces_programacion
+         WHERE ${cs} AND estatus LIKE 'SUSPENSI%' AND (fecha_retorno >= $1 OR (coalesce(fecha_retorno, '') = '' AND fecha_fin_sl >= $2))`, [hoy, toISO_(addDays_(H, -1))]);
+      const ret = {}, retDet = [], gr = {};
+      rs.rows.forEach(x => {
+        const r = retornoAl_(x); if (!r || r < hoy) return;
+        const fz = fundoAl_(x), ruta = String(x.ruta || '(SIN RUTA)').toUpperCase().trim(), cod = codigoTxt_(x.codigo), dni = String(x.dni || '').trim();
+        if (r <= lim) {
+          const k = r + '|' + fz, R = ret[k] = ret[k] || { fecha: r, fundo: fz, rutas: {}, d: {} };
+          R.rutas[ruta + '\u0001' + cod] = 1; if (dni) R.d[dni] = 1;
+          if (conDetalle) retDet.push({ dni, nombres: x.nombres, empresa: x.empresa, fundo: fz, ruta, codigo: cod, retorno: r, sede: sedeFila_(x.empresa) });
+        }
+        const kg = fz + '|' + ruta + '|' + cod, G = gr[kg] = gr[kg] || { fundo: fz, ruta, codigo: cod, personas: 0, nuevos: 0, retorno: r, d: {} };
+        if (!dni || G.d[dni]) return; G.d[dni] = 1; G.personas++; if (r < G.retorno) G.retorno = r;
+        const ini = parseISO_(iso_(x.f_inicio)), ref = parseISO_(iso_(x.fecha_doc) || iso_(x.fecha_inicio_sl) || hoy);
+        if (ini && ref && diffDias_(ini, ref) < ALERTA_DIAS_NUEVOS) G.nuevos++;
+      });
+      const retornos = Object.keys(ret).sort().map(k => ({ fecha: ret[k].fecha, fundo: ret[k].fundo, rutas: Object.keys(ret[k].rutas).length, personas: Object.keys(ret[k].d).length }));
+      const rutasNuevas = Object.keys(gr).map(k => gr[k]).filter(g => g.personas > 0 && g.nuevos === g.personas)
+        .map(g => ({ fundo: g.fundo, ruta: g.ruta, codigo: g.codigo, personas: g.personas, retorno: g.retorno }))
+        .sort((a, b) => a.retorno.localeCompare(b.retorno) || a.fundo.localeCompare(b.fundo) || a.ruta.localeCompare(b.ruta));
+      /* 3) suspension acumulada en el ano */
+      const ra = await pg().query(`SELECT dni, max(nombres) AS nombres, max(empresa) AS empresa, sum(${NUM_DIAS_SQL}) AS dias, count(*) AS suspensiones,
+           (array_agg(coalesce(nullif(fundo_zona, ''), fundo) ORDER BY fecha_inicio_sl DESC))[1] AS fundo FROM rl.ces_programacion
+         WHERE ${cs} AND estatus LIKE 'SUSPENSI%' AND left(coalesce(fecha_inicio_sl, ''), 4) = $1 GROUP BY dni HAVING sum(${NUM_DIAS_SQL}) >= $2`, [anio, ALERTA_ACUM]);
+      const acF = {}, acDet = [];
+      ra.rows.forEach(x => {
+        const fz = String(x.fundo || '').toUpperCase().trim() || '(SIN FUNDO)', dias = Number(x.dias) || 0;
+        const A = acF[fz] = acF[fz] || { fundo: fz, n75: 0, n90: 0 }; if (dias >= ALERTA_TOPE) A.n90++; else A.n75++;
+        if (conDetalle) acDet.push({ dni: String(x.dni), nombres: x.nombres, empresa: x.empresa, fundo: fz, dias, suspensiones: Number(x.suspensiones) || 0, sede: sedeFila_(x.empresa) });
+      });
+      const inF = {}; indet.forEach(x => { const I = inF[x.fundo] = inF[x.fundo] || { fundo: x.fundo, n: 0, proximo: x.faltan_dias }; I.n++; if (x.faltan_dias < I.proximo) I.proximo = x.faltan_dias; });
+      const out = { fecha: hoy, sede, umbrales: { dias_indet: ALERTA_DIAS_INDET, dias_retorno: ALERTA_DIAS_RET, acumulado: ALERTA_ACUM, tope: ALERTA_TOPE, dias_nuevos: ALERTA_DIAS_NUEVOS },
+        indet: { total: indet.length, por_fundo: Object.keys(inF).sort().map(k => inF[k]) },
+        retornos: { personas: retornos.reduce((n, x) => n + x.personas, 0), rutas: retornos.reduce((n, x) => n + x.rutas, 0), filas: retornos },
+        acumulado: { total: ra.rows.length, n90: Object.keys(acF).reduce((n, k) => n + acF[k].n90, 0), por_fundo: Object.keys(acF).sort().map(k => acF[k]) },
+        rutas_nuevas: { total: rutasNuevas.length, personas: rutasNuevas.reduce((n, x) => n + x.personas, 0), filas: rutasNuevas } };
+      if (conDetalle) out.detalle = { indet, retornos: retDet.sort((a, b) => a.retorno.localeCompare(b.retorno) || a.fundo.localeCompare(b.fundo) || a.ruta.localeCompare(b.ruta)), acumulado: acDet.sort((a, b) => b.dias - a.dias) };
+      return out;
+    }
+    async function cesAlertas(b, cs, sede) {
+      const s = sede === 'TODO' && (b.sede === 'PIURA' || b.sede === 'OLMOS') ? b.sede : sede;
+      const out = await alertasCalc_(s, true);
+      out.vista = s;   /* la sede de las alertas (atender pone en out.sede la sede del usuario) */
+      out.success = true;
+      return out;
+    }
+    /* Solo para la llamada interna del Apps Script (clave de funciones): un resumen por sede, sin datos personales */
+    async function atenderInterno(accion) {
+      if (accion !== 'cesAlertasResumen') return { status: 404, body: { success: false, error: 'Accion desconocida' } };
+      const sedes = {};
+      for (const s of ['PIURA', 'OLMOS']) sedes[s] = await alertasCalc_(s, false);
+      return { status: 200, body: { success: true, fecha: hoyLima(), sedes, fuente: 'supabase' } };
+    }
+
+    const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta, cesComparativo, cesAlertas };
     /* usuario = el del token verificado (mod/index.js). Devuelve { status, body } */
     async function atender(accion, body, usuario) {
       const fn = ACCIONES[accion];
@@ -80892,7 +80980,7 @@ var require_mod_ces = __commonJS({
       if (accion === 'cesResumen') out.empresas = sede === 'OLMOS' ? empresasOlmos().filter(e => e !== 'OLMOS') : sede === 'PIURA' ? ['RAPEL', 'VERFRUT'] : ['RAPEL', 'VERFRUT'].concat(empresasOlmos().filter(e => e !== 'OLMOS'));
       return { status: 200, body: out };
     }
-    module.exports = { atender, permitido, CASILLA, CASILLA_PROG, COLS, FUNDOS_SEDE, _sinTildes: sinTildes, _condSede: condSede, _tiempoEntre: tiempoEntre,
+    module.exports = { atender, atenderInterno, permitido, CASILLA, CASILLA_PROG, COLS, FUNDOS_SEDE, _sinTildes: sinTildes, _condSede: condSede, _tiempoEntre: tiempoEntre,
       _reglas: { antiguedad_, estadoContrato_, status02_, clasificarRegimen_, obtenerFechaRetorno_, contarDiasCalendario_, contarDomingos_, numSemana_, evaluar_, calcularModificacion_, codigoTxt_, iso_, resumen_ } };
   }
 });
@@ -81108,6 +81196,7 @@ var require_mod = __commonJS({
       }
       const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
       req._sedeU = _uSeg && _uSeg.usuario && !_uSeg.interno ? { usuario: _uSeg.usuario } : null;
+      req._interno = !!(_uSeg && _uSeg.interno);
       let clave = "";
       try {
         clave = modulo + "/" + accion + "|" + SD.vistaPedida() + "|" + JSON.stringify(req.body || {}).slice(0, modulo === "ces" ? 2e5 : 2e3);
@@ -81144,7 +81233,8 @@ var require_mod = __commonJS({
          solo jtimoteo y quien tenga encendida la casilla navCeses. El usuario es el del token verificado. */
       if (modulo === "ces") {
         try {
-          const rC = await require_mod_ces().atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+          const MCe = require_mod_ces();
+          const rC = req._interno && accion === "cesAlertasResumen" ? await MCe.atenderInterno(accion) : await MCe.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
           const txtC = JSON.stringify(rC.body), aeC = String((req.headers && req.headers["accept-encoding"]) || "");
           if (rC.status === 200 && txtC.length > 200000 && /gzip/i.test(aeC)) context.res = { status: 200, isRaw: true, headers: { "Content-Type": "application/json; charset=utf-8", "Content-Encoding": "gzip" }, body: __require("zlib").gzipSync(Buffer.from(txtC, "utf8")) };
           else context.res = { status: rC.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: txtC };

@@ -179,6 +179,7 @@ module.exports = async function (context, req) {
   } catch (eSeg) { context.log.warn('[mod] _SEG_SERVIDOR_V1: ' + eSeg.message); context.res = { status: 400, body: { success: false, error: 'Solicitud invalida' } }; return; }   /* _SEG_SERVIDOR_V2: si la comprobacion falla no se continua */
   const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
   req._sedeU = (_uSeg && _uSeg.usuario && !_uSeg.interno) ? { usuario: _uSeg.usuario } : null;   /* _MOD_SEDE_V1 */
+  req._interno = !!(_uSeg && _uSeg.interno);   /* _CESES_ALERTAS_V1: llamada del Apps Script con la clave interna (solo para cesAlertasResumen) */
   let clave = '';
   try { clave = modulo + '/' + accion + '|' + SD.vistaPedida() + '|' + JSON.stringify(req.body || {}).slice(0, modulo === 'ces' ? 200000 : 2000);   /* _CESES_PROGRAMAR_V1: en ces la clave lleva el pedido completo (un lote largo no se confunde con otro) */ } catch (e) { clave = ''; }
   if (clave && _enCurso.has(clave)) {
@@ -205,7 +206,8 @@ async function atender(context, req) {
      solo jtimoteo y quien tenga encendida la casilla navCeses. El usuario es el del token verificado. */
   if (modulo === "ces") {
     try {
-      const rC = await require("../shared/mod-ces").atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      const MCe = require("../shared/mod-ces");
+      const rC = (req._interno && accion === "cesAlertasResumen") ? await MCe.atenderInterno(accion) : await MCe.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);   /* _CESES_ALERTAS_V1 */
       const txtC = JSON.stringify(rC.body), aeC = String((req.headers && req.headers["accept-encoding"]) || "");
       if (rC.status === 200 && txtC.length > 200000 && /gzip/i.test(aeC)) context.res = { status: 200, isRaw: true, headers: { "Content-Type": "application/json; charset=utf-8", "Content-Encoding": "gzip" }, body: require("zlib").gzipSync(Buffer.from(txtC, "utf8")) };
       else context.res = { status: rC.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: txtC };
