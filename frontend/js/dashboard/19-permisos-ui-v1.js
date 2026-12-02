@@ -70,10 +70,24 @@ function _permQuitarVelo() { try { var v = document.getElementById('permVelo'); 
   } catch (e) { _permQuitarVelo(); }
 })();
 function _permGuardarLS(m) { try { if (_PERM_LS) { localStorage.setItem(_PERM_LS, JSON.stringify(m || '__vacio__')); } } catch (e) {} }
+/* ═══ _PERM_ESTRICTO_V1 (02-dic-2026, decision de Joel: "yo designo a que modulos ingresa el usuario") ═══
+   Antes, un modulo SIN casilla guardada (modulos nuevos, mas recientes que los permisos guardados de esa persona)
+   se dejaba como lo mostrara su rol; en Acceso a Modulos esa casilla se ve APAGADA, asi que la persona veia modulos
+   que Joel no le habia dado. Ahora vale solo lo ENCENDIDO: sin casilla = no lo ve y no lo abre.
+   Lo mismo para quien no tiene ninguna casilla guardada (antes: menu completo de su rol; ahora: solo lo basico
+   - Mi Dashboard, Mis Atenciones, Mis Estadisticas - hasta que Joel le asigne).
+   jtimoteo nunca se restringe. Si los permisos no se pueden leer, sigue el blindaje de siempre (_PERM_BLINDAJE_V1).
+   Apagar en un navegador (volver a lo anterior): localStorage.rl_perm_estricto = 'off'. */
+function _permEstricto() {
+  try { if (localStorage.getItem('rl_perm_estricto') === 'off') return false; } catch (e) {}
+  try { return String((USER && USER.usuario) || '').toLowerCase().trim() !== 'jtimoteo'; } catch (e) { return false; }
+}
+/* true si el modulo NO esta permitido (estricto: todo lo que no este encendido; antes: solo lo apagado) */
+function _permNo(k) { if (!_permMios) return false; return _permEstricto() ? _permMios[k] !== true : _permMios[k] === false; }
 /* Si "Mi Dashboard" no esta permitido: se oculta y se abre el primer modulo permitido */
 function _permIrPermitido() {
   try {
-    if (!_permMios || _permMios['mod_dashboard'] !== false) return;
+    if (!_permMios || !_permNo('mod_dashboard')) return;   /* _PERM_ESTRICTO_V1 */
     var sec = document.getElementById('sec-dashboard');
     var enDash = sec && sec.classList.contains('on');
     if (!enDash) return;
@@ -132,8 +146,8 @@ function permAplicar() {
   /* _PERM_PAGINA_V1 (29-oct-2026): se guardan en la sesion de la pestana para que cada pagina respete lo asignado */
   try { sessionStorage.setItem('rl_perm_mios', JSON.stringify(_permMios)); } catch (e) {}
   permCatalogo().forEach(function (m) {
-    if (!(m.clave in _permMios)) return;     // modulo sin definir -> se respeta lo de hoy
-    var deseado = _permMios[m.clave] ? '' : 'none';
+    if (!(m.clave in _permMios) && !_permEstricto()) return;     // modulo sin definir -> se respeta lo de hoy (solo jtimoteo o estricto apagado)
+    var deseado = _permNo(m.clave) ? 'none' : '';   /* _PERM_ESTRICTO_V1: sin casilla encendida no se ve */
     if (m.boton.style.display !== deseado) m.boton.style.display = deseado;
   });
   _permIrPermitido();   /* _PERM_VELO_V1 */
@@ -168,6 +182,15 @@ async function permCargarMios() {
       return;
     }
     if ((!d || !d.success) && typeof window._permFallo === 'function') { window._permFallo('error'); return; }   /* _PERM_BLINDAJE_V1 */
+    if (d && d.success && d.vacio && _permEstricto()) {   /* _PERM_ESTRICTO_V1: sin ninguna casilla guardada -> solo lo basico */
+      var _okV = (typeof _PERM_BASICOS !== 'undefined') ? _PERM_BASICOS : ['mod_dashboard', 'navAt', 'navMisEstadisticas'];
+      _permTemporal = null; _permMios = {};
+      permCatalogo().forEach(function (m) { _permMios[m.clave] = _okV.indexOf(m.clave) >= 0; });
+      console.log('[_PERM_ESTRICTO_V1] ' + USER.usuario + ' no tiene modulos asignados en Acceso a Modulos: solo ' + _okV.join(', '));
+      permAplicar(); permObservar();
+      _permGuardarLS(_permMios); _permQuitarVelo();
+      return;
+    }
     if (!d || !d.success || d.vacio) {
       if (typeof window._permRestaurar === 'function') window._permRestaurar();   /* _PERM_BLINDAJE_V1 */
       console.log('[_PERMISOS_UI_V1] sin permisos definidos para ' + USER.usuario +
@@ -455,7 +478,7 @@ window._permRestaurar = function () {
         var cat = permCatalogo();
         for (var i = 0; i < cat.length; i++) {
           var oc = cat[i].boton.getAttribute('onclick') || '';
-          if (oc.indexOf("ir('" + id + "'") >= 0 && _permMios[cat[i].clave] === false) {
+          if (oc.indexOf("ir('" + id + "'") >= 0 && _permNo(cat[i].clave)) {   /* _PERM_ESTRICTO_V1 */
             try { mostrarToast('🔒 No tienes acceso a este módulo. Si lo necesitas, pídelo a Coordinación.', 'error'); } catch (e) {}
             console.warn('[_PERM_BLINDAJE_V1] bloqueado: ' + id);
             return;
@@ -507,11 +530,11 @@ window._permRestaurar = function () {
       var id = sec.id.slice(4), cat = permCatalogo(), retirado = false, destino = null;
       for (var i = 0; i < cat.length; i++) {
         var oc = cat[i].boton.getAttribute('onclick') || '';
-        if (oc.indexOf("ir('" + id + "'") >= 0 && _permMios[cat[i].clave] === false) retirado = true;
+        if (oc.indexOf("ir('" + id + "'") >= 0 && _permNo(cat[i].clave)) retirado = true;   /* _PERM_ESTRICTO_V1 */
         if (!destino && _permMios[cat[i].clave] && /ir\('/.test(oc)) destino = cat[i].boton;
       }
       if (!retirado) return;
-      if (_permMios['mod_dashboard'] !== false && typeof ir === 'function') { ir('dashboard', null); return; }
+      if (!_permNo('mod_dashboard') && typeof ir === 'function') { ir('dashboard', null); return; }   /* _PERM_ESTRICTO_V1 */
       if (destino) destino.click();
     } catch (e) {}
   }
