@@ -1482,7 +1482,7 @@ html.bv4 #bv2.bv3 .bv3-logo{width:64px;height:64px;margin:0 0 14px;border-radius
 html.bv4 #bv2.bv3 .bv3-logo img{width:64px;height:64px;object-fit:contain;filter:none}
 html.bv4 #bv2.bv3 .hola{position:absolute;right:52px;top:48px;color:#5B6B86;font-size:12px;letter-spacing:1.4px}
 html.bv4 #bv2.bv3 .bv3-bienv{font-size:0;margin-top:0;letter-spacing:0}
-html.bv4 #bv2.bv3 .bv3-bienv:after{content:"Acceso autorizado";font-size:12px;letter-spacing:2.4px;font-weight:700;color:#C8102E;text-transform:uppercase}
+html.bv4 #bv2.bv3 .bv3-bienv:after{content:attr(data-t);font-size:12px;letter-spacing:2.4px;font-weight:700;color:#C8102E;text-transform:uppercase}
 html.bv4 #bv2.bv3 h1.bv3-nom{font-size:38px;font-weight:700;color:#0F1B33;letter-spacing:.2px;margin:6px 0 6px;text-transform:capitalize}
 html.bv4 #bv2.bv3 h1 span{animation:none}
 html.bv4 #bv2.bv3 .bv3-cargo{font-size:15px;color:#3D4A63;font-weight:500;text-transform:none;letter-spacing:0;padding-bottom:18px;border-bottom:1px solid #E6EAF2}
@@ -1532,7 +1532,7 @@ function pintar(user){
     '<div id="bv2" class="bv3">'+
     '<div class="bv3-logo"><img src="frontend/images/logo-unifrutti-hd.png" alt="Unifrutti" onerror="this.style.display=\'none\'"></div>'+
     '<div class="hola">'+esc(sal)+' · '+esc(DIAS[d.getDay()]+' '+d.getDate()+' de '+MESES[d.getMonth()]+' de '+d.getFullYear())+' · '+hora+'</div>'+
-    '<div class="bv3-bienv">Bienvenido</div>'+
+    '<div class="bv3-bienv" id="bv2Bienv" data-t="'+esc(sedeIni?'Le damos la bienvenida a la sede '+sedeIni:'Le damos la bienvenida')+'">Bienvenido</div>'+   /* _BIENV_SEDE_V2 (1-dic-2026, Joel): saludo con la sede */
     '<h1 class="bv3-nom">'+esc(nomCompleto)+'</h1>'+
     '<div class="sub bv3-cargo">'+esc(cargo)+'</div>'+
     '<div class="chips">'+(user.empresa?'<span class="chip">'+esc(String(user.empresa).toUpperCase())+'</span>':'')+'<span class="chip sd" id="bv2Sede"'+(sedeIni?'':' style="display:none"')+'>'+esc(sedeIni)+'</span>'+(user.sector?'<span class="chip sec">'+esc(user.sector)+'</span>':'')+'<span class="chip ok">Sesión segura</span></div>'+
@@ -1555,6 +1555,10 @@ function pintar(user){
           if(!t)return;
           try{sessionStorage.setItem('rl_sede_real',JSON.stringify({u:usu,s:s}));}catch(e){}
           var c=document.getElementById('bv2Sede');if(c){c.textContent=t;c.style.display='';}
+          /* _BIENV_SEDE_V2: el saludo nombra la sede; quien ve las dos y ya eligio una en esta pestaña, la elegida */
+          try{var vE='';try{vE=String(sessionStorage.getItem('rl_sede_vista')||'').toUpperCase();}catch(e0){}
+            var tS=s==='TODO'?(vE==='OLMOS'?'a la sede Olmos':vE==='PIURA'?'a la sede Piura':'a las sedes Piura y Olmos'):'a la sede '+t;
+            var b=document.getElementById('bv2Bienv');if(b)b.setAttribute('data-t','Le damos la bienvenida '+tS);}catch(e1){}
         }).catch(function(){});
     }
   }catch(e){}
