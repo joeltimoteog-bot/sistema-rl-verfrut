@@ -63,7 +63,13 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
       P.innerHTML = '<section class="card"><h2>Programar</h2><div class="caja a">Tu acceso a este módulo es solo de consulta. Para programar o modificar, solicítalo al Coordinador de Relaciones Laborales.</div></section>';
       return;
     }
-    var fundos = (CAT.fundos || []).map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+    /* _CESES_SEDE_LOTE_V1: sede del lote y fundo de la lista de esa sede */
+    var FS = CAT.fundosSede || {}, sedesP = ['PIURA', 'OLMOS'].filter(function (x) { return FS[x] && FS[x].length; }), oficiales = [];
+    sedesP.forEach(function (x) { FS[x].forEach(function (f) { if (oficiales.indexOf(f) < 0) oficiales.push(f); }); });
+    var todosF = oficiales.slice(); (CAT.fundos || []).forEach(function (f) { if (todosF.indexOf(f) < 0) todosF.push(f); });
+    var fundos = todosF.sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+    var fundosLista = oficiales.sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('');
+    var optSede = (sedesP.length === 1 ? '' : '<option value="">Elige la sede</option>') + sedesP.map(function (x) { return '<option value="' + x + '">' + NOM_SEDE[x] + '</option>'; }).join('');
     P.innerHTML =
       '<section class="card"><h2>Programar suspensiones, finiquitos o sin efecto</h2>' +
         '<form id="fProg" autocomplete="off">' +
@@ -78,7 +84,8 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
           '<div class="campo"><label for="pRet">Estado de retorno</label><input id="pRet" type="text" maxlength="120" list="dlRet" value="MISMO SECTOR"><datalist id="dlRet"><option value="MISMO SECTOR"><option value="COMPROMISO ARANDANOS"></datalist></div>' +
         '</div><div class="nota" id="pDias" style="margin:6px 0 0"></div>' +
         '<div class="fila" style="margin-top:10px">' +
-          '<div class="campo"><label for="pFundo">Fundo / Zona</label><input id="pFundo" type="text" maxlength="120" list="dlFundo" required><datalist id="dlFundo">' + fundos + '</datalist></div>' +
+          '<div class="campo"><label for="pSede">Sede</label><select id="pSede" required' + (sedesP.length === 1 ? ' disabled' : '') + '>' + optSede + '</select></div>' +
+          '<div class="campo"><label for="pFundo">Fundo / Zona</label><select id="pFundo" required></select><datalist id="dlFundo">' + fundos + '</datalist><datalist id="dlFundoLista">' + fundosLista + '</datalist></div>' +
           '<div class="campo"><label for="pRuta">Ruta</label><input id="pRuta" type="text" maxlength="120"></div>' +
           '<div class="campo"><label for="pCod">Código</label><input id="pCod" type="text" maxlength="40"></div>' +
         '</div>' +
@@ -89,6 +96,8 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
         '</form><div class="msg" id="mProg"></div><div id="pVista"></div>' +
       '</section>';
     $('pDoc').value = hoy();
+    llenarFundos();
+    $('pSede').addEventListener('change', function () { llenarFundos(); invalidar(); });
     $('fProg').addEventListener('submit', function (e) { e.preventDefault(); validar(); });
     $('bLimpiar').addEventListener('click', function () { $('pDnis').value = ''; $('pRuta').value = ''; $('pCod').value = ''; $('pObs').value = ''; invalidar(); aviso('mProg', ''); });
     $('pMedida').addEventListener('change', verSusp);
@@ -110,15 +119,24 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     var n = Math.round((Date.parse(f) - Date.parse(i)) / 86400000) + 1;
     el.textContent = plural(n, 'día calendario', 'días calendario') + (n > CAT.topes.dias_suspension ? ' — supera el tope de ' + CAT.topes.dias_suspension + ' días.' : '.');
   }
+  var NOM_SEDE = { PIURA: 'Piura', OLMOS: 'Olmos' };
+  function llenarFundos() {
+    var s = $('pSede'), f = $('pFundo'); if (!s || !f) return;
+    var l = ((CAT && CAT.fundosSede) || {})[s.value] || [];
+    f.innerHTML = l.length ? '<option value="">Elige el fundo o zona</option>' + l.map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + '</option>'; }).join('') : '<option value="">Primero elige la sede</option>';
+    f.disabled = !l.length;
+  }
   function invalidar() { if (VAL) { VAL = null; var v = $('pVista'); if (v) v.innerHTML = ''; } }
   function lote() {
     return { medida: $('pMedida').value, fecha_doc: $('pDoc').value, fecha_firma: $('pFirma').value, fecha_inicio_sl: $('pIni').value, fecha_fin_sl: $('pFin').value, estado_retorno: $('pRet').value,
-      fundo_zona: $('pFundo').value, ruta: $('pRuta').value, codigo: $('pCod').value, observacion: $('pObs').value, dnis: $('pDnis').value };
+      sede_lote: $('pSede').value, fundo_zona: $('pFundo').value, ruta: $('pRuta').value, codigo: $('pCod').value, observacion: $('pObs').value, dnis: $('pDnis').value };
   }
   var ALERTA = { INDETERMINADO: 'r', SIN_EFECTO: 'r', SUSP_30: 'r', SUSP_ACUM: 'a', PROXIMO: 'a', EMPLEADO: 'a', EMPLEADO_EXCLUIDO: 'g', REGIMEN_POR_DEFINIR: 'a' };
   var nVal = 0;
   async function validar() {
     var L = lote(), yo = ++nVal;
+    if (!L.sede_lote) { aviso('mProg', 'Elige la sede del lote: Piura u Olmos.', 'err'); return; }
+    if (!L.fundo_zona) { aviso('mProg', 'Elige el Fundo / Zona.', 'err'); return; }
     if (!L.dnis.trim()) { aviso('mProg', 'Pega o escribe al menos un DNI.', 'err'); return; }
     $('bValidar').disabled = true; aviso('mProg', 'Validando…'); $('pVista').innerHTML = ''; VAL = null;
     var d = await A.pedir('cesValidar', L);
@@ -136,6 +154,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     else if (R.indeterminados) h += '<div class="caja r"><b>Hay ' + plural(R.indeterminados, 'trabajador', 'trabajadores') + ' con contrato indeterminado</b> (más de 4 años y 6 meses) en este lote.</div>';
     if (R.proximos) h += '<div class="caja a"><b>' + plural(R.proximos, 'trabajador próximo', 'trabajadores próximos') + ' a indeterminado</b> (entre 4 años y 4 años 5 meses). Validar con Legal antes del finiquito.</div>';
     if ((d.noEncontrados || []).length) h += '<div class="caja a"><b>No están en el padrón' + (d.padron && d.padron.olmos === 'pendiente' ? ' (el padrón de la sede Olmos todavía no está cargado)' : '') + ':</b> ' + esc(d.noEncontrados.join(', ')) + '</div>';
+    if ((d.otraSede || []).length) h += '<div class="caja a"><b>No corresponden a la sede ' + esc(NOM_SEDE[d.lote.sede] || '') + ' y no se programan en este lote:</b> ' + esc(d.otraSede.join(', ')) + '</div>';
     if ((d.malos || []).length) h += '<div class="caja a"><b>No son DNI y se ignoran:</b> ' + esc(d.malos.join(', ')) + '</div>';
     if (d.padron && (d.padron.piura === 'error' || d.padron.olmos === 'error')) h += '<div class="caja r">No se pudo leer el padrón en este momento. Intenta de nuevo antes de grabar.</div>';
     if (d.filas.length) {
@@ -152,7 +171,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     }
     if (R.a_grabar > 0) {
       h += '<div class="acc"><button class="btn ok" type="button" id="bGrabar" data-acc="pedir">Grabar ' + plural(R.a_grabar, 'registro', 'registros') + '</button></div>' +
-        '<div class="caja a oculto" id="pConf">Se van a grabar <b>' + plural(R.a_grabar, 'registro', 'registros') + '</b> con Fecha Doc. <b>' + esc(fecha(d.lote.fecha_doc)) + '</b> en <b>' + esc(d.lote.fundo_zona || '(sin fundo)') + '</b>' + (d.lote.ruta ? ', ruta <b>' + esc(d.lote.ruta) + '</b>' : '') + '. ¿Confirmas?' +
+        '<div class="caja a oculto" id="pConf">Se van a grabar <b>' + plural(R.a_grabar, 'registro', 'registros') + '</b> con Fecha Doc. <b>' + esc(fecha(d.lote.fecha_doc)) + '</b> en <b>' + esc(d.lote.fundo_zona || '(sin fundo)') + '</b>' + (NOM_SEDE[d.lote.sede] ? ' (sede ' + NOM_SEDE[d.lote.sede] + ')' : '') + (d.lote.ruta ? ', ruta <b>' + esc(d.lote.ruta) + '</b>' : '') + '. ¿Confirmas?' +
         '<div class="acc"><button class="btn ok" type="button" id="bGrabarSi" data-acc="si">Sí, grabar</button><button class="btn sec" type="button" data-acc="no">No</button></div></div>';
     } else h += '<div class="caja a">No hay nada nuevo que grabar en este lote.</div>';
     h += '<div class="msg" id="mGrab"></div>';
@@ -165,7 +184,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     try {
       var d = await A.pedir('cesGrabar', VAL.lote);
       if (!d.success) { aviso('mGrab', d.error || 'No se pudo grabar. Vuelve a validar: lo ya grabado no se duplica.', 'err'); if (si) si.disabled = false; return; }
-      var t = 'Grabados: ' + plural(d.grabados, 'registro', 'registros') + (d.duplicados ? ' · ya existían: ' + miles(d.duplicados) : '') + (d.excluidos ? ' · excluidos: ' + miles(d.excluidos) : '') + ((d.noEncontrados || []).length ? ' · no encontrados: ' + miles(d.noEncontrados.length) : '') + '.';
+      var t = 'Grabados: ' + plural(d.grabados, 'registro', 'registros') + (d.duplicados ? ' · ya existían: ' + miles(d.duplicados) : '') + (d.excluidos ? ' · excluidos: ' + miles(d.excluidos) : '') + ((d.noEncontrados || []).length ? ' · no encontrados: ' + miles(d.noEncontrados.length) : '') + ((d.otraSede || []).length ? ' · de la otra sede: ' + miles(d.otraSede.length) : '') + '.';
       $('pVista').innerHTML = '<div class="caja v"><b>' + esc(t) + '</b>' + (d.ids ? '<br>Registros N.° ' + esc(d.ids.desde) + ' al ' + esc(d.ids.hasta) + '. Puedes verlos en "Programado y correo".' : '') + '</div>';
       VAL = null; $('pDnis').value = '';
     } finally { grabando = false; }
@@ -378,7 +397,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     if (t === 'RETORNO_ANTICIPADO') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umRet">Nueva fecha de retorno</label><input id="umRet" type="date"></div></div>';
     else if (t === 'AJUSTE_FECHAS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umIni">Inicio</label><input id="umIni" type="date" value="' + esc(String(r.fecha_inicio_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="umFin">Fin</label><input id="umFin" type="date" value="' + esc(String(r.fecha_fin_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="umRet">Retorno (vacío = se calcula)</label><input id="umRet" type="date"></div></div>';
     else if (t === 'CAMBIO_MEDIDA') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="umMedida">Nueva medida</label><select id="umMedida"><option value="SUSPENSION">Suspensión</option><option value="FINIQUITO">Finiquito</option><option value="SIN EFECTO">Sin efecto</option></select></div><div class="campo"><label for="umIni">Inicio (si es suspensión)</label><input id="umIni" type="date"></div><div class="campo"><label for="umFin">Fin (si es suspensión)</label><input id="umFin" type="date"></div></div>';
-    else if (t === 'EDITAR_DATOS') h = '<p class="nota" style="margin-top:10px">Llena solo lo que cambia; lo que dejes vacío queda como está.</p><div class="fila"><div class="campo"><label for="umDoc">Nueva Fecha Doc.</label><input id="umDoc" type="date"></div><div class="campo"><label for="umFundo">Nuevo fundo / zona</label><input id="umFundo" type="text" maxlength="120" list="dlFundo"></div>' +
+    else if (t === 'EDITAR_DATOS') h = '<p class="nota" style="margin-top:10px">Llena solo lo que cambia; lo que dejes vacío queda como está.</p><div class="fila"><div class="campo"><label for="umDoc">Nueva Fecha Doc.</label><input id="umDoc" type="date"></div><div class="campo"><label for="umFundo">Nuevo fundo / zona</label><input id="umFundo" type="text" maxlength="120" list="dlFundoLista"></div>' +
       '<div class="campo"><label for="umRuta">Nueva ruta</label><input id="umRuta" type="text" maxlength="120"></div><div class="campo"><label for="umCod">Nuevo código</label><input id="umCod" type="text" maxlength="40"></div></div>';
     $('uCampos').innerHTML = h; limpiarVistaRuta(); aviso('mRu2', '');
   }
@@ -470,7 +489,7 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
     else if (t === 'RETORNO_ANTICIPADO') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mRet">Nueva fecha de retorno</label><input id="mRet" type="date"></div></div>';
     else if (t === 'AJUSTE_FECHAS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mIni">Inicio</label><input id="mIni" type="date" value="' + esc(String(r.fecha_inicio_sl || '').slice(0, 10)) + '"></div><div class="campo"><label for="mFin">Fin</label><input id="mFin" type="date" value="' + esc(String(r.fecha_fin_sl || '').slice(0, 10)) + '"></div>' +
       '<div class="campo"><label for="mRet">Retorno (vacío = se calcula)</label><input id="mRet" type="date"></div></div>';
-    else if (t === 'EDITAR_DATOS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mDoc">Fecha Doc.</label><input id="mDoc" type="date" value="' + esc(String(r.fecha_doc || '').slice(0, 10)) + '"></div><div class="campo"><label for="mFundo">Fundo / Zona</label><input id="mFundo" type="text" maxlength="120" list="dlFundo" value="' + esc(r.fundo_zona || '') + '"></div>' +
+    else if (t === 'EDITAR_DATOS') h = '<div class="fila" style="margin-top:10px"><div class="campo"><label for="mDoc">Fecha Doc.</label><input id="mDoc" type="date" value="' + esc(String(r.fecha_doc || '').slice(0, 10)) + '"></div><div class="campo"><label for="mFundo">Fundo / Zona</label><input id="mFundo" type="text" maxlength="120" list="dlFundoLista" value="' + esc(r.fundo_zona || '') + '"></div>' +
       '<div class="campo"><label for="mRuta">Ruta</label><input id="mRuta" type="text" maxlength="120" value="' + esc(r.ruta || '') + '"></div><div class="campo"><label for="mCod">Código</label><input id="mCod" type="text" maxlength="40" value="' + esc(r.codigo || '') + '"></div></div>';
     $('mCampos').innerHTML = h; $('mVista').innerHTML = ''; aviso('mMod', '');
   }

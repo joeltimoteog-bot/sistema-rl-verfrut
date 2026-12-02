@@ -80198,6 +80198,22 @@ var require_mod_ces = __commonJS({
     const CASILLA_PROG = 'ces_programar';
     const DIAS_MAX_SUSPENSION = 30, DIAS_SUSP_ACUM_ANUAL = 90, DIAS_PERIODO_PRUEBA = 90, MAX_LOTE = 500, MAX_MOD = 500, MAX_RETORNOS = 5000;
     const CANDADO = 72490130;
+    /* _CESES_SEDE_LOTE_V1 (1-dic-2026, Joel): al programar se elige la sede (Piura u Olmos) y el Fundo / Zona sale de la lista de
+       esa sede (ya no es texto libre). El fundo es el del lote, no el del padron: cubre a quien cambio de sector. Un DNI de la otra
+       sede no se programa en el lote. La sede de cada registro se sigue deduciendo de la empresa (sin columnas nuevas). */
+    const FUNDOS_SEDE = {
+      PIURA: ['ALGARROBOS', 'APROA', 'EL PAPAYO', 'INVERSIONES', 'LIMONES', 'LOS OLIVARES', 'OLIVARES BAJO', 'PLANTA RAPEL', 'PUNTA ARENAS', 'SAN RAFAEL', 'SAN VICENTE', 'SANTA ROSA', 'SANTA ROSA I', 'SANTA ROSA II'],
+      OLMOS: ['BOMAREA', 'HEFEI', 'LEFKADA', 'MOSQUETA', 'PIRONA'] };
+    const NOM_SEDE = { PIURA: 'Piura', OLMOS: 'Olmos' };
+    function sedesDe_(sede) { return sede === 'TODO' ? ['PIURA', 'OLMOS'] : (sede === 'PIURA' || sede === 'OLMOS') ? [sede] : []; }
+    function sedeLote_(b, sede) {
+      const pide = String(b.sede_lote == null ? '' : b.sede_lote).toUpperCase().trim(), mias = sedesDe_(sede);
+      if (!pide) { if (mias.length === 1) return mias[0]; throw new ErrorUsuario('Elige la sede del lote: Piura u Olmos'); }
+      if (!NOM_SEDE[pide]) throw new ErrorUsuario('Sede inválida');
+      if (mias.indexOf(pide) < 0) throw new ErrorUsuario('Tu acceso no permite programar en la sede ' + NOM_SEDE[pide]);
+      return pide;
+    }
+    function esOlmosEmp_(empresa) { return new RegExp('(' + empresasOlmos().join('|') + ')').test(String(empresa == null ? '' : empresa).toUpperCase()); }
     const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
     const PAL_EMPLEADO = ('JEFE|JEFA|SUPERVISOR|COORDINADOR|ASISTENTE|ANALISTA|ADMINISTRADOR|ADMINISTRATIVO|GERENTE|SUBGERENTE|INGENIERO|CONTADOR|SECRETARIA|PRACTICANTE|ESPECIALISTA|SUPERINTENDENTE|DIGITADOR|PLANILLERO|RECLUTADOR|MEDICO|ENFERMER|PSICOLOG|TRABAJADOR SOCIAL|RECURSOS HUMANOS|CONTABILIDAD|SISTEMAS|TESORERIA|LOGISTICA|COMPRAS|CONTROLLER|SUPERVISION').split('|');
     const PAL_OBRERO = ('OBRERO|OPERARIO|PEON|COSECHA|EMPAQUE|EMPACADOR|ESTIBADOR|SELECCIONADOR|PACKING|CAMPO|REGADOR|RIEGO|TRACTORISTA|PODADOR|APLICADOR|FUMIGADOR|CUADRILLERO|CAPATAZ|JORNALERO|LIMPIEZA|ALMACEN|EMBALAJE|PALETIZADOR|MONTACARGUISTA|AUXILIAR DE CAMPO|AUXILIAR DE PLANTA').split('|');
@@ -80342,20 +80358,25 @@ var require_mod_ces = __commonJS({
     /* valida un lote completo. q = quien consulta la base (pool o cliente de una transaccion) */
     async function validarLoteExt_(b, sede, usuario, q) {
       const lote = loteDesde_(b), d = dnisDe_(b), dnis = d.dnis;
-      if (!dnis.length) return { lote, filas: [], noEncontrados: [], malos: d.malos, histPor: {}, padron: null };
+      /* _CESES_SEDE_LOTE_V1: sede elegida (dentro de lo que el usuario puede ver) y fundo de la lista de esa sede */
+      const sl = sedeLote_(b, sede); lote.sede = sl;
+      if (!lote.fundo_zona) throw new ErrorUsuario('Elige el Fundo / Zona');
+      if (FUNDOS_SEDE[sl].indexOf(lote.fundo_zona) < 0) throw new ErrorUsuario('El fundo "' + lote.fundo_zona + '" no está en la lista de la sede ' + NOM_SEDE[sl]);
+      if (!dnis.length) return { lote, filas: [], noEncontrados: [], otraSede: [], malos: d.malos, histPor: {}, padron: null };
       if (dnis.length > MAX_LOTE) throw new ErrorUsuario('Máximo ' + MAX_LOTE + ' DNI por lote (recibidos ' + dnis.length + ')');
       const formas = [...new Set(dnis.concat(dnis.map(x => x.replace(/^0+/, ''))))];
       const pad = await buscarPadron(sede, 'btrim(dni::text) = ANY($1::text[])', [formas], MAX_LOTE * 2 + 10);
-      const mapT = {}; pad.filas.forEach(p => { const k = dni8(p.dni); if (!mapT[k]) mapT[k] = comoAntes_(p); });
+      /* solo cuenta quien esta en el padron de la sede elegida Y cuya empresa corresponde a esa sede (asi el registro queda en la sede correcta) */
+      const mapT = {}, otra = {}; pad.filas.forEach(p => { const k = dni8(p.dni); if (p.sede !== sl || esOlmosEmp_(p.empresa) !== (sl === 'OLMOS')) { otra[k] = 1; return; } if (!mapT[k]) mapT[k] = comoAntes_(p); });
       const h = await q.query('SELECT dni, anio, estatus, cant_dias, fecha_doc, fecha_inicio_sl FROM rl.ces_programacion WHERE dni = ANY($1::text[])', [dnis]);
       const histPor = {}; h.rows.forEach(x => { (histPor[x.dni] = histPor[x.dni] || []).push(x); });
       const permiteEmpleados = DUENOS.indexOf(usuario) >= 0;
-      const filas = [], noEncontrados = [];
-      dnis.forEach(dni => { const t = mapT[dni]; if (!t) { noEncontrados.push(dni); return; }
+      const filas = [], noEncontrados = [], otraSede = [];
+      dnis.forEach(dni => { const t = mapT[dni]; if (!t) { (otra[dni] ? otraSede : noEncontrados).push(dni); return; }
         const f = evaluar_(t, lote, acumuladoAnual_(histPor[dni] || []), permiteEmpleados);
         f.ya_registrado = !f.excluido && yaRegistrado_(histPor[dni], lote, f.estatus);
         filas.push(f); });
-      return { lote, filas, noEncontrados, malos: d.malos, histPor, padron: pad.estado };
+      return { lote, filas, noEncontrados, otraSede, malos: d.malos, histPor, padron: pad.estado };
     }
     function resumenLote_(v) {
       const n = { total: v.filas.length, a_grabar: 0, excluidos: 0, ya_registrados: 0, sin_efecto: 0, indeterminados: 0, proximos: 0 };
@@ -80372,12 +80393,13 @@ var require_mod_ces = __commonJS({
       const desde = toISO_(addDays_(hoyUTC_(), -400));
       const f = await pg().query(`SELECT upper(btrim(fundo_zona)) AS v, count(*)::int AS n FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND coalesce(btrim(fundo_zona), '') <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 60`, [desde]);
       let prog = false; try { prog = await puedeProgramar(usuario); } catch (e) { prog = false; }
-      return { success: true, fundos: f.rows.map(x => x.v).sort(), puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
+      const fundosSede = {}; sedesDe_(sede).forEach(x => { fundosSede[x] = FUNDOS_SEDE[x].slice(); });   /* _CESES_SEDE_LOTE_V1 */
+      return { success: true, fundos: f.rows.map(x => x.v).sort(), fundosSede, puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
         topes: { dias_suspension: DIAS_MAX_SUSPENSION, dias_anual: DIAS_SUSP_ACUM_ANUAL, max_lote: MAX_LOTE } };
     }
     async function cesValidar(b, cs, sede, usuario) {
       const v = await validarLoteExt_(b, sede, usuario, pg());
-      return { success: true, lote: v.lote, filas: v.filas, noEncontrados: v.noEncontrados, malos: v.malos, padron: v.padron, resumen: resumenLote_(v) };
+      return { success: true, lote: v.lote, filas: v.filas, noEncontrados: v.noEncontrados, otraSede: v.otraSede, malos: v.malos, padron: v.padron, resumen: resumenLote_(v) };
     }
     async function conCandado_(fn) {
       const cli = await pg().connect();
@@ -80415,7 +80437,7 @@ var require_mod_ces = __commonJS({
           await cli.query(`INSERT INTO rl.ces_programacion (${COLS_INS.join(', ')}) VALUES ${ph.join(', ')}`, vals);
         }
         if (nuevas.length) await cli.query("SELECT setval('rl.ces_programacion_id_seq', $1::bigint)", [maxId]);
-        return { success: true, grabados: nuevas.length, duplicados, excluidos: v.filas.filter(f => f.excluido).length, noEncontrados: v.noEncontrados, malos: v.malos, alertasPorFundo: porFundo,
+        return { success: true, grabados: nuevas.length, duplicados, excluidos: v.filas.filter(f => f.excluido).length, noEncontrados: v.noEncontrados, otraSede: v.otraSede, malos: v.malos, alertasPorFundo: porFundo,
           ids: nuevas.length ? { desde: nuevas[0].id, hasta: nuevas[nuevas.length - 1].id } : null, lote };
       });
     }
@@ -80497,6 +80519,11 @@ var require_mod_ces = __commonJS({
           const id = Number(fila.id); encontrados[id] = true;
           const cal = calcularModificacion_(fila, b);
           if (cal.error) { omitidos.push({ id, dni: fila.dni, nombres: fila.nombres, motivo: cal.error }); continue; }
+          /* _CESES_SEDE_LOTE_V1: un fundo nuevo tiene que ser de la lista de la sede del registro */
+          if (b.tipo === 'EDITAR_DATOS' && cal.nuevo.fundo_zona && String(cal.nuevo.fundo_zona) !== String(fila.fundo_zona == null ? '' : fila.fundo_zona).toUpperCase().trim()) {
+            const sr = esOlmosEmp_(fila.empresa) ? 'OLMOS' : 'PIURA';
+            if (FUNDOS_SEDE[sr].indexOf(String(cal.nuevo.fundo_zona)) < 0) { omitidos.push({ id, dni: fila.dni, nombres: fila.nombres, motivo: 'El fundo "' + cal.nuevo.fundo_zona + '" no está en la lista de la sede ' + NOM_SEDE[sr] }); continue; }
+          }
           if (cal.aviso) avisos.push(fila.dni + ': ' + cal.aviso);
           const n = cal.nuevo, antes = {}, despues = {};
           n.observacion = ((fila.observacion ? String(fila.observacion) + ' | ' : '') + marca + cal.resumen + '. Motivo: ' + motivo).slice(0, 4000);
@@ -80729,7 +80756,7 @@ var require_mod_ces = __commonJS({
       if (accion === 'cesResumen') out.empresas = sede === 'OLMOS' ? empresasOlmos().filter(e => e !== 'OLMOS') : sede === 'PIURA' ? ['RAPEL', 'VERFRUT'] : ['RAPEL', 'VERFRUT'].concat(empresasOlmos().filter(e => e !== 'OLMOS'));
       return { status: 200, body: out };
     }
-    module.exports = { atender, permitido, CASILLA, CASILLA_PROG, COLS, _sinTildes: sinTildes, _condSede: condSede, _tiempoEntre: tiempoEntre,
+    module.exports = { atender, permitido, CASILLA, CASILLA_PROG, COLS, FUNDOS_SEDE, _sinTildes: sinTildes, _condSede: condSede, _tiempoEntre: tiempoEntre,
       _reglas: { antiguedad_, estadoContrato_, status02_, clasificarRegimen_, obtenerFechaRetorno_, contarDiasCalendario_, contarDomingos_, numSemana_, evaluar_, calcularModificacion_, codigoTxt_, iso_, resumen_ } };
   }
 });
