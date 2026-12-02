@@ -68764,14 +68764,21 @@ var require_compromiso = __commonJS({
     function version() {
       return String(process.env.COMPROMISO_VERSION || "1.0").trim().slice(0, 20);
     }
-    function token(req) {
+    function token(req, accion) {
       const h = req.headers && (req.headers.authorization || req.headers.Authorization) || "";
       if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
       try {
         return require_auth().verificarSoloRL(h.slice(7).trim());
       } catch (e) {
-        return null;
       }
+      if (accion === "estado" || accion === "aceptar") {
+        try {
+          const p = jwt.verify(h.slice(7).trim(), process.env.JWT_SECRET, { audience: "eti-sesion" });
+          return p && p.usuario ? p : null;
+        } catch (e) {
+        }
+      }
+      return null;
     }
     async function asegurar(pool) {
       await pool.request().query(`IF OBJECT_ID('dbo.Usuarios_Aceptaciones', 'U') IS NULL CREATE TABLE dbo.Usuarios_Aceptaciones (
@@ -68799,7 +68806,7 @@ var require_compromiso = __commonJS({
         context.res = { status: 204 };
         return;
       }
-      const t = token(req);
+      const t = token(req, accion);
       if (!t || !t.usuario) {
         context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
         return;

@@ -13,6 +13,14 @@
   'use strict';
   if (window._PLATAFORMA_GH_V1) return;
   window._PLATAFORMA_GH_V1 = true;
+  /* _INGRESO_GH_V1 (02-dic-2026): en Evaluaciones ETI y Capacitaciones ETI carga el compromiso de confidencialidad y el saludo
+     con la sede de cada ingreso (archivo aparte: frontend/js/ingreso-gh.js; se carga aunque la imagen institucional este apagada). */
+  try {
+    if (!window._INGRESO_GH_V1 && !document.getElementById('ghIngresoJs')) {
+      var ghIng = document.createElement('script'); ghIng.id = 'ghIngresoJs'; ghIng.src = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/js/ingreso-gh.js?v=1';
+      (document.head || document.documentElement).appendChild(ghIng);
+    }
+  } catch (e) {}
   try { if (localStorage.getItem('gh_tema') === 'off') return; } catch (e) {}
 
   var BASE = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/';

@@ -13,10 +13,17 @@ const jwt = require('jsonwebtoken');
 
 const ROLES_ADMIN = ['administrador', 'administrador 01', 'administrador 02', 'admin', 'admin01', 'admin02', 'coordinador', 'jefa_rl'];
 function version() { return String(process.env.COMPROMISO_VERSION || '1.0').trim().slice(0, 20); }
-function token(req) {
+function token(req, accion) {
   const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
   if (!h.startsWith('Bearer ') || !process.env.JWT_SECRET) return null;
-  try { return require('../shared/auth.js').verificarSoloRL(h.slice(7).trim()); } catch (e) { return null; }
+  try { return require('../shared/auth.js').verificarSoloRL(h.slice(7).trim()); } catch (e) {}
+  /* _COMPROMISO_ETI_V1 (02-dic-2026): quien entra solo a Evaluaciones ETI o a Capacitaciones ETI tiene la sesion de los ETI
+     (aud=eti-sesion), no la del RR.LL. Con ella SOLO puede consultar y aceptar SU propio compromiso (el usuario sale del token
+     firmado). La lista de aceptaciones y el desbloqueo siguen exigiendo la sesion del RR.LL. */
+  if (accion === 'estado' || accion === 'aceptar') {
+    try { const p = jwt.verify(h.slice(7).trim(), process.env.JWT_SECRET, { audience: 'eti-sesion' }); return (p && p.usuario) ? p : null; } catch (e) {}
+  }
+  return null;
 }
 async function asegurar(pool) {
   await pool.request().query(`IF OBJECT_ID('dbo.Usuarios_Aceptaciones', 'U') IS NULL CREATE TABLE dbo.Usuarios_Aceptaciones (
@@ -32,7 +39,7 @@ function ipDe(req) { try { const h = req.headers || {}; return s(String(h['x-for
 module.exports = async function (context, req) {
   const accion = context.bindingData.accion;
   if (req.method === 'OPTIONS') { context.res = { status: 204 }; return; }
-  const t = token(req);
+  const t = token(req, accion);
   if (!t || !t.usuario) { context.res = { status: 401, body: { success: false, error: 'Sin sesion valida' } }; return; }
   const usuario = String(t.usuario).trim().toLowerCase();
   try {
