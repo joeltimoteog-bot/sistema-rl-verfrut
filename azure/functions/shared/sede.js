@@ -27,12 +27,21 @@ const activo = () => String(process.env.SEDE_FILTRO || '').toLowerCase() !== 'of
 async function olmos(pool) {
   if (Date.now() - _cache.t < TTL) return _cache;
   let rs;
+  /* _AREA_SERVIDOR_V1: se intenta leer tambien el area; si la columna no existe, todo sigue como antes (todos RRLL) */
+  try {
+    rs = (await pool.request().query("SELECT usuario, nombre, empresa, alcance, area FROM dbo.usuarios")).recordset || [];
+  } catch (e0) {
+    rs = null;
+  }
+  if (!rs) {
   try { rs = (await pool.request().query('SELECT usuario, nombre, empresa, alcance FROM dbo.usuarios')).recordset || []; }
   catch (e) { rs = ((await pool.request().query('SELECT usuario, nombre, empresa FROM dbo.usuarios')).recordset || []); }   /* sin la columna alcance: todos PROPIO */
+  }
   const todos = rs.map(x => ({ usuario: String(x.usuario || '').trim().toLowerCase(), nombre: N(x.nombre), olmos: EMPRESAS_OLMOS.indexOf(N(x.empresa)) >= 0,
-    alcance: ALCANCES.indexOf(N(x.alcance)) >= 0 ? N(x.alcance) : 'PROPIO' })).filter(x => x.usuario);
+    alcance: ALCANCES.indexOf(N(x.alcance)) >= 0 ? N(x.alcance) : 'PROPIO', area: N(x.area) === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL' })).filter(x => x.usuario);
   const filas = todos.filter(x => x.olmos);
-  _cache = { t: Date.now(), usuarios: filas.map(x => x.usuario), nombres: filas.map(x => x.nombre).filter(Boolean), todos };
+  const bs = todos.filter(x => x.area === 'BIENESTAR');   /* _AREA_SERVIDOR_V1 */
+  _cache = { t: Date.now(), usuarios: filas.map(x => x.usuario), nombres: filas.map(x => x.nombre).filter(Boolean), todos, bsUsuarios: bs.map(x => x.usuario), bsNombres: bs.map(x => x.nombre).filter(Boolean) };
   return _cache;
 }
 
@@ -102,13 +111,57 @@ function condOlmos(request, o, cols, pref) {
   return '(' + partes.join(' OR ') + ')';
 }
 
-/* Devuelve '' (sin filtro) o la condicion a agregar al WHERE segun el modo del usuario. */
-async function filtroSQL(pool, request, authUser, cols, pref) {
-  const m = await modo(pool, authUser);
-  if (m === 'TODO') return { modo: m, sql: '' };
+/* ═══ _AREA_SERVIDOR_V1 (29-nov-2026, decision de Joel) — AREA del usuario: Relaciones Laborales / Bienestar Social ═══
+   Cada usuario tiene un area (usuarios.area; vacio = RRLL). Un registro es de BIENESTAR si lo registro un usuario de
+   Bienestar (usuario_sistema) o su "supervisor" es el nombre de un usuario de Bienestar. Regla:
+   · Usuario de Bienestar -> ve solo registros de Bienestar.   · Usuario de RR.LL. -> no ve registros de Bienestar.
+   · jtimoteo (VER_AMBAS) y las llamadas internas sin usuario -> ven todo.
+   Si nadie esta marcado como Bienestar no se filtra nada. La sede se sigue aplicando aparte. Nada guardado se modifica.
+   Apagar: secreto AREA_FILTRO=off en Supabase. */
+const areaActiva = () => String(process.env.AREA_FILTRO || "").toLowerCase() !== "off";
+async function modoArea(pool, authUser) {
+  if (!areaActiva()) return "TODO";
+  if (!authUser || !authUser.usuario) return "TODO";
+  const u = String(authUser.usuario).trim().toLowerCase();
+  if (VER_AMBAS.indexOf(u) >= 0) return "TODO";
   const o = await olmos(pool);
-  const cond = condOlmos(request, o, cols, pref);
-  return { modo: m, sql: m === 'OLMOS' ? cond : 'NOT ' + cond };
+  if (!o.bsUsuarios || !o.bsUsuarios.length) return "TODO";
+  return o.bsUsuarios.indexOf(u) >= 0 ? "BIENESTAR" : "RRLL";
+}
+/* Condicion SQL "el registro es de Bienestar" ('' si la tabla no tiene columna de usuario ni de supervisor). Agrega parametros a request. */
+function condBienestar(request, o, cols, pref) {
+  const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {});
+  const p = pref || "ar", partes = [], us = o.bsUsuarios || [], ns = o.bsNombres || [];
+  if (c.usuario && us.length) {
+    const ks = us.map((x, i) => { request.input(p + "u" + i, x); return "@" + p + "u" + i; });
+    partes.push("LOWER(LTRIM(RTRIM(ISNULL(" + c.usuario + ", '')))) IN (" + ks.join(", ") + ")");
+  }
+  if (c.supervisor && ns.length) {
+    const ks = ns.map((x, i) => { request.input(p + "n" + i, x); return "@" + p + "n" + i; });
+    partes.push("UPPER(LTRIM(RTRIM(ISNULL(" + c.supervisor + ", '')))) IN (" + ks.join(", ") + ")");
+  }
+  return partes.length ? "(" + partes.join(" OR ") + ")" : "";
+}
+function esBienestar(fila, o, cols) {
+  const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {});
+  if (!fila || !o) return false;
+  if (c.usuario && (o.bsUsuarios || []).indexOf(String(fila[c.usuario] || "").trim().toLowerCase()) >= 0) return true;
+  if (c.supervisor && (o.bsNombres || []).indexOf(N(fila[c.supervisor])) >= 0) return true;
+  return false;
+}
+/* true si la tabla (segun cols) permite saber de que area es un registro */
+function colsConArea(cols) { const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {}); return !!(c.usuario || c.supervisor); }
+
+/* Devuelve '' (sin filtro) o la condicion a agregar al WHERE segun el modo del usuario (sede y area). */
+async function filtroSQL(pool, request, authUser, cols, pref, opts) {
+  const m = await modo(pool, authUser);
+  let sqlS = "";
+  if (m !== "TODO") { const cond = condOlmos(request, await olmos(pool), cols, pref); sqlS = m === "OLMOS" ? cond : "NOT " + cond; }
+  /* _AREA_SERVIDOR_V1: ademas de la sede, el area (solo en tablas que dicen quien registro) */
+  let sqlA = "";
+  const ma = (opts && opts.sinArea) ? "TODO" : await modoArea(pool, authUser);   /* _AREA_DNI_COMPLETO_V1 (02-dic-2026, decision de Joel): opts.sinArea = solo sede, sin area. Lo usa la consulta por DNI (historial, en proceso, dias para el aviso de subsidio) y el aviso de reincidencia: el historial de un trabajador es uno solo. */
+  if (ma !== "TODO" && colsConArea(cols)) { const cb = condBienestar(request, await olmos(pool), cols, (pref || "sd") + "b"); if (cb) sqlA = ma === "BIENESTAR" ? cb : "NOT " + cb; }
+  return { modo: m, area: ma, sql: sqlS && sqlA ? "(" + sqlS + " AND " + sqlA + ")" : (sqlS || sqlA) };
 }
 
 /* Version JS para filas ya leidas (o para agregados por supervisor/empresa). */
@@ -121,11 +174,12 @@ function esOlmos(fila, o, cols) {
   if (c.supervisor && o.nombres.indexOf(N(fila[c.supervisor])) >= 0) return true;
   return false;
 }
-async function filtrarFilas(pool, authUser, filas, cols) {
-  const m = await modo(pool, authUser);
-  if (m === 'TODO') return filas;
+async function filtrarFilas(pool, authUser, filas, cols, opts) {
+  const m = await modo(pool, authUser), ma = (opts && opts.sinArea) ? "TODO" : await modoArea(pool, authUser);   /* _AREA_SERVIDOR_V1 */
+  const conA = ma !== "TODO" && colsConArea(cols);
+  if (m === "TODO" && !conA) return filas;
   const o = await olmos(pool);
-  return (filas || []).filter(f => (m === 'OLMOS') === esOlmos(f, o, cols));
+  return (filas || []).filter((f) => (m === "TODO" || (m === "OLMOS") === esOlmos(f, o, cols)) && (!conA || (ma === "BIENESTAR") === esBienestar(f, o, cols)));
 }
 
 /* _SEDE_ESCRITURA_V1 (21-nov-2026): nadie modifica ni elimina una atencion de la otra sede (aunque conozca su numero).
@@ -138,4 +192,4 @@ async function permiteAtencion(pool, authUser, id) {
   return esOlmos(f, await olmos(pool), null) === (m === 'OLMOS');
 }
 const MSG_OTRA_SEDE = 'Este registro pertenece a otra sede. No se puede modificar desde tu usuario.';
-module.exports = { permiteAtencion, MSG_OTRA_SEDE, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => { _cache = { t: 0, usuarios: [], nombres: [], todos: [] }; } };
+module.exports = { permiteAtencion, MSG_OTRA_SEDE, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, modoArea, condBienestar, esBienestar, colsConArea, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => { _cache = { t: 0, usuarios: [], nombres: [], todos: [] }; } };

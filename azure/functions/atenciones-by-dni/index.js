@@ -46,7 +46,7 @@ module.exports = async function (context, req) {
     // Query Azure SQL
     const pool = await getPool();
     /* _SEDE_SERVIDOR_V1 (20-nov-2026): solo atenciones de la sede del usuario (Olmos / Piura); jtimoteo ve las dos */
-    const conSede = async (rq) => { const f = await SD.filtroSQL(pool, rq, authUser, null, 'sd'); return f.sql ? ' AND ' + f.sql : ''; };
+    const conSede = async (rq) => { const f = await SD.filtroSQL(pool, rq, authUser, null, 'sd', { sinArea: true });   /* _AREA_DNI_COMPLETO_V1: por DNI, historial completo de las dos areas (solo sede) */ return f.sql ? ' AND ' + f.sql : ''; };
     const rq0 = pool.request();
     const sd0 = await conSede(rq0);
     const result = await rq0

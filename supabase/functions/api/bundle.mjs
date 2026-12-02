@@ -11399,19 +11399,29 @@ var require_sede = __commonJS({
     async function olmos(pool) {
       if (Date.now() - _cache.t < TTL) return _cache;
       let rs;
+      /* _AREA_SERVIDOR_V1: se intenta leer tambien el area; si la columna no existe, todo sigue como antes (todos RRLL) */
+      try {
+        rs = (await pool.request().query("SELECT usuario, nombre, empresa, alcance, area FROM dbo.usuarios")).recordset || [];
+      } catch (e0) {
+        rs = null;
+      }
+      if (!rs) {
       try {
         rs = (await pool.request().query("SELECT usuario, nombre, empresa, alcance FROM dbo.usuarios")).recordset || [];
       } catch (e) {
         rs = (await pool.request().query("SELECT usuario, nombre, empresa FROM dbo.usuarios")).recordset || [];
       }
+      }
       const todos = rs.map((x) => ({
         usuario: String(x.usuario || "").trim().toLowerCase(),
         nombre: N(x.nombre),
         olmos: EMPRESAS_OLMOS.indexOf(N(x.empresa)) >= 0,
-        alcance: ALCANCES.indexOf(N(x.alcance)) >= 0 ? N(x.alcance) : "PROPIO"
+        alcance: ALCANCES.indexOf(N(x.alcance)) >= 0 ? N(x.alcance) : "PROPIO",
+        area: N(x.area) === "BIENESTAR" ? "BIENESTAR" : "RRLL"
       })).filter((x) => x.usuario);
       const filas = todos.filter((x) => x.olmos);
-      _cache = { t: Date.now(), usuarios: filas.map((x) => x.usuario), nombres: filas.map((x) => x.nombre).filter(Boolean), todos };
+      const bs = todos.filter((x) => x.area === "BIENESTAR");
+      _cache = { t: Date.now(), usuarios: filas.map((x) => x.usuario), nombres: filas.map((x) => x.nombre).filter(Boolean), todos, bsUsuarios: bs.map((x) => x.usuario), bsNombres: bs.map((x) => x.nombre).filter(Boolean) };
       return _cache;
     }
     async function modoReal(pool, authUser) {
@@ -11483,12 +11493,55 @@ var require_sede = __commonJS({
       }
       return "(" + partes.join(" OR ") + ")";
     }
-    async function filtroSQL(pool, request, authUser, cols, pref) {
-      const m = await modo(pool, authUser);
-      if (m === "TODO") return { modo: m, sql: "" };
+    /* ═══ _AREA_SERVIDOR_V1 (29-nov-2026, decision de Joel) — AREA del usuario: Relaciones Laborales / Bienestar Social ═══
+       Cada usuario tiene un area (usuarios.area; vacio = RRLL). Un registro es de BIENESTAR si lo registro un usuario de
+       Bienestar (usuario_sistema) o su "supervisor" es el nombre de un usuario de Bienestar. Regla:
+       · Usuario de Bienestar -> ve solo registros de Bienestar.   · Usuario de RR.LL. -> no ve registros de Bienestar.
+       · jtimoteo (VER_AMBAS) y las llamadas internas sin usuario -> ven todo.
+       Si nadie esta marcado como Bienestar no se filtra nada. La sede se sigue aplicando aparte. Nada guardado se modifica.
+       Apagar: secreto AREA_FILTRO=off en Supabase. */
+    const areaActiva = () => String(process.env.AREA_FILTRO || "").toLowerCase() !== "off";
+    async function modoArea(pool, authUser) {
+      if (!areaActiva()) return "TODO";
+      if (!authUser || !authUser.usuario) return "TODO";
+      const u = String(authUser.usuario).trim().toLowerCase();
+      if (VER_AMBAS.indexOf(u) >= 0) return "TODO";
       const o = await olmos(pool);
-      const cond = condOlmos(request, o, cols, pref);
-      return { modo: m, sql: m === "OLMOS" ? cond : "NOT " + cond };
+      if (!o.bsUsuarios || !o.bsUsuarios.length) return "TODO";
+      return o.bsUsuarios.indexOf(u) >= 0 ? "BIENESTAR" : "RRLL";
+    }
+    /* Condicion SQL "el registro es de Bienestar" ('' si la tabla no tiene columna de usuario ni de supervisor). Agrega parametros a request. */
+    function condBienestar(request, o, cols, pref) {
+      const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {});
+      const p = pref || "ar", partes = [], us = o.bsUsuarios || [], ns = o.bsNombres || [];
+      if (c.usuario && us.length) {
+        const ks = us.map((x, i) => { request.input(p + "u" + i, x); return "@" + p + "u" + i; });
+        partes.push("LOWER(LTRIM(RTRIM(ISNULL(" + c.usuario + ", '')))) IN (" + ks.join(", ") + ")");
+      }
+      if (c.supervisor && ns.length) {
+        const ks = ns.map((x, i) => { request.input(p + "n" + i, x); return "@" + p + "n" + i; });
+        partes.push("UPPER(LTRIM(RTRIM(ISNULL(" + c.supervisor + ", '')))) IN (" + ks.join(", ") + ")");
+      }
+      return partes.length ? "(" + partes.join(" OR ") + ")" : "";
+    }
+    function esBienestar(fila, o, cols) {
+      const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {});
+      if (!fila || !o) return false;
+      if (c.usuario && (o.bsUsuarios || []).indexOf(String(fila[c.usuario] || "").trim().toLowerCase()) >= 0) return true;
+      if (c.supervisor && (o.bsNombres || []).indexOf(N(fila[c.supervisor])) >= 0) return true;
+      return false;
+    }
+    /* true si la tabla (segun cols) permite saber de que area es un registro */
+    function colsConArea(cols) { const c = Object.assign({ usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {}); return !!(c.usuario || c.supervisor); }
+    async function filtroSQL(pool, request, authUser, cols, pref, opts) {
+      const m = await modo(pool, authUser);
+      let sqlS = "";
+      if (m !== "TODO") { const cond = condOlmos(request, await olmos(pool), cols, pref); sqlS = m === "OLMOS" ? cond : "NOT " + cond; }
+      /* _AREA_SERVIDOR_V1: ademas de la sede, el area (solo en tablas que dicen quien registro) */
+      let sqlA = "";
+      const ma = opts && opts.sinArea ? "TODO" : await modoArea(pool, authUser);
+      if (ma !== "TODO" && colsConArea(cols)) { const cb = condBienestar(request, await olmos(pool), cols, (pref || "sd") + "b"); if (cb) sqlA = ma === "BIENESTAR" ? cb : "NOT " + cb; }
+      return { modo: m, area: ma, sql: sqlS && sqlA ? "(" + sqlS + " AND " + sqlA + ")" : (sqlS || sqlA) };
     }
     function esOlmos(fila, o, cols) {
       const c = Object.assign({ empresa: "empresa", fundo: "fundo", usuario: "usuario_sistema", supervisor: "supervisor" }, cols || {});
@@ -11502,11 +11555,12 @@ var require_sede = __commonJS({
       if (c.supervisor && o.nombres.indexOf(N(fila[c.supervisor])) >= 0) return true;
       return false;
     }
-    async function filtrarFilas(pool, authUser, filas, cols) {
-      const m = await modo(pool, authUser);
-      if (m === "TODO") return filas;
+    async function filtrarFilas(pool, authUser, filas, cols, opts) {
+      const m = await modo(pool, authUser), ma = (opts && opts.sinArea) ? "TODO" : await modoArea(pool, authUser);   /* _AREA_SERVIDOR_V1 */
+      const conA = ma !== "TODO" && colsConArea(cols);
+      if (m === "TODO" && !conA) return filas;
       const o = await olmos(pool);
-      return (filas || []).filter((f) => m === "OLMOS" === esOlmos(f, o, cols));
+      return (filas || []).filter((f) => (m === "TODO" || (m === "OLMOS") === esOlmos(f, o, cols)) && (!conA || (ma === "BIENESTAR") === esBienestar(f, o, cols)));
     }
     async function permiteAtencion(pool, authUser, id) {
       const m = await modo(pool, authUser);
@@ -11517,7 +11571,7 @@ var require_sede = __commonJS({
       return esOlmos(f, await olmos(pool), null) === (m === "OLMOS");
     }
     var MSG_OTRA_SEDE = "Este registro pertenece a otra sede. No se puede modificar desde tu usuario.";
-    module.exports = { permiteAtencion, MSG_OTRA_SEDE, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => {
+    module.exports = { modoArea, condBienestar, esBienestar, colsConArea, permiteAtencion, MSG_OTRA_SEDE, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => {
       _cache = { t: 0, usuarios: [], nombres: [], todos: [] };
     } };
   }
@@ -61899,7 +61953,7 @@ var require_atenciones_by_dni = __commonJS({
         fechaLimite.setHours(0, 0, 0, 0);
         const pool = await getPool();
         const conSede = async (rq) => {
-          const f = await SD.filtroSQL(pool, rq, authUser, null, "sd");
+          const f = await SD.filtroSQL(pool, rq, authUser, null, "sd", { sinArea: true });
           return f.sql ? " AND " + f.sql : "";
         };
         const rq0 = pool.request();
@@ -62561,10 +62615,17 @@ var require_stats_pizarron = __commonJS({
       const sp = String(r.supervisor == null ? "" : r.supervisor).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
       return !!sp && o.nombres.indexOf(sp) >= 0;
     }
+    function filaBienestar(r, o) {   /* _AREA_SERVIDOR_V1 */
+      if (r.sd_us && (o.bsUsuarios || []).indexOf(String(r.sd_us)) >= 0) return true;
+      const sp = String(r.supervisor == null ? "" : r.supervisor).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+      return !!sp && (o.bsNombres || []).indexOf(sp) >= 0;
+    }
     function porSede(filas, sede) {
-      if (!sede || sede.modo === "TODO" || !sede.o) return filas;
-      const quiereOlmos = sede.modo === "OLMOS";
-      return filas.filter((r) => filaOlmos(r, sede.o) === quiereOlmos);
+      if (!sede || !sede.o) return filas;
+      let out = filas;
+      if (sede.modo === "OLMOS" || sede.modo === "PIURA") { const quiereOlmos = sede.modo === "OLMOS"; out = out.filter((r) => filaOlmos(r, sede.o) === quiereOlmos); }
+      if (sede.area === "BIENESTAR" || sede.area === "RRLL") { const quiereB = sede.area === "BIENESTAR"; out = out.filter((r) => filaBienestar(r, sede.o) === quiereB); }   /* _AREA_SERVIDOR_V1 */
+      return out;
     }
     function armar(agg, q, sede) {
       const f = {
@@ -63472,11 +63533,16 @@ var require_atenciones_stats = __commonJS({
           } }, oSd, null, "sd");
           filtros.push(modoSd === "OLMOS" ? cnd : "NOT " + cnd);
         }
+        const modoAr = await SD.modoArea(pool, req._sedeUser || authUser);
+        const cndAr = modoAr === "TODO" ? "" : SD.condBienestar({ input() {
+        } }, oSd, null, "sdb");
+        if (cndAr) filtros.push(modoAr === "BIENESTAR" ? cndAr : "NOT " + cndAr);
         const whereClause = filtros.join(" AND ");
         const runQuery = async (query) => {
           const request = pool.request();
           Object.keys(inputs).forEach((k) => request.input(k, inputs[k].type, inputs[k].value));
           if (modoSd !== "TODO") SD.condOlmos(request, oSd, null, "sd");
+          if (cndAr) SD.condBienestar(request, oSd, null, "sdb");
           return await request.query(query);
         };
         const resumenResult = await runQuery(`
@@ -63602,7 +63668,8 @@ var require_atenciones_stats = __commonJS({
         const poolP = await getPool();
         const agg = await PIZ.leer(poolP);
         const modoSd = await SD.modo(poolP, authUser);
-        const body = PIZ.armar(agg, q, modoSd === "TODO" ? null : { modo: modoSd, o: await SD.olmos(poolP) });
+        const modoAr = await SD.modoArea(poolP, authUser);
+        const body = PIZ.armar(agg, q, modoSd === "TODO" && modoAr === "TODO" ? null : { modo: modoSd, area: modoAr, o: await SD.olmos(poolP) });
         body.elapsed = Date.now() - t0;
         body.edad_s = Math.round((Date.now() - agg.ts) / 1e3);
         context.res = { status: 200, headers: { "X-Cache": "PIZARRON" }, body };
@@ -63612,7 +63679,8 @@ var require_atenciones_stats = __commonJS({
       }
       let modoK = "TODO";
       try {
-        modoK = await SD.modo(await getPool(), authUser);
+        const poolK = await getPool();
+        modoK = await SD.modo(poolK, authUser) + "/" + await SD.modoArea(poolK, authUser);
       } catch (eS) {
         modoK = "X" + String(authUser && authUser.usuario || "");
       }
@@ -79751,6 +79819,12 @@ var require_mod_estadm = __commonJS({
             deSede = (arr) => arr.filter((x) => (x.fo === 1 || SD.esOlmos(x, oS, { empresa: "empresa", fundo: null, usuario: "us", supervisor: "supervisor" })) === quiere);
           }
         }
+        /* _AREA_SERVIDOR_V1 (29-nov-2026): ademas de la sede, el area de quien consulta (Bienestar ve solo Bienestar; RR.LL. no ve Bienestar) */
+        let deArea = (arr) => arr;
+        if (p.usuario) {
+          const poolA = await getPool(), modoA = await SD.modoArea(poolA, { usuario: p.usuario });
+          if (modoA !== "TODO") { const oA = await SD.olmos(poolA), quiereB = modoA === "BIENESTAR"; deArea = (arr) => arr.filter((x) => SD.esBienestar(x, oA, { usuario: "us", supervisor: "supervisor" }) === quiereB); }
+        }
         /* _ESTADM_PROPIO_V1 (29-nov-2026, revision de seguridad): quien NO tiene un rol que ve todo (administrador, coordinador, jefa_rl)
            recibe SOLO sus propios registros: los que llevan su nombre como supervisor o, en atenciones, su usuario. Antes solo la pantalla
            lo impedia (la casilla "Estadisticas Admin" de Acceso a Modulos tambien deja ver todo). El usuario y el rol salen del token (mod/index.js los impone en estadm). Sin usuario = llamada interna: no cambia.
@@ -79769,7 +79843,7 @@ var require_mod_estadm = __commonJS({
             }
           }
         }
-        const baseAt = filtrarBase(dePropio(deSede(AT.filas)), false), baseVi = filtrarBase(dePropio(deSede(TB ? TB.vis : visG)), false), baseCa = filtrarBase(dePropio(deSede(TB ? TB.cas : casG)), false), baseFu = filtrarBase(dePropio(deSede(fus)), true);
+        const baseAt = filtrarBase(dePropio(deArea(deSede(AT.filas))), false), baseVi = filtrarBase(dePropio(deArea(deSede(TB ? TB.vis : visG))), false), baseCa = filtrarBase(dePropio(deArea(deSede(TB ? TB.cas : casG))), false), baseFu = filtrarBase(dePropio(deArea(deSede(fus))), true);
         const at = filtrarFecha(baseAt), vi = filtrarFecha(baseVi), ca = filtrarFecha(baseCa), fu = filtrarFecha(baseFu);
         const refAnio = filtroAnio || anioActual;
         const esteMes = (x) => x.mes === mesActual && x.anio === refAnio;
@@ -82080,8 +82154,8 @@ var require_prec = __commonJS({
           }
           const miosN = mios.map(nrm);
           if (modoS !== "TODO") {
-            rp.recordset = await SD.filtrarFilas(pool, t, rp.recordset, COLS_P);
-            rc.recordset = await SD.filtrarFilas(pool, t, rc.recordset, COLS_C);
+            rp.recordset = await SD.filtrarFilas(pool, t, rp.recordset, COLS_P, { sinArea: true });
+            rc.recordset = await SD.filtrarFilas(pool, t, rc.recordset, COLS_C, { sinArea: true });
           }
           const excluir = parseInt(b.excluir_id, 10) || 0;
           const items = [];

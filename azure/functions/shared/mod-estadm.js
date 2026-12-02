@@ -83,6 +83,12 @@ function crear(D) {
         deSede = arr => arr.filter(x => (x.fo === 1 || SD.esOlmos(x, oS, { empresa: 'empresa', fundo: null, usuario: 'us', supervisor: 'supervisor' })) === quiere);
       }
     }
+    /* _AREA_SERVIDOR_V1 (29-nov-2026): ademas de la sede, el area de quien consulta (Bienestar ve solo Bienestar; RR.LL. no ve Bienestar) */
+    let deArea = (arr) => arr;
+    if (p.usuario) {
+      const poolA = await getPool(), modoA = await SD.modoArea(poolA, { usuario: p.usuario });
+      if (modoA !== "TODO") { const oA = await SD.olmos(poolA), quiereB = modoA === "BIENESTAR"; deArea = (arr) => arr.filter((x) => SD.esBienestar(x, oA, { usuario: "us", supervisor: "supervisor" }) === quiereB); }
+    }
     /* _ESTADM_PROPIO_V1 (29-nov-2026, revision de seguridad): quien NO tiene un rol que ve todo (administrador, coordinador, jefa_rl)
        recibe SOLO sus propios registros: los que llevan su nombre como supervisor o, en atenciones, su usuario. Antes solo la pantalla
        lo impedia (la casilla "Estadisticas Admin" de Acceso a Modulos tambien deja ver todo). El usuario y el rol salen del token (mod/index.js los impone en estadm). Sin usuario = llamada interna: no cambia.
@@ -101,7 +107,7 @@ function crear(D) {
         }
       }
     }
-    const baseAt = filtrarBase(dePropio(deSede(AT.filas)), false), baseVi = filtrarBase(dePropio(deSede(TB ? TB.vis : visG)), false), baseCa = filtrarBase(dePropio(deSede(TB ? TB.cas : casG)), false), baseFu = filtrarBase(dePropio(deSede(fus)), true);
+    const baseAt = filtrarBase(dePropio(deArea(deSede(AT.filas))), false), baseVi = filtrarBase(dePropio(deArea(deSede(TB ? TB.vis : visG))), false), baseCa = filtrarBase(dePropio(deArea(deSede(TB ? TB.cas : casG))), false), baseFu = filtrarBase(dePropio(deArea(deSede(fus))), true);
     const at = filtrarFecha(baseAt), vi = filtrarFecha(baseVi), ca = filtrarFecha(baseCa), fu = filtrarFecha(baseFu);
     const refAnio = filtroAnio || anioActual;
     const esteMes = x => x.mes === mesActual && x.anio === refAnio;

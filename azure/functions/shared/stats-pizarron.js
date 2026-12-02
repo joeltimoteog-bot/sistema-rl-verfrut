@@ -100,10 +100,17 @@ function filaOlmos(r, o) {
   const sp = String(r.supervisor == null ? '' : r.supervisor).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
   return !!sp && o.nombres.indexOf(sp) >= 0;
 }
+function filaBienestar(r, o) {   /* _AREA_SERVIDOR_V1 */
+  if (r.sd_us && (o.bsUsuarios || []).indexOf(String(r.sd_us)) >= 0) return true;
+  const sp = String(r.supervisor == null ? "" : r.supervisor).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+  return !!sp && (o.bsNombres || []).indexOf(sp) >= 0;
+}
 function porSede(filas, sede) {
-  if (!sede || sede.modo === 'TODO' || !sede.o) return filas;
-  const quiereOlmos = sede.modo === 'OLMOS';
-  return filas.filter(r => filaOlmos(r, sede.o) === quiereOlmos);
+  if (!sede || !sede.o) return filas;
+  let out = filas;
+  if (sede.modo === "OLMOS" || sede.modo === "PIURA") { const quiereOlmos = sede.modo === "OLMOS"; out = out.filter((r) => filaOlmos(r, sede.o) === quiereOlmos); }
+  if (sede.area === "BIENESTAR" || sede.area === "RRLL") { const quiereB = sede.area === "BIENESTAR"; out = out.filter((r) => filaBienestar(r, sede.o) === quiereB); }   /* _AREA_SERVIDOR_V1 */
+  return out;
 }
 function armar(agg, q, sede) {
   const f = {

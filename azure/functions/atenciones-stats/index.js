@@ -31,12 +31,17 @@ async function calcularOriginal(context, req) {
     /* _SEDE_SERVIDOR_V1: solo la sede del usuario */
     const oSd = await SD.olmos(pool), modoSd = await SD.modo(pool, req._sedeUser || authUser);
     if (modoSd !== 'TODO') { const cnd = SD.condOlmos({ input() {} }, oSd, null, 'sd'); filtros.push(modoSd === 'OLMOS' ? cnd : 'NOT ' + cnd); }
+    /* _AREA_SERVIDOR_V1: solo el area del usuario */
+    const modoAr = await SD.modoArea(pool, req._sedeUser || authUser);
+    const cndAr = modoAr === 'TODO' ? '' : SD.condBienestar({ input() {} }, oSd, null, 'sdb');
+    if (cndAr) filtros.push(modoAr === 'BIENESTAR' ? cndAr : 'NOT ' + cndAr);
     const whereClause = filtros.join(' AND ');
 
     const runQuery = async (query) => {
       const request = pool.request();
       Object.keys(inputs).forEach(k => request.input(k, inputs[k].type, inputs[k].value));
       if (modoSd !== 'TODO') SD.condOlmos(request, oSd, null, 'sd');   /* agrega los parametros @sdu.. / @sdn.. */
+      if (cndAr) SD.condBienestar(request, oSd, null, 'sdb');   /* _AREA_SERVIDOR_V1 */
       return await request.query(query);
     };
 
@@ -181,7 +186,8 @@ module.exports = async function (context, req) {
     const agg = await PIZ.leer(poolP);
     /* _SEDE_SERVIDOR_V1 (20-nov-2026): las cifras son solo de la sede del usuario (Olmos / Piura); jtimoteo ve las dos */
     const modoSd = await SD.modo(poolP, authUser);
-    const body = PIZ.armar(agg, q, modoSd === 'TODO' ? null : { modo: modoSd, o: await SD.olmos(poolP) });
+    const modoAr = await SD.modoArea(poolP, authUser);   /* _AREA_SERVIDOR_V1: y solo del area del usuario */
+    const body = PIZ.armar(agg, q, (modoSd === 'TODO' && modoAr === 'TODO') ? null : { modo: modoSd, area: modoAr, o: await SD.olmos(poolP) });
     body.elapsed = Date.now() - t0; body.edad_s = Math.round((Date.now() - agg.ts) / 1000);
     context.res = { status: 200, headers: { 'X-Cache': 'PIZARRON' }, body };
     return;
@@ -189,7 +195,7 @@ module.exports = async function (context, req) {
     context.log.warn('[atenciones-stats] pizarron no disponible, calculo original: ' + eP.message);
   }
   /* _SEDE_SERVIDOR_V1: en el calculo de respaldo la sede va en el WHERE y en la clave de la memoria (una memoria por sede) */
-  let modoK = 'TODO'; try { modoK = await SD.modo(await getPool(), authUser); } catch (eS) { modoK = 'X' + String((authUser && authUser.usuario) || ''); }
+  let modoK = 'TODO'; try { const poolK = await getPool(); modoK = (await SD.modo(poolK, authUser)) + '/' + (await SD.modoArea(poolK, authUser)); }   /* _AREA_SERVIDOR_V1: una memoria por sede y area */ catch (eS) { modoK = 'X' + String((authUser && authUser.usuario) || ''); }
   req._sedeUser = authUser;
   const k = [q.anio || '', q.empresa || '', q.supervisor || '', modoK].join('|').toUpperCase();
   const c = _cache.get(k), ahora = Date.now();

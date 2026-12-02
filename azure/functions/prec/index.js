@@ -140,7 +140,7 @@ module.exports = async function (context, req) {
         pp.recordset.forEach((x) => { const sec = s(x.sector, 120); if (!sec) return; if (x.nombre_mostrar) secDe[nrm(x.nombre_mostrar)] = sec; if (x.usuario) secDe[nrm(x.usuario)] = sec; });
       } catch (e) { secDe = {}; }
       const miosN = mios.map(nrm);
-      if (modoS !== 'TODO') { rp.recordset = await SD.filtrarFilas(pool, t, rp.recordset, COLS_P); rc.recordset = await SD.filtrarFilas(pool, t, rc.recordset, COLS_C); }   /* _PREC_SEDE_V1 */
+      if (modoS !== 'TODO') { rp.recordset = await SD.filtrarFilas(pool, t, rp.recordset, COLS_P, { sinArea: true }); rc.recordset = await SD.filtrarFilas(pool, t, rc.recordset, COLS_C, { sinArea: true }); }   /* _AREA_DNI_COMPLETO_V1 */   /* _PREC_SEDE_V1 */
       const excluir = parseInt(b.excluir_id, 10) || 0;
       const items = [];
       rp.recordset.filter((x) => x.id !== excluir).forEach((x) => {
