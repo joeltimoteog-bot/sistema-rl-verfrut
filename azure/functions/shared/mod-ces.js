@@ -146,7 +146,7 @@ async function cesHistorial(b, cs, sede) {
   const d8 = ('00000000' + d).slice(-8);
   const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND dni = $1 ORDER BY fecha_doc DESC NULLS LAST, id DESC LIMIT ${MAX_HISTORIAL}`, [d8]);
   const pad = await buscarPadron(sede, 'btrim(dni::text) = ANY($1::text[])', [[d8, d]], 3);
-  return { success: true, data: r.rows, trabajador: pad.filas[0] || null, padron: pad.estado };
+  return { success: true, data: conSede_(r.rows), trabajador: pad.filas[0] || null, padron: pad.estado };
 }
 async function cesExportar(b, cs) {
   const desde = String(b.desde || '').trim(), hasta = String(b.hasta || '').trim();
@@ -165,7 +165,7 @@ async function cesExportar(b, cs) {
   if (b.soloContar === true) return { success: true, total: tot, maximo: MAX_EXPORTAR };
   if (tot > MAX_EXPORTAR) return { success: false, total: tot, maximo: MAX_EXPORTAR, error: 'Ese rango tiene ' + tot + ' registros; el máximo por archivo es ' + MAX_EXPORTAR + '. Acorta las fechas o filtra por medida o empresa.' };
   const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${w.join(' AND ')} ORDER BY fecha_doc, fundo_zona, ruta, nombres, id`, v);
-  return { success: true, total: tot, columnas: COLS, data: r.rows };
+  return { success: true, total: tot, columnas: COLS, data: conSede_(r.rows) };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -197,6 +197,10 @@ function sedeLote_(b, sede) {
   return pide;
 }
 function esOlmosEmp_(empresa) { return new RegExp('(' + empresasOlmos().join('|') + ')').test(String(empresa == null ? '' : empresa).toUpperCase()); }
+/* _CESES_SEDE_COL_V1 (2-dic-2026, Joel): cada registro lleva su sede (PIURA / OLMOS) en el Excel, el correo y los retornos.
+   Se deduce de la empresa con la misma regla del filtro de sede; no hay columna nueva en la base. */
+function sedeFila_(empresa) { return esOlmosEmp_(empresa) ? 'OLMOS' : 'PIURA'; }
+function conSede_(filas) { filas.forEach(x => { x.sede = sedeFila_(x.empresa); }); return filas; }
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const PAL_EMPLEADO = ('JEFE|JEFA|SUPERVISOR|COORDINADOR|ASISTENTE|ANALISTA|ADMINISTRADOR|ADMINISTRATIVO|GERENTE|SUBGERENTE|INGENIERO|CONTADOR|SECRETARIA|PRACTICANTE|ESPECIALISTA|SUPERINTENDENTE|DIGITADOR|PLANILLERO|RECLUTADOR|MEDICO|ENFERMER|PSICOLOG|TRABAJADOR SOCIAL|RECURSOS HUMANOS|CONTABILIDAD|SISTEMAS|TESORERIA|LOGISTICA|COMPRAS|CONTROLLER|SUPERVISION').split('|');
 const PAL_OBRERO = ('OBRERO|OPERARIO|PEON|COSECHA|EMPAQUE|EMPACADOR|ESTIBADOR|SELECCIONADOR|PACKING|CAMPO|REGADOR|RIEGO|TRACTORISTA|PODADOR|APLICADOR|FUMIGADOR|CUADRILLERO|CAPATAZ|JORNALERO|LIMPIEZA|ALMACEN|EMBALAJE|PALETIZADOR|MONTACARGUISTA|AUXILIAR DE CAMPO|AUXILIAR DE PLANTA').split('|');
@@ -377,7 +381,7 @@ async function cesCatalogos(b, cs, sede, usuario) {
   const f = await pg().query(`SELECT upper(btrim(fundo_zona)) AS v, count(*)::int AS n FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND coalesce(btrim(fundo_zona), '') <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 60`, [desde]);
   let prog = false; try { prog = await puedeProgramar(usuario); } catch (e) { prog = false; }
   const fundosSede = {}; sedesDe_(sede).forEach(x => { fundosSede[x] = FUNDOS_SEDE[x].slice(); });   /* _CESES_SEDE_LOTE_V1 */
-  return { success: true, fundos: f.rows.map(x => x.v).sort(), fundosSede, puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
+  return { success: true, fundos: f.rows.map(x => x.v).sort(), fundosSede, comparativo: sede === 'TODO', puedeProgramar: prog, puedeEmpleados: DUENOS.indexOf(usuario) >= 0, hoy: hoyLima(),
     topes: { dias_suspension: DIAS_MAX_SUSPENSION, dias_anual: DIAS_SUSP_ACUM_ANUAL, max_lote: MAX_LOTE } };
 }
 async function cesValidar(b, cs, sede, usuario) {
@@ -653,7 +657,7 @@ async function cesRetornos(b, cs) {
     const S = F.fundos[fundo] = F.fundos[fundo] || { fundo, total: 0, rutas: {} };
     const Rr = S.rutas[kR] = S.rutas[kR] || { ruta, codigo: cod, cant: 0, empresas: {}, fin_sl: fin, fines: {}, estados: {} };
     F.total++; S.total++; Rr.cant++; if (fin) Rr.fines[fin] = 1; if (emp) Rr.empresas[emp] = (Rr.empresas[emp] || 0) + 1; if (x.estado_retorno) Rr.estados[String(x.estado_retorno).trim()] = 1;
-    nominal.push({ dni: String(x.dni), nombres: x.nombres, empresa: emp, fundo, ruta, codigo: cod, inicio_sl: iso_(x.fecha_inicio_sl), fin_sl: fin, retorno: ret, dias: x.cant_dias, estado_retorno: x.estado_retorno || '' });
+    nominal.push({ dni: String(x.dni), nombres: x.nombres, empresa: emp, fundo, ruta, codigo: cod, inicio_sl: iso_(x.fecha_inicio_sl), fin_sl: fin, retorno: ret, dias: x.cant_dias, estado_retorno: x.estado_retorno || '', sede: sedeFila_(emp) });
   });
   const fechas = Object.keys(porFecha).sort().map(f => { const F = porFecha[f]; return { fecha: f, total: F.total,
     fundos: Object.keys(F.fundos).sort().map(sec => { const S = F.fundos[sec]; return { fundo: sec, total: S.total,
@@ -693,22 +697,45 @@ async function cesCorreoDatos(b, cs, sede, usuario) {
     if (!p.resumen.totales.registros) return { success: false, error: 'No hay nada programado con esas fechas de documento.' };
     if (p.resumen.totales.registros > MAX_CORREO) return { success: false, error: 'Hay más de ' + MAX_CORREO + ' registros en ese rango: acorta las fechas para enviarlo por correo.' };
     const r = await pg().query(`SELECT ${COLS.join(', ')} FROM rl.ces_programacion WHERE ${cs} AND fecha_doc >= $1 AND fecha_doc <= $2 ORDER BY fecha_doc, id LIMIT ${MAX_CORREO}`, [p.desde, p.hasta]);
-    return { success: true, tipo, asunto: p.asunto, html: p.html, hoja: 'Programado', nombre: 'Programado_' + p.desde + (p.hasta !== p.desde ? '_a_' + p.hasta : ''), cabecera: COLS_EXCEL.map(c => c[0]),
-      filas: r.rows.map(x => COLS_EXCEL.map(c => /^(fecha_|f_)/.test(c[1]) ? (iso_(x[c[1]]) ? dmy_(iso_(x[c[1]])) : celdaX(x[c[1]])) : celdaX(x[c[1]]))), total: r.rows.length, usuario };
+    return { success: true, tipo, asunto: p.asunto, html: p.html, hoja: 'Programado', nombre: 'Programado_' + p.desde + (p.hasta !== p.desde ? '_a_' + p.hasta : ''), cabecera: COLS_EXCEL.map(c => c[0]).concat(['SEDE']),
+      filas: r.rows.map(x => COLS_EXCEL.map(c => /^(fecha_|f_)/.test(c[1]) ? (iso_(x[c[1]]) ? dmy_(iso_(x[c[1]])) : celdaX(x[c[1]])) : celdaX(x[c[1]])).concat([sedeFila_(x.empresa)])), total: r.rows.length, usuario };
   }
   if (tipo === 'retornos') {
     const t = await cesRetornos(b, cs);
     if (!t.success) return t;
     if (!t.resumen.personas) return { success: false, error: 'No hay retornos en ese rango.' };
-    return { success: true, tipo, asunto: t.asunto, html: t.html, hoja: 'Retornos', nombre: 'Retornos_' + t.desde + '_' + t.hasta, cabecera: ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO'],
-      filas: t.detalle.map(x => [dmy_(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, dmy_(x.inicio_sl), dmy_(x.fin_sl), celdaX(x.dias), x.estado_retorno || ''].map(celdaX)), total: t.detalle.length, usuario };
+    return { success: true, tipo, asunto: t.asunto, html: t.html, hoja: 'Retornos', nombre: 'Retornos_' + t.desde + '_' + t.hasta, cabecera: ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO', 'SEDE'],
+      filas: t.detalle.map(x => [dmy_(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, dmy_(x.inicio_sl), dmy_(x.fin_sl), celdaX(x.dias), x.estado_retorno || '', x.sede].map(celdaX)), total: t.detalle.length, usuario };
   }
   return { success: false, error: 'Tipo de correo no válido.' };
 }
+/* ── _CESES_COMPARATIVO_V1 (2-dic-2026, Joel): Piura frente a Olmos por rango de Fecha Doc. Solo para quien ve las DOS
+   sedes (alcance general sin una sede elegida): a los demas no se les entrega nada de la otra sede. Solo conteos. ── */
+const MAX_DIAS_COMPARATIVO = 366;
+async function cesComparativo(b, cs, sede) {
+  if (sede !== 'TODO') throw new ErrorUsuario('El comparativo entre sedes es solo para quien tiene acceso a las dos sedes y está viendo ambas.');
+  const R = rango_(b, MAX_DIAS_COMPARATIVO);
+  const SED = "CASE WHEN " + condSede('OLMOS') + " THEN 'OLMOS' ELSE 'PIURA' END";
+  const CNT = `count(*)::int AS total, count(*) FILTER (WHERE estatus = 'FINIQUITO')::int AS finiquitos, count(*) FILTER (WHERE estatus LIKE 'SUSPENSI%')::int AS suspensiones,
+      count(*) FILTER (WHERE estatus = 'SIN EFECTO')::int AS sin_efecto`;
+  const g = await pg().query(`SELECT ${SED} AS sede, ${CNT}, count(DISTINCT dni)::int AS trabajadores FROM rl.ces_programacion WHERE fecha_doc >= $1 AND fecha_doc <= $2 GROUP BY 1`, [R.desde, R.hasta]);
+  const m = await pg().query(`SELECT left(fecha_doc, 7) AS mes, ${SED} AS sede, ${CNT} FROM rl.ces_programacion WHERE fecha_doc >= $1 AND fecha_doc <= $2 GROUP BY 1, 2 ORDER BY 1, 2`, [R.desde, R.hasta]);
+  /* retornos: misma regla que "Rutas por retornar" (fecha de retorno, o el dia siguiente al fin de la suspension si no la tiene) */
+  const t = await pg().query(`SELECT ${SED} AS sede, count(*)::int AS retornos FROM rl.ces_programacion WHERE estatus LIKE 'SUSPENSI%'
+      AND ((fecha_retorno >= $1 AND fecha_retorno <= $2) OR (coalesce(fecha_retorno, '') = '' AND fecha_fin_sl >= $3 AND fecha_fin_sl <= $4)) GROUP BY 1`,
+    [R.desde, R.hasta, toISO_(addDays_(parseISO_(R.desde), -1)), toISO_(addDays_(parseISO_(R.hasta), -1))]);
+  const cero = () => ({ total: 0, finiquitos: 0, suspensiones: 0, sin_efecto: 0, otros: 0, trabajadores: 0, retornos: 0 });
+  const sedes = { PIURA: cero(), OLMOS: cero() };
+  g.rows.forEach(x => { const S = sedes[x.sede]; if (!S) return; S.total = x.total; S.finiquitos = x.finiquitos; S.suspensiones = x.suspensiones; S.sin_efecto = x.sin_efecto; S.otros = x.total - x.finiquitos - x.suspensiones - x.sin_efecto; S.trabajadores = x.trabajadores; });
+  t.rows.forEach(x => { if (sedes[x.sede]) sedes[x.sede].retornos = x.retornos; });
+  const pm = {}; m.rows.forEach(x => { const M = pm[x.mes] = pm[x.mes] || { mes: x.mes, PIURA: cero(), OLMOS: cero() }; const S = M[x.sede]; if (!S) return; S.total = x.total; S.finiquitos = x.finiquitos; S.suspensiones = x.suspensiones; S.sin_efecto = x.sin_efecto; S.otros = x.total - x.finiquitos - x.suspensiones - x.sin_efecto; });
+  return { success: true, desde: R.desde, hasta: R.hasta, sedes, porMes: Object.keys(pm).sort().map(k => pm[k]) };
+}
+
 const ESCRIBEN = { cesGrabar: 1, cesModificar: 1, cesCorreoDatos: 1 };
 const MSG_SIN_PROGRAMAR = 'Tu acceso a Finiquitos y suspensiones es solo de consulta. Para programar, modificar o enviar correos, solicítalo al Coordinador de Relaciones Laborales.';
 
-const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta };
+const ACCIONES = { cesResumen, cesBuscar, cesHistorial, cesExportar, cesCatalogos, cesValidar, cesGrabar, cesModificarVista, cesModificar, cesModificaciones, cesProgramado, cesRetornos, cesCorreoDatos, cesRuta, cesComparativo };
 /* usuario = el del token verificado (mod/index.js). Devuelve { status, body } */
 async function atender(accion, body, usuario) {
   const fn = ACCIONES[accion];

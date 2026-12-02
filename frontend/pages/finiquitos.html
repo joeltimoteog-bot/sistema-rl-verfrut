@@ -92,7 +92,7 @@
   <div class="card"><div class="msg" id="inicio">Comprobando tu acceso…</div></div>
 </main>
 
-<script src="../js/ces-programar.js?v=4"></script>
+<script src="../js/ces-programar.js?v=5"></script>
 <script>
 (function () {
   'use strict';
@@ -103,7 +103,7 @@
     ['FUNDO', 'fundo'], ['CARGO', 'cargo'], ['DIRECCION', 'direccion'], ['AÑOS', 'anios'], ['MESES', 'meses'], ['DIAS', 'dias'], ['ESTADO', 'estado'], ['RUTA', 'ruta'], ['CODIGO', 'codigo'], ['FUNDO / ZONA', 'fundo_zona'], ['ESTATUS ', 'estatus'],
     ['Semana / Mes', 'semana_mes'], ['Fecha DE FIRMA DEL Documento', 'fecha_firma'], ['MES ', 'mes'], ['AÑO', 'anio'], ['Fecha Doc.', 'fecha_doc'], ['Fecha Inicio SL', 'fecha_inicio_sl'], ['Fecha Fin SL', 'fecha_fin_sl'],
     ['Fecha Retorno a Labores', 'fecha_retorno'], ['Cant. Días', 'cant_dias'], ['Observación', 'observacion'], ['Estado Retorno', 'estado_retorno'], ['FECHA DE PAGO ', 'fecha_pago'], ['status 02', 'status02'],
-    ['RESPONSABLE SECTOR', 'responsable_sector'], ['APOYOS', 'apoyos'], ['HORARIO FIRMA', 'horario_firma']];
+    ['RESPONSABLE SECTOR', 'responsable_sector'], ['APOYOS', 'apoyos'], ['HORARIO FIRMA', 'horario_firma'], ['SEDE', 'sede']];   /* _CESES_SEDE_COL_V1: + sede, al final */
   var ETQ = { id: 'N.° de registro', origen: 'Origen', creado_en: 'Registrado el' };
   COLS_EXCEL.forEach(function (c) { ETQ[c[1]] = c[0].trim(); });
   var PRINCIPALES = ['fecha_doc', 'empresa', 'fundo_zona', 'ruta', 'cargo', 'codigo', 'fecha_inicio_sl', 'fecha_fin_sl', 'cant_dias', 'fecha_retorno', 'observacion'];
@@ -170,7 +170,7 @@
           '<button class="btn sec" type="button" id="bContar">Contar</button>' +
           '<button class="btn ok" type="submit" id="bExp">Descargar Excel</button>' +
         '</form><div class="msg" id="mExp"></div>' +
-      '</section></div><div id="tabProgramar" class="oculto"></div><div id="tabProgramado" class="oculto"></div><div id="tabRetornos" class="oculto"></div><div id="tabRuta" class="oculto"></div>';
+      '</section></div><div id="tabProgramar" class="oculto"></div><div id="tabProgramado" class="oculto"></div><div id="tabRetornos" class="oculto"></div><div id="tabRuta" class="oculto"></div><div id="tabComparativo" class="oculto"></div>';
     $('fBuscar').addEventListener('submit', function (e) { e.preventDefault(); buscar(); });
     $('fExp').addEventListener('submit', function (e) { e.preventDefault(); exportar(false); });
     $('bContar').addEventListener('click', function () { exportar(true); });

@@ -331,8 +331,8 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
   }
   async function excelRetornos() {
     if (!RET) return;
-    var cab = ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO'];
-    var filas = (RET.detalle || []).map(function (x) { return [fecha(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, fecha(x.inicio_sl), fecha(x.fin_sl), x.dias == null ? '' : x.dias, x.estado_retorno || '']; });
+    var cab = ['FECHA RETORNO', 'FUNDO / SECTOR', 'RUTA', 'CODIGO', 'DNI', 'NOMBRES', 'ORGANIZACION', 'INICIO SL', 'FIN SL', 'DIAS', 'ESTADO RETORNO', 'SEDE'];   /* _CESES_SEDE_COL_V1 */
+    var filas = (RET.detalle || []).map(function (x) { return [fecha(x.retorno), x.fundo, x.ruta, x.codigo || '', x.dni, x.nombres, x.empresa, fecha(x.inicio_sl), fecha(x.fin_sl), x.dias == null ? '' : x.dias, x.estado_retorno || '', x.sede || '']; });
     var ok = await A.excelAoa([cab].concat(filas), 'Retornos', 'Retornos_' + RET.desde + '_' + RET.hasta);
     aviso('mRt2', ok ? 'Excel descargado: ' + plural(filas.length, 'persona', 'personas') + '.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
   }
@@ -542,17 +542,66 @@ iframe.correo{width:100%;height:420px;border:1px solid #e2e8f0;border-radius:10p
       d.data.map(function (m) { return '<tr><td style="white-space:nowrap">' + esc(m.fecha_hora) + '</td><td>' + esc(m.usuario) + '</td><td>' + esc(m.tipo) + '</td><td>' + esc(m.motivo) + '</td></tr>'; }).join('') + '</tbody></table></div>';
   }
 
+  /* ───────────────────────── COMPARATIVO PIURA / OLMOS (_CESES_COMPARATIVO_V1) ───────────────────────── */
+  var CMP = null, MESES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
+  var FILAS_C = [['Finiquitos', 'finiquitos'], ['Suspensiones', 'suspensiones'], ['Sin efecto', 'sin_efecto'], ['Sin medida registrada', 'otros'], ['Total de registros', 'total'], ['Trabajadores distintos', 'trabajadores'], ['Retornos de suspensión en el rango', 'retornos']];
+  function mesTxt(m) { var p = String(m || '').split('-'); return (MESES_C[Number(p[1]) - 1] || p[1] || '') + ' ' + (p[0] || ''); }
+  function pintarComparativo() {
+    var P = $('tabComparativo'); if (!P) return;
+    P.innerHTML = '<section class="card"><h2>Comparativo Piura y Olmos</h2>' +
+      '<form id="fCm" class="fila"><div class="campo"><label for="cDesde">Fecha Doc. desde</label><input id="cDesde" type="date" required></div>' +
+      '<div class="campo"><label for="cHasta">Fecha Doc. hasta</label><input id="cHasta" type="date" required></div>' +
+      '<button class="btn" type="submit" id="bCm">Comparar</button></form><p class="nota">Cuenta lo programado por fecha de documento en cada sede. Máximo un año por consulta.</p><div class="msg" id="mCm"></div><div id="cVista"></div></section>';
+    var h = hoy(); $('cDesde').value = h.slice(0, 8) + '01'; $('cHasta').value = h;
+    $('fCm').addEventListener('submit', function (e) { e.preventDefault(); comparar(); });
+    $('cVista').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (b && CMP && b.getAttribute('data-acc') === 'excel') excelComparativo(); });
+  }
+  async function comparar() {
+    $('bCm').disabled = true; aviso('mCm', 'Calculando…'); $('cVista').innerHTML = ''; CMP = null;
+    var d = await A.pedir('cesComparativo', { desde: $('cDesde').value, hasta: $('cHasta').value });
+    $('bCm').disabled = false;
+    if (!d.success) { aviso('mCm', d.error || 'No se pudo calcular.', 'err'); return; }
+    aviso('mCm', ''); CMP = d;
+    var P = d.sedes.PIURA, O = d.sedes.OLMOS;
+    var h = '<p class="nota">Fecha Doc. del ' + esc(fecha(d.desde)) + ' al ' + esc(fecha(d.hasta)) + '.</p>' +
+      '<div class="tablaw"><table class="tb"><thead><tr><th>Concepto</th><th>Piura</th><th>Olmos</th><th>Total</th></tr></thead><tbody>';
+    FILAS_C.forEach(function (f) {
+      if (f[1] === 'otros' && !P.otros && !O.otros) return;
+      var tot = f[1] === 'trabajadores' ? '' : miles(P[f[1]] + O[f[1]]);
+      h += '<tr' + (f[1] === 'total' ? ' class="tot"' : '') + '><td>' + f[0] + '</td><td class="n">' + miles(P[f[1]]) + '</td><td class="n">' + miles(O[f[1]]) + '</td><td class="n">' + tot + '</td></tr>'; });
+    h += '</tbody></table></div>';
+    if (!(P.total + O.total)) h += '<div class="caja a">No hay nada programado con esas fechas de documento en ninguna de las dos sedes.</div>';
+    if ((d.porMes || []).length > 1) {
+      h += '<h3 style="margin:16px 0 6px;font-size:15px">Por mes</h3><div class="tablaw"><table class="tb"><thead><tr><th rowspan="2">Mes</th><th colspan="3">Piura</th><th colspan="3">Olmos</th></tr><tr><th>Finiquitos</th><th>Suspensiones</th><th>Sin efecto</th><th>Finiquitos</th><th>Suspensiones</th><th>Sin efecto</th></tr></thead><tbody>';
+      d.porMes.forEach(function (M) { h += '<tr><td style="white-space:nowrap"><b>' + esc(mesTxt(M.mes)) + '</b></td><td class="n">' + miles(M.PIURA.finiquitos) + '</td><td class="n">' + miles(M.PIURA.suspensiones) + '</td><td class="n">' + miles(M.PIURA.sin_efecto) + '</td><td class="n">' + miles(M.OLMOS.finiquitos) + '</td><td class="n">' + miles(M.OLMOS.suspensiones) + '</td><td class="n">' + miles(M.OLMOS.sin_efecto) + '</td></tr>'; });
+      h += '</tbody></table></div>';
+    }
+    h += '<div class="acc"><button class="btn ok" type="button" data-acc="excel">Descargar Excel</button></div><div class="msg" id="mCm2"></div>';
+    $('cVista').innerHTML = h;
+  }
+  async function excelComparativo() {
+    if (!CMP) return;
+    var P = CMP.sedes.PIURA, O = CMP.sedes.OLMOS;
+    var aoa = [['COMPARATIVO PIURA Y OLMOS', 'Fecha Doc. del ' + fecha(CMP.desde) + ' al ' + fecha(CMP.hasta)], [], ['CONCEPTO', 'PIURA', 'OLMOS', 'TOTAL']];
+    FILAS_C.forEach(function (f) { aoa.push([f[0], P[f[1]], O[f[1]], f[1] === 'trabajadores' ? '' : P[f[1]] + O[f[1]]]); });
+    aoa.push([]); aoa.push(['MES', 'PIURA FINIQUITOS', 'PIURA SUSPENSIONES', 'PIURA SIN EFECTO', 'OLMOS FINIQUITOS', 'OLMOS SUSPENSIONES', 'OLMOS SIN EFECTO']);
+    (CMP.porMes || []).forEach(function (M) { aoa.push([mesTxt(M.mes), M.PIURA.finiquitos, M.PIURA.suspensiones, M.PIURA.sin_efecto, M.OLMOS.finiquitos, M.OLMOS.suspensiones, M.OLMOS.sin_efecto]); });
+    var ok = await A.excelAoa(aoa, 'Comparativo', 'Comparativo_sedes_' + CMP.desde + '_a_' + CMP.hasta);
+    aviso('mCm2', ok ? 'Excel descargado.' : 'No se pudo generar el Excel. Revisa tu conexión.', ok ? 'ok' : 'err');
+  }
+
   async function iniciar(api, sede) {
     A = api; SEDE = sede || '';
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     var d = await A.pedir('cesCatalogos', {});
     if (!d.success) return;   /* sin catalogos la pantalla queda como consulta */
     CAT = d;
+    if (d.comparativo && $('tabComparativo') && !TABS.some(function (t) { return t[1] === 'tabComparativo'; })) TABS.push(['Comparativo', 'tabComparativo']);   /* _CESES_COMPARATIVO_V1: solo quien ve las dos sedes */
     var nav = $('tabs');
     nav.innerHTML = TABS.map(function (t, i) { return '<button type="button" role="tab" data-tab="' + t[1] + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '">' + t[0] + '</button>'; }).join('');
     nav.hidden = false;
     nav.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-tab]') : null; if (b) mostrar(b.getAttribute('data-tab')); });
-    pintarProgramar(); pintarProgramado(); pintarRetornos(); pintarRuta();
+    pintarProgramar(); pintarProgramado(); pintarRetornos(); pintarRuta(); if (d.comparativo) pintarComparativo();
     var chip = $('chipModo'); if (chip) chip.textContent = d.puedeProgramar ? 'Consulta y programación' : 'Solo consulta';
   }
   window._cesProgramar = { iniciar: iniciar, enHistorial: enHistorial };
