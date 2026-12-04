@@ -61606,9 +61606,22 @@ var require_archivos = __commonJS({
         return null;
       }
     }
+    function sesionEti(req) {
+      try {
+        if (env("ARCHIVOS_ETI") === "off") return null;
+        const a = String(req.headers && (req.headers.authorization || req.headers.Authorization) || "");
+        if (!a.startsWith("Bearer ") || !env("JWT_SECRET")) return null;
+        return require_jsonwebtoken().verify(a.slice(7).trim(), env("JWT_SECRET"), { audience: "eti-sesion" });
+      } catch (e) {
+        return null;
+      }
+    }
     module.exports = async function(context, req) {
       const accion = context.bindingData && context.bindingData.accion;
-      const conLlave = llaveValida(req), usuario = conLlave ? null : sesionValida(req);
+      const conLlave = llaveValida(req);
+      let usuario = conLlave ? null : sesionValida(req);
+      const bodyE = req.body && typeof req.body === "object" ? req.body : {};
+      if (!conLlave && !usuario && accion === "subir" && contenedorDe(bodyE.contenedor || bodyE.carpeta) === "documentos") usuario = sesionEti(req);
       if (!conLlave && !(accion === "subir" && usuario)) {
         context.res = { status: 401, body: { success: false, error: accion === "subir" ? "Sesion o llave requerida" : "Llave de funcion invalida o ausente" } };
         return;
