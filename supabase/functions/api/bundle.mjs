@@ -73667,6 +73667,22 @@ var require_usr_guardar = __commonJS({
     var TH = require_tablas_hoja();
     var CG = require_cv_guardar();
     var CAP = require_cap_guardar();
+/* _BAJA_PADRON_V1 (04-dic-2026, decision de Joel): al ELIMINAR un usuario, su ficha del padron unico (rl.personas) queda
+   NO vigente (hasta = hoy), asi deja de salir en las listas de supervisores de todos los modulos. Lo registrado no se toca.
+   Al RESTAURARLO vuelve a vigente solo la ficha que se cerro con esa baja (misma fecha). Si falla, la baja del usuario
+   igual se hace. Apagar: secreto BAJA_PADRON=off. */
+    async function padronBaja_(pgDirecto, usuario, accion) {
+  if (process.env.BAJA_PADRON === 'off' || typeof pgDirecto !== 'function') return null;
+  const cli = await pgDirecto().connect();
+  try {
+    const u = String(usuario || '').trim().toLowerCase();
+    const r = accion === 'eliminarUsuario'
+      ? await cli.query("UPDATE rl.personas SET vigente = 0, hasta = GREATEST((now() AT TIME ZONE 'America/Lima')::date, COALESCE(desde, (now() AT TIME ZONE 'America/Lima')::date)) WHERE lower(btrim(usuario::text)) = $1 AND vigente = 1", [u])
+      : await cli.query("UPDATE rl.personas p SET vigente = 1, hasta = NULL FROM rl.usuarios x WHERE lower(btrim(x.usuario::text)) = $1 AND lower(btrim(p.usuario::text)) = $1 AND p.vigente = 0 AND x.eliminado_en IS NOT NULL AND p.hasta = GREATEST(((x.eliminado_en AT TIME ZONE 'UTC') AT TIME ZONE 'America/Lima')::date, COALESCE(p.desde, ((x.eliminado_en AT TIME ZONE 'UTC') AT TIME ZONE 'America/Lima')::date))", [u]);
+    return { fichas: r.rowCount || 0 };
+  } catch (e) { console.warn('[usr-guardar] _BAJA_PADRON_V1: ' + e.message); return { error: e.message }; } finally { cli.release(); }
+}
+
     var ACCIONES = ["saveUsuario", "updateUsuario", "saveSolicitudAcceso", "resolverAccesoTemporal", "aprobarAccesoTemporal", "cambiarMiClave", "desbloquearUsuario", "eliminarUsuario", "restaurarUsuario"];
     var POL = require_clave_politica();
     var DUENOS = ["jtimoteo"];
@@ -73748,6 +73764,13 @@ var require_usr_guardar = __commonJS({
         } else {
           const r0 = await rq.query("UPDATE dbo.usuarios SET eliminado = 0 WHERE LOWER(LTRIM(RTRIM(usuario))) = @u");
           if (!r0.rowsAffected[0]) return no("Usuario no encontrado.");
+        }
+        try {
+          const _db = require_db();
+          var _padron = await padronBaja_(_db.pgDirecto, uu, accion);
+          if (_padron) console.log("[usr-guardar] _BAJA_PADRON_V1 " + accion + " " + uu + ": " + JSON.stringify(_padron));
+        } catch (eP) {
+          console.warn("[usr-guardar] _BAJA_PADRON_V1: " + eP.message);
         }
         b = { usuario: uu, activo: accion === "eliminarUsuario" ? "FALSE" : "TRUE", client_id: b.client_id ? String(b.client_id) + "-act" : void 0 };
         accion = "updateUsuario";
@@ -83062,8 +83085,31 @@ var require_usuarios_lista = __commonJS({
       }
     }
     var txt = (v) => typeof v === "string" ? v.trim() : v;
+    function tokenEti(req) {
+      const h = req.headers && (req.headers.authorization || req.headers.Authorization) || "";
+      if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
+      try {
+        return jwt.verify(h.slice(7).trim(), process.env.JWT_SECRET, { audience: "eti-sesion" });
+      } catch (e) {
+        return null;
+      }
+    }
+    async function bajas() {
+      const pool = await getPool();
+      const r = await pool.request().query("SELECT usuario, nombre FROM dbo.usuarios WHERE eliminado = 1");
+      return (r.recordset || []).map((x) => ({ usuario: String(x.usuario || "").trim().toLowerCase(), nombre: String(x.nombre || "").trim() })).filter((x) => x.usuario);
+    }
     module.exports = async function(context, req) {
       try {
+        if (req.query && String(req.query.bajas || "") === "1") {
+          const tb = token(req) || tokenEti(req);
+          if (!tb || !tb.usuario) {
+            context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
+            return;
+          }
+          context.res = { status: 200, body: { success: true, bajas: await bajas() } };
+          return;
+        }
         const t = token(req);
         if (!t || !t.usuario) {
           context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };

@@ -17,6 +17,22 @@ const TH = require('./tablas-hoja');
 const CG = require('./cv-guardar');
 const CAP = require('./cap-guardar');
 
+/* _BAJA_PADRON_V1 (04-dic-2026, decision de Joel): al ELIMINAR un usuario, su ficha del padron unico (rl.personas) queda
+   NO vigente (hasta = hoy), asi deja de salir en las listas de supervisores de todos los modulos. Lo registrado no se toca.
+   Al RESTAURARLO vuelve a vigente solo la ficha que se cerro con esa baja (misma fecha). Si falla, la baja del usuario
+   igual se hace. Apagar: secreto BAJA_PADRON=off. */
+async function padronBaja_(pgDirecto, usuario, accion) {
+  if (process.env.BAJA_PADRON === 'off' || typeof pgDirecto !== 'function') return null;
+  const cli = await pgDirecto().connect();
+  try {
+    const u = String(usuario || '').trim().toLowerCase();
+    const r = accion === 'eliminarUsuario'
+      ? await cli.query("UPDATE rl.personas SET vigente = 0, hasta = GREATEST((now() AT TIME ZONE 'America/Lima')::date, COALESCE(desde, (now() AT TIME ZONE 'America/Lima')::date)) WHERE lower(btrim(usuario::text)) = $1 AND vigente = 1", [u])
+      : await cli.query("UPDATE rl.personas p SET vigente = 1, hasta = NULL FROM rl.usuarios x WHERE lower(btrim(x.usuario::text)) = $1 AND lower(btrim(p.usuario::text)) = $1 AND p.vigente = 0 AND x.eliminado_en IS NOT NULL AND p.hasta = GREATEST(((x.eliminado_en AT TIME ZONE 'UTC') AT TIME ZONE 'America/Lima')::date, COALESCE(p.desde, ((x.eliminado_en AT TIME ZONE 'UTC') AT TIME ZONE 'America/Lima')::date))", [u]);
+    return { fichas: r.rowCount || 0 };
+  } catch (e) { console.warn('[usr-guardar] _BAJA_PADRON_V1: ' + e.message); return { error: e.message }; } finally { cli.release(); }
+}
+
 const ACCIONES = ['saveUsuario', 'updateUsuario', 'saveSolicitudAcceso', 'resolverAccesoTemporal', 'aprobarAccesoTemporal', 'cambiarMiClave', 'desbloquearUsuario', 'eliminarUsuario', 'restaurarUsuario'];   /* _USR_BAJA_V1 */   /* _SEG_USUARIOS_V1 */   /* _CLAVE_POLITICA_V1 */
 const POL = require('./clave-politica');
 const DUENOS = ['jtimoteo'];
@@ -93,6 +109,7 @@ async function ejecutar(pool, accion, b, operador, prueba, ahoraMs) {
       const r0 = await rq.query("UPDATE dbo.usuarios SET eliminado = 0 WHERE LOWER(LTRIM(RTRIM(usuario))) = @u");
       if (!r0.rowsAffected[0]) return no('Usuario no encontrado.');
     }
+    try { const _db = require('./db'); var _padron = await padronBaja_(_db.pgDirecto, uu, accion); if (_padron) console.log('[usr-guardar] _BAJA_PADRON_V1 ' + accion + ' ' + uu + ': ' + JSON.stringify(_padron)); } catch (eP) { console.warn('[usr-guardar] _BAJA_PADRON_V1: ' + eP.message); }
     b = { usuario: uu, activo: accion === 'eliminarUsuario' ? 'FALSE' : 'TRUE', client_id: b.client_id ? String(b.client_id) + '-act' : undefined };
     accion = 'updateUsuario';
   }
