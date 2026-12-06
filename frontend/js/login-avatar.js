@@ -69,6 +69,11 @@
   function enganchar() {
     var inp = document.getElementById('usuario');
     if (!inp) return false;
+    /* _LOGIN_AVATAR_V2 (06-dic-2026, pedido de Joel: "primero sale el login antiguo y despues el nuevo"): el saludo salia recien
+       cuando el navegador autocompletaba el usuario (hasta 1,6 s despues) y el formulario "saltaba". Ahora, si este equipo
+       recuerda a alguien y la casilla esta vacia, se pone su usuario desde el inicio y el saludo ya esta al mostrarse la pagina.
+       "Olvidar este equipo" o escribir otro usuario lo quitan como siempre. */
+    try { if (!String(inp.value || '').trim()) { var r0 = leer(); if (r0) inp.value = r0.u; } } catch (e) {}
     inp.addEventListener('input', pintarForm); inp.addEventListener('change', pintarForm); inp.addEventListener('blur', pintarForm);
     pintarForm(); setTimeout(pintarForm, 700); setTimeout(pintarForm, 1600);   /* autocompletado del navegador */
     return true;
@@ -86,6 +91,6 @@
     }
     if (s === 'F' && /^Bienvenido$/i.test(String(sal.textContent || '').trim())) sal.textContent = 'Bienvenida';
   }
-  var n = 0, t = setInterval(function () { if (enganchar() || ++n > 40) clearInterval(t); }, 250);
+  var n = 0, t = enganchar() ? null : setInterval(function () { if (enganchar() || ++n > 40) clearInterval(t); }, 250);   /* _LOGIN_AVATAR_V2: al instante (antes esperaba 250 ms) */
   setInterval(pintarModulos, 800);
 })();
