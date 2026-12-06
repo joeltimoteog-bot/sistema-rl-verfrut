@@ -8,6 +8,7 @@
      POST /api/eti/importar   { col, docs:[{ id, datos }] }        (solo administrador)
      POST /api/eti/contar     { cols:[...] }                         (solo administrador)
      POST /api/eti/encuesta   { ses, resp:{...} }                    (sin sesion: respuesta de la encuesta de satisfaccion)
+     POST /api/eti/avance     {}                                     (avance de los rangos de Capacitaciones ETI: id, tipo, registros)
    Permisos: sin sesion SOLO lo que usa la pagina QR del trabajador (leer sesion/config/programacion
    del dia y guardar su respuesta). Todo lo demas exige la sesion del Sistema RR.LL. (Bearer).
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -261,6 +262,16 @@ async function importar(b, u) {
   return { success: true, importados: r.rowCount };
 }
 
+/* _ETI_AVANCE_V1 (06-dic-2026, maqueta V4 aprobada): avance de cada programacion de Capacitaciones ETI / Reforzamiento
+   (dias del rango con registro: escaneos del modulo Capacitaciones del RR.LL. + registros de Capacitaciones ETI), del mismo
+   calculo de la base (eti.rangos_calculo). Solo ids y conteos. Exige la sesion del Sistema RR.LL. Apagar: secreto ETI_RANGO=off. */
+async function avance(b, u) {
+  if (!u) throw Object.assign(new Error('Sin sesion'), { status: 401 });
+  if (env('ETI_RANGO') === 'off') return { success: true, avance: [], apagado: true };
+  const r = await pool().query('SELECT id, tipo, registros FROM eti.rangos_calculo()');
+  return { success: true, avance: r.rows.map(x => ({ id: x.id, tipo: x.tipo, registros: Number(x.registros) || 0 })) };
+}
+
 async function contar(b, u) {
   if (!esAdmin(u)) throw Object.assign(new Error('Solo el administrador'), { status: 403 });
   const out = {};
@@ -284,6 +295,7 @@ module.exports = async function (context, req) {
     else if (accion === 'importar') r = await importar(b, u);
     else if (accion === 'contar') r = await contar(b, u);
     else if (accion === 'encuesta') r = await encuesta(b);
+    else if (accion === 'avance') r = await avance(b, u);   /* _ETI_AVANCE_V1 */
     else { context.res = { status: 404, body: { success: false, error: 'Accion desconocida' } }; return; }
     if (r && typeof r === 'object') r.ms = Date.now() - t0;   /* _ETI_MS_V1: tiempo del servidor (diagnostico de velocidad) */
     context.res = { status: 200, body: r };

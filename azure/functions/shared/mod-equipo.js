@@ -181,9 +181,10 @@ async function calcular(yo, area, sede, P) {
         if (!m || m.area !== 'RL') return;
         const t = NN(d.tema), k = t.indexOf('CHECKLIST') >= 0 ? 'chk' : (t === 'CAPACITACIONES ETI' || t === 'REFORZAMIENTO') ? 'cap' : '';
         if (!k) return;
-        m.eti = m.eti || { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
+        m.eti = m.eti || { cap: { prog: 0, ejec: 0, venc: 0, tarde: 0 }, chk: { prog: 0, ejec: 0, venc: 0, tarde: 0 } };
         const e = m.eti[k], fin = fs[fs.length - 1];
-        e.prog++; if (d.estado === 'ejecutada') e.ejec++; else if (fin < hoy) e.venc++;
+        /* _ETI_TARDIO_V1: ejecutada con retraso (registrada despues del rango, sin reprogramacion) no cuenta como ejecutada a tiempo */
+        e.prog++; if (d.estado === 'ejecutada' && d.cierreRango && d.cierreRango.tipo === 'tardio') e.tarde++; else if (d.estado === 'ejecutada') e.ejec++; else if (fin < hoy) e.venc++;
       });
     } catch (e) { /* sin datos ETI: el informe muestra guion */ }
   }
@@ -290,10 +291,10 @@ async function equipoEstadisticas(b, ctx) {
     }
     const cs = base.equipo.filter(m => m.area === 'RL').reduce((s2, m) => s2 + ((m.modulos || {}).Casos || 0), 0);
     add('casos', 'Casos RR.LL. (del mes)', '⚖️', cs, base.alertas.filter(a => a.modulo === 'Casos RR.LL.').length, null, 'Casos RR.LL.');
-    const et = { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
-    base.equipo.forEach(m => { if (m.eti) ['cap', 'chk'].forEach(k => { et[k].prog += m.eti[k].prog; et[k].ejec += m.eti[k].ejec; et[k].venc += m.eti[k].venc; }); });
-    modulos.push({ clave: 'cap_eti', n: 'Capacitaciones ETI', ic: '🎓', total: et.cap.prog, abiertos: et.cap.prog - et.cap.ejec, vencidos: et.cap.venc, porVencer: 0, meses: null });
-    modulos.push({ clave: 'chk_eti', n: 'Evaluaciones de checklist', ic: '📋', total: et.chk.prog, abiertos: et.chk.prog - et.chk.ejec, vencidos: et.chk.venc, porVencer: 0, meses: null });
+    const et = { cap: { prog: 0, ejec: 0, venc: 0, tarde: 0 }, chk: { prog: 0, ejec: 0, venc: 0, tarde: 0 } };
+    base.equipo.forEach(m => { if (m.eti) ['cap', 'chk'].forEach(k => { et[k].prog += m.eti[k].prog; et[k].ejec += m.eti[k].ejec; et[k].venc += m.eti[k].venc; et[k].tarde += (m.eti[k].tarde || 0); }); });
+    modulos.push({ clave: 'cap_eti', n: 'Capacitaciones ETI', ic: '🎓', total: et.cap.prog, abiertos: et.cap.prog - et.cap.ejec - et.cap.tarde, vencidos: et.cap.venc + et.cap.tarde, porVencer: 0, meses: null });
+    modulos.push({ clave: 'chk_eti', n: 'Evaluaciones de checklist', ic: '📋', total: et.chk.prog, abiertos: et.chk.prog - et.chk.ejec - et.chk.tarde, vencidos: et.chk.venc + et.chk.tarde, porVencer: 0, meses: null });
   }
   return { area, hoy, anio, meses: M6, modulos };
 }

@@ -71269,19 +71269,22 @@ var require_kpi_motor = __commonJS({
             const enRg = d => !!d && d >= ini && d <= fin;
             const pref = opcional ? ['REFORZAMIENTO|', 'CAPACITACIONES ETI|'] : [tema + '|'];
             const diasReg = {};
-            ejec.forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            const lateProg = {}; (g.ejecuciones || []).forEach(x => { if (!x || !x.prog) return; const rr = x.real ? String(x.real).slice(0, 10) : ''; if (rr && !enRg(rr)) { if (lateProg[x.prog] !== false) lateProg[x.prog] = true; } else lateProg[x.prog] = false; });
+            ejec.forEach(d => { if (enRg(d) && lateProg[d] !== true) diasReg[d] = 1; });
             Object.keys(realDe).forEach(k => { if (enRg(realDe[k])) diasReg[realDe[k]] = 1; });
-            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d) && lateProg[d] !== true) diasReg[d] = 1; });
             Object.keys(hechasReal).forEach(k => { pref.forEach(pf => { if (k.indexOf(pf) === 0 && enRg(k.slice(pf.length))) diasReg[k.slice(pf.length)] = 1; }); });
             const nReg = Object.keys(diasReg).length, ejecutada = g.estado === 'ejecutada';
             const rTxt = ini === fin ? 'el ' + dm(ini) : 'del ' + dm(ini) + ' al ' + dm(fin);
             const e = { ref: tema + ' · ' + (g.sector || ''), fecha: fin, prog: g.id, rIni: ini, rFin: fin };
             if (sustento) e.sustento = sustento;
             if (ejecutada || nReg) {
-              const tarde = !nReg && !!fReg && fReg > fin;
-              if (tarde) e.real = fReg;
+              const realTarde = Object.keys(realDe).map(k => realDe[k]).filter(x => x > fin).sort()[0] || '';
+              const fTarde = realTarde || fReg;
+              const tarde = !nReg && !!fTarde && fTarde > fin;
+              if (tarde) e.real = fTarde;
               e.ok = !tarde;
-              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada recién el ' + dm(fReg) + ' (fuera del rango programado)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
+              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada con retraso el ' + dm(fTarde) + ' (fuera del rango, sin reprogramación)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
               if (opcional) e.detalle += ' · reforzamiento (opcional)';
               den++; if (e.ok) num++;
             } else if (fin < hoyS) {
@@ -77175,6 +77178,12 @@ var require_eti = __commonJS({
       ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos, actualizado = now(), origen = 'importacion'`, [JSON.stringify(docs)]);
       return { success: true, importados: r.rowCount };
     }
+    async function avance(b, u) {
+      if (!u) throw Object.assign(new Error("Sin sesion"), { status: 401 });
+      if (env("ETI_RANGO") === "off") return { success: true, avance: [], apagado: true };
+      const r = await pool().query("SELECT id, tipo, registros FROM eti.rangos_calculo()");
+      return { success: true, avance: r.rows.map((x) => ({ id: x.id, tipo: x.tipo, registros: Number(x.registros) || 0 })) };
+    }
     async function contar(b, u) {
       if (!esAdmin(u)) throw Object.assign(new Error("Solo el administrador"), { status: 403 });
       const out = {};
@@ -77197,6 +77206,7 @@ var require_eti = __commonJS({
         else if (accion === "importar") r = await importar(b, u);
         else if (accion === "contar") r = await contar(b, u);
         else if (accion === "encuesta") r = await encuesta(b);
+        else if (accion === "avance") r = await avance(b, u);
         else {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
@@ -81395,9 +81405,10 @@ async function calcular(yo, area, sede, P) {
         if (!m || m.area !== 'RL') return;
         const t = NN(d.tema), k = t.indexOf('CHECKLIST') >= 0 ? 'chk' : (t === 'CAPACITACIONES ETI' || t === 'REFORZAMIENTO') ? 'cap' : '';
         if (!k) return;
-        m.eti = m.eti || { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
+        m.eti = m.eti || { cap: { prog: 0, ejec: 0, venc: 0, tarde: 0 }, chk: { prog: 0, ejec: 0, venc: 0, tarde: 0 } };
         const e = m.eti[k], fin = fs[fs.length - 1];
-        e.prog++; if (d.estado === 'ejecutada') e.ejec++; else if (fin < hoy) e.venc++;
+        /* _ETI_TARDIO_V1: ejecutada con retraso (registrada despues del rango, sin reprogramacion) no cuenta como ejecutada a tiempo */
+        e.prog++; if (d.estado === 'ejecutada' && d.cierreRango && d.cierreRango.tipo === 'tardio') e.tarde++; else if (d.estado === 'ejecutada') e.ejec++; else if (fin < hoy) e.venc++;
       });
     } catch (e) { /* sin datos ETI: el informe muestra guion */ }
   }
@@ -81504,10 +81515,10 @@ async function equipoEstadisticas(b, ctx) {
     }
     const cs = base.equipo.filter(m => m.area === 'RL').reduce((s2, m) => s2 + ((m.modulos || {}).Casos || 0), 0);
     add('casos', 'Casos RR.LL. (del mes)', '⚖️', cs, base.alertas.filter(a => a.modulo === 'Casos RR.LL.').length, null, 'Casos RR.LL.');
-    const et = { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
-    base.equipo.forEach(m => { if (m.eti) ['cap', 'chk'].forEach(k => { et[k].prog += m.eti[k].prog; et[k].ejec += m.eti[k].ejec; et[k].venc += m.eti[k].venc; }); });
-    modulos.push({ clave: 'cap_eti', n: 'Capacitaciones ETI', ic: '🎓', total: et.cap.prog, abiertos: et.cap.prog - et.cap.ejec, vencidos: et.cap.venc, porVencer: 0, meses: null });
-    modulos.push({ clave: 'chk_eti', n: 'Evaluaciones de checklist', ic: '📋', total: et.chk.prog, abiertos: et.chk.prog - et.chk.ejec, vencidos: et.chk.venc, porVencer: 0, meses: null });
+    const et = { cap: { prog: 0, ejec: 0, venc: 0, tarde: 0 }, chk: { prog: 0, ejec: 0, venc: 0, tarde: 0 } };
+    base.equipo.forEach(m => { if (m.eti) ['cap', 'chk'].forEach(k => { et[k].prog += m.eti[k].prog; et[k].ejec += m.eti[k].ejec; et[k].venc += m.eti[k].venc; et[k].tarde += (m.eti[k].tarde || 0); }); });
+    modulos.push({ clave: 'cap_eti', n: 'Capacitaciones ETI', ic: '🎓', total: et.cap.prog, abiertos: et.cap.prog - et.cap.ejec - et.cap.tarde, vencidos: et.cap.venc + et.cap.tarde, porVencer: 0, meses: null });
+    modulos.push({ clave: 'chk_eti', n: 'Evaluaciones de checklist', ic: '📋', total: et.chk.prog, abiertos: et.chk.prog - et.chk.ejec - et.chk.tarde, vencidos: et.chk.venc + et.chk.tarde, porVencer: 0, meses: null });
   }
   return { area, hoy, anio, meses: M6, modulos };
 }

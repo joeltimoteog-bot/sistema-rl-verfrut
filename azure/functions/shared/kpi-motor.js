@@ -396,19 +396,23 @@ function calcular(E) {
             const enRg = d => !!d && d >= ini && d <= fin;
             const pref = opcional ? ['REFORZAMIENTO|', 'CAPACITACIONES ETI|'] : [tema + '|'];
             const diasReg = {};
-            ejec.forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            /* _ETI_TARDIO_V1 (06-dic-2026): una fecha del rango marcada por un registro hecho FUERA del rango no cuenta como registro del rango */
+            const lateProg = {}; (g.ejecuciones || []).forEach(x => { if (!x || !x.prog) return; const rr = x.real ? String(x.real).slice(0, 10) : ''; if (rr && !enRg(rr)) { if (lateProg[x.prog] !== false) lateProg[x.prog] = true; } else lateProg[x.prog] = false; });
+            ejec.forEach(d => { if (enRg(d) && lateProg[d] !== true) diasReg[d] = 1; });
             Object.keys(realDe).forEach(k => { if (enRg(realDe[k])) diasReg[realDe[k]] = 1; });
-            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d) && lateProg[d] !== true) diasReg[d] = 1; });
             Object.keys(hechasReal).forEach(k => { pref.forEach(pf => { if (k.indexOf(pf) === 0 && enRg(k.slice(pf.length))) diasReg[k.slice(pf.length)] = 1; }); });
             const nReg = Object.keys(diasReg).length, ejecutada = g.estado === 'ejecutada';
             const rTxt = ini === fin ? 'el ' + dm(ini) : 'del ' + dm(ini) + ' al ' + dm(fin);
             const e = { ref: tema + ' · ' + (g.sector || ''), fecha: fin, prog: g.id, rIni: ini, rFin: fin };
             if (sustento) e.sustento = sustento;
             if (ejecutada || nReg) {
-              const tarde = !nReg && !!fReg && fReg > fin;
-              if (tarde) e.real = fReg;
+              const realTarde = Object.keys(realDe).map(k => realDe[k]).filter(x => x > fin).sort()[0] || '';   /* _ETI_TARDIO_V1: dia real del registro tardio */
+              const fTarde = realTarde || fReg;
+              const tarde = !nReg && !!fTarde && fTarde > fin;
+              if (tarde) e.real = fTarde;
               e.ok = !tarde;
-              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada recién el ' + dm(fReg) + ' (fuera del rango programado)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
+              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada con retraso el ' + dm(fTarde) + ' (fuera del rango, sin reprogramación)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
               if (opcional) e.detalle += ' · reforzamiento (opcional)';
               den++; if (e.ok) num++;
             } else if (fin < hoyS) {
