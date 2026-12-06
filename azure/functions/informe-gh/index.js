@@ -193,7 +193,7 @@ async function bCapEti(P, A) {
   const cumpl = L => {
     const c = { prog: 0, ejec: 0, venc: 0, fut: 0 };
     L.forEach(p => p.fechas.filter(f => f >= P.desde && f <= P.hasta).forEach(f => {
-      const ok = p.estado === 'ejecutada' || p.ejecutadas.indexOf(f) >= 0; c.prog++; c[ok ? 'ejec' : f < hoy ? 'venc' : 'fut']++; }));
+      const ok = p.estado === 'ejecutada' || p.ejecutadas.indexOf(f) >= 0; c.prog++; c[ok ? 'ejec' : (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' ? p.fechas[p.fechas.length - 1] : f) < hoy ? 'venc' : 'fut']++; }));   /* _ETI_RANGO_V1: dentro del rango no hay vencida */
     c.pct = c.ejec + c.venc ? c.ejec / (c.ejec + c.venc) : null; return c;
   };
   const tot = { sesiones: CAP.length, capacitados: 0, hombres: 0, mujeres: 0, actasPlazo: 0, actasFuera: 0, sinActa: 0 };

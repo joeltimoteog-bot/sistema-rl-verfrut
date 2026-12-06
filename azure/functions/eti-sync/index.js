@@ -95,10 +95,11 @@ module.exports = async function (context, req) {
       try {
         await cli.query('BEGIN');
         const antes = (await cli.query(`SELECT COUNT(*)::int AS n FROM eti.${c}`)).rows[0].n;
+        /* _ETI_RANGO_V1 (05-dic-2026): en programaciones_eti se conserva lo que puso el cierre por rango (cierreRango, estado, ejecutadaEn) */
         const up = await cli.query(`INSERT INTO eti.${c} (id, datos, origen)
             SELECT x->>'id', COALESCE(x->'datos', '{}'::jsonb), 'sync' FROM jsonb_array_elements($1::jsonb) x
-            ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos, actualizado = now(), origen = 'sync'
-            WHERE eti.${c}.datos IS DISTINCT FROM EXCLUDED.datos AND eti.${c}.actualizado < $2`, [JSON.stringify(docs), inicio]);
+            ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos || (CASE WHEN '${c}' = 'programaciones_eti' AND jsonb_exists(eti.${c}.datos, 'cierreRango') THEN jsonb_strip_nulls(jsonb_build_object('cierreRango', eti.${c}.datos->'cierreRango', 'estado', eti.${c}.datos->'estado', 'ejecutadaEn', eti.${c}.datos->'ejecutadaEn')) ELSE '{}'::jsonb END), actualizado = now(), origen = 'sync'
+            WHERE eti.${c}.datos IS DISTINCT FROM (EXCLUDED.datos || (CASE WHEN '${c}' = 'programaciones_eti' AND jsonb_exists(eti.${c}.datos, 'cierreRango') THEN jsonb_strip_nulls(jsonb_build_object('cierreRango', eti.${c}.datos->'cierreRango', 'estado', eti.${c}.datos->'estado', 'ejecutadaEn', eti.${c}.datos->'ejecutadaEn')) ELSE '{}'::jsonb END)) AND eti.${c}.actualizado < $2`, [JSON.stringify(docs), inicio]);
         let borrados = 0, sobran = 0;
         const ids = docs.map(function (d) { return d.id; });
         /* _ETI_SYNC_V2: el servidor solo da de baja lo que EL MISMO ya vio en Firestore (origen = 'sync').

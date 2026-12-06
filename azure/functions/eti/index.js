@@ -213,6 +213,9 @@ async function escribir(b, u) {
       await cli.query(`INSERT INTO eti._bitacora (coleccion, id, op, usuario, origen) VALUES ($1, $2, $3, $4, $5)`, [o.col, id, o.op, (u && u.usuario) || 'anonimo', o.origen || 'espejo']);
     }
     await cli.query('COMMIT');
+    /* _ETI_RANGO_V1 (05-dic-2026): un informe INF-SC-GH-03 o un cambio de programacion recalcula al instante el cierre por rango
+       (eti.recalcular_rangos, en la base). Si falla o aun no existe, el guardado ya quedo hecho y la tarea de cada 10 min lo repite. */
+    if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && ops.some(o => o && (o.col === 'informes_cap' || o.col === 'programaciones_eti'))) { try { await cli.query('SELECT eti.recalcular_rangos()'); } catch (e) { try { console.warn('[eti-rango] ' + e.message); } catch (x) {} } }
     return { success: true, aplicadas: ops.length, omitidas: omitidas };   /* _SEG_SERVIDOR_V1: omitidas = operaciones sin sesion que no cambiaron nada */
   } catch (e) { try { await cli.query('ROLLBACK'); } catch (x) {} throw e; } finally { cli.release(); }
 }

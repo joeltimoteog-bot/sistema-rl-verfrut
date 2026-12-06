@@ -71206,6 +71206,49 @@ var require_kpi_motor = __commonJS({
             });
             return r;
           };
+          /* _ETI_RANGO_V1 (05-dic-2026, decision de Joel): CAPACITACIONES ETI y REFORZAMIENTO con rango de fechas = UNA obligacion.
+             Los registros de cualquier dia del rango se suman; dentro del rango no hay vencida; el informe INF-SC-GH-03
+             (o el cierre del rango con registros) deja la programacion "ejecutada". Interruptor: secreto ETI_RANGO=off. */
+          if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && (tema === 'CAPACITACIONES ETI' || opcional) && fechas.length) {
+            const ini = fechas[0];
+            if (fin < desde || !enR(fin)) return;
+            const enRg = d => !!d && d >= ini && d <= fin;
+            const pref = opcional ? ['REFORZAMIENTO|', 'CAPACITACIONES ETI|'] : [tema + '|'];
+            const diasReg = {};
+            ejec.forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            Object.keys(realDe).forEach(k => { if (enRg(realDe[k])) diasReg[realDe[k]] = 1; });
+            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            Object.keys(hechasReal).forEach(k => { pref.forEach(pf => { if (k.indexOf(pf) === 0 && enRg(k.slice(pf.length))) diasReg[k.slice(pf.length)] = 1; }); });
+            const nReg = Object.keys(diasReg).length, ejecutada = g.estado === 'ejecutada';
+            const rTxt = ini === fin ? 'el ' + dm(ini) : 'del ' + dm(ini) + ' al ' + dm(fin);
+            const e = { ref: tema + ' · ' + (g.sector || ''), fecha: fin, prog: g.id, rIni: ini, rFin: fin };
+            if (sustento) e.sustento = sustento;
+            if (ejecutada || nReg) {
+              const tarde = !nReg && !!fReg && fReg > fin;
+              if (tarde) e.real = fReg;
+              e.ok = !tarde;
+              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada recién el ' + dm(fReg) + ' (fuera del rango programado)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
+              if (opcional) e.detalle += ' · reforzamiento (opcional)';
+              den++; if (e.ok) num++;
+            } else if (fin < hoyS) {
+              let _aus = null, _rmp = null;
+              fechas.some(f => { const a = M.AUS && M.AUS.ausencia ? M.AUS.ausencia(u, f) : null, r = a && M.AUS.reemp(a); if (r) { _aus = a; _rmp = r; } return !!r; });
+              if (_rmp) { e.ok = null; e.detalle = 'Programada ' + rTxt + ' durante su ausencia (' + String(_aus.tipo || 'ausencia').toLowerCase() + '; reemplazo: ' + (_rmp.nombre || _rmp.usuario) + '). No cuenta para su KPI.'; }
+              else if (opcional) { e.ok = null; e.detalle = 'Reforzamiento ' + rTxt + ' no realizado: es opcional, no suma ni resta.'; }
+              else {
+                e.ok = false; den++;
+                e.detalle = 'Programada ' + rTxt + ' y no registrada como ejecutada' + (sustento ? '' : ' (sin reprogramación)');
+                let sl = null; fechas.forEach(f => { sl = solDe(f) || sl; });
+                if (sl) e.detalle += String(sl.estado).toUpperCase() === 'PENDIENTE' ? ' · el ' + dm(String(sl.fecha).slice(0, 10)) + ' informó el motivo (' + (sl.motivo || '') + ') y pidió reprogramar: cuenta como no ejecutada hasta que el administrador asigne la nueva fecha' : ' · informó el motivo (' + (sl.motivo || '') + ')';
+                avisos.push({ clave: 'venc:eti:' + g.id + ':' + fin, codigo: 'K3', tipo: 'VENCIDO', mensaje: tema + ' programada ' + rTxt + ' (' + (g.sector || '') + ') no fue registrada como ejecutada.' });
+              }
+            } else {
+              e.ok = null; e.pendiente = true;
+              e.detalle = (hoyS >= ini ? 'En curso: ' : 'Programada ') + rTxt + (nReg ? ' · ya registró en ' + nReg + ' día(s)' : '');
+              if (!opcional && hoyS <= ini && M.habilesEntre(hoy, aFecha(ini)) <= 1) avisos.push({ clave: 'prev:eti:' + g.id + ':' + ini, codigo: 'K3', tipo: 'PREVENTIVA', mensaje: tema + ' programada para ' + (ini === hoyS ? 'HOY' : 'mañana') + ' (' + dm(ini) + ', ' + (g.sector || '') + ').' });
+            }
+            ev.push(e); return;
+          }
           fechas.forEach((f) => {
             if (f < desde || !enR(f)) return;
             const e = { ref: tema + " \xB7 " + (g.sector || ""), fecha: f, prog: g.id };
@@ -71267,6 +71310,7 @@ var require_kpi_motor = __commonJS({
             const t0 = String(e.ref).split(" \xB7")[0];
             fechasProg[t0 + "|" + e.fecha] = 1;
             if (e.real) fechasProg[t0 + "|" + e.real] = 1;
+            if (e.rIni) { for (let _d = new Date(e.rIni + 'T12:00:00Z'); _d.toISOString().slice(0, 10) <= e.rFin; _d.setUTCDate(_d.getUTCDate() + 1)) fechasProg[t0 + '|' + _d.toISOString().slice(0, 10)] = 1; }   /* _ETI_RANGO_V1: todo el rango queda cubierto */
           }
         });
         const ligados = {};
@@ -77005,6 +77049,9 @@ var require_eti = __commonJS({
           await cli.query(`INSERT INTO eti._bitacora (coleccion, id, op, usuario, origen) VALUES ($1, $2, $3, $4, $5)`, [o.col, id, o.op, u && u.usuario || "anonimo", o.origen || "espejo"]);
         }
         await cli.query("COMMIT");
+    /* _ETI_RANGO_V1 (05-dic-2026): un informe INF-SC-GH-03 o un cambio de programacion recalcula al instante el cierre por rango
+       (eti.recalcular_rangos, en la base). Si falla o aun no existe, el guardado ya quedo hecho y la tarea de cada 10 min lo repite. */
+    if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && ops.some(o => o && (o.col === 'informes_cap' || o.col === 'programaciones_eti'))) { try { await cli.query('SELECT eti.recalcular_rangos()'); } catch (e) { try { console.warn('[eti-rango] ' + e.message); } catch (x) {} } }
         return { success: true, aplicadas: ops.length, omitidas };
       } catch (e) {
         try {
@@ -77583,8 +77630,8 @@ var require_eti_sync = __commonJS({
               const antes = (await cli.query(`SELECT COUNT(*)::int AS n FROM eti.${c}`)).rows[0].n;
               const up = await cli.query(`INSERT INTO eti.${c} (id, datos, origen)
             SELECT x->>'id', COALESCE(x->'datos', '{}'::jsonb), 'sync' FROM jsonb_array_elements($1::jsonb) x
-            ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos, actualizado = now(), origen = 'sync'
-            WHERE eti.${c}.datos IS DISTINCT FROM EXCLUDED.datos AND eti.${c}.actualizado < $2`, [JSON.stringify(docs), inicio]);
+            ON CONFLICT (id) DO UPDATE SET datos = EXCLUDED.datos || (CASE WHEN '${c}' = 'programaciones_eti' AND jsonb_exists(eti.${c}.datos, 'cierreRango') THEN jsonb_strip_nulls(jsonb_build_object('cierreRango', eti.${c}.datos->'cierreRango', 'estado', eti.${c}.datos->'estado', 'ejecutadaEn', eti.${c}.datos->'ejecutadaEn')) ELSE '{}'::jsonb END), actualizado = now(), origen = 'sync'
+            WHERE eti.${c}.datos IS DISTINCT FROM (EXCLUDED.datos || (CASE WHEN '${c}' = 'programaciones_eti' AND jsonb_exists(eti.${c}.datos, 'cierreRango') THEN jsonb_strip_nulls(jsonb_build_object('cierreRango', eti.${c}.datos->'cierreRango', 'estado', eti.${c}.datos->'estado', 'ejecutadaEn', eti.${c}.datos->'ejecutadaEn')) ELSE '{}'::jsonb END)) AND eti.${c}.actualizado < $2`, [JSON.stringify(docs), inicio]);
               let borrados = 0, sobran = 0;
               const ids = docs.map(function(d) {
                 return d.id;
@@ -78080,7 +78127,7 @@ var require_informe_gh = __commonJS({
         L.forEach((p) => p.fechas.filter((f) => f >= P.desde && f <= P.hasta).forEach((f) => {
           const ok = p.estado === "ejecutada" || p.ejecutadas.indexOf(f) >= 0;
           c.prog++;
-          c[ok ? "ejec" : f < hoy ? "venc" : "fut"]++;
+          c[ok ? "ejec" : (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' ? p.fechas[p.fechas.length - 1] : f) < hoy ? "venc" : "fut"]++;
         }));
         c.pct = c.ejec + c.venc ? c.ejec / (c.ejec + c.venc) : null;
         return c;

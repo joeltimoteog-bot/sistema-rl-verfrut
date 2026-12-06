@@ -387,6 +387,49 @@ function calcular(E) {
           mensaje: 'Solicita reprogramar ' + tema + ' (' + (g.sector || '') + ') de las fechas ' + (sl.fechas || []).map(dm).join(', ') + '. Motivo: ' + (sl.motivo || '') + (sl.detalle ? ' — ' + sl.detalle : '') + '. Asigna la nueva fecha en ETI.' });
       });
       const solDe = (f) => { let r = null; sols.forEach(sl => { if ((sl.fechas || []).indexOf(f) >= 0) r = sl; }); return r; };
+          /* _ETI_RANGO_V1 (05-dic-2026, decision de Joel): CAPACITACIONES ETI y REFORZAMIENTO con rango de fechas = UNA obligacion.
+             Los registros de cualquier dia del rango se suman; dentro del rango no hay vencida; el informe INF-SC-GH-03
+             (o el cierre del rango con registros) deja la programacion "ejecutada". Interruptor: secreto ETI_RANGO=off. */
+          if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && (tema === 'CAPACITACIONES ETI' || opcional) && fechas.length) {
+            const ini = fechas[0];
+            if (fin < desde || !enR(fin)) return;
+            const enRg = d => !!d && d >= ini && d <= fin;
+            const pref = opcional ? ['REFORZAMIENTO|', 'CAPACITACIONES ETI|'] : [tema + '|'];
+            const diasReg = {};
+            ejec.forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            Object.keys(realDe).forEach(k => { if (enRg(realDe[k])) diasReg[realDe[k]] = 1; });
+            (g.fechas_ejecutadas || []).forEach(d => { if (enRg(d)) diasReg[d] = 1; });
+            Object.keys(hechasReal).forEach(k => { pref.forEach(pf => { if (k.indexOf(pf) === 0 && enRg(k.slice(pf.length))) diasReg[k.slice(pf.length)] = 1; }); });
+            const nReg = Object.keys(diasReg).length, ejecutada = g.estado === 'ejecutada';
+            const rTxt = ini === fin ? 'el ' + dm(ini) : 'del ' + dm(ini) + ' al ' + dm(fin);
+            const e = { ref: tema + ' · ' + (g.sector || ''), fecha: fin, prog: g.id, rIni: ini, rFin: fin };
+            if (sustento) e.sustento = sustento;
+            if (ejecutada || nReg) {
+              const tarde = !nReg && !!fReg && fReg > fin;
+              if (tarde) e.real = fReg;
+              e.ok = !tarde;
+              e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada recién el ' + dm(fReg) + ' (fuera del rango programado)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
+              if (opcional) e.detalle += ' · reforzamiento (opcional)';
+              den++; if (e.ok) num++;
+            } else if (fin < hoyS) {
+              let _aus = null, _rmp = null;
+              fechas.some(f => { const a = M.AUS && M.AUS.ausencia ? M.AUS.ausencia(u, f) : null, r = a && M.AUS.reemp(a); if (r) { _aus = a; _rmp = r; } return !!r; });
+              if (_rmp) { e.ok = null; e.detalle = 'Programada ' + rTxt + ' durante su ausencia (' + String(_aus.tipo || 'ausencia').toLowerCase() + '; reemplazo: ' + (_rmp.nombre || _rmp.usuario) + '). No cuenta para su KPI.'; }
+              else if (opcional) { e.ok = null; e.detalle = 'Reforzamiento ' + rTxt + ' no realizado: es opcional, no suma ni resta.'; }
+              else {
+                e.ok = false; den++;
+                e.detalle = 'Programada ' + rTxt + ' y no registrada como ejecutada' + (sustento ? '' : ' (sin reprogramación)');
+                let sl = null; fechas.forEach(f => { sl = solDe(f) || sl; });
+                if (sl) e.detalle += String(sl.estado).toUpperCase() === 'PENDIENTE' ? ' · el ' + dm(String(sl.fecha).slice(0, 10)) + ' informó el motivo (' + (sl.motivo || '') + ') y pidió reprogramar: cuenta como no ejecutada hasta que el administrador asigne la nueva fecha' : ' · informó el motivo (' + (sl.motivo || '') + ')';
+                avisos.push({ clave: 'venc:eti:' + g.id + ':' + fin, codigo: 'K3', tipo: 'VENCIDO', mensaje: tema + ' programada ' + rTxt + ' (' + (g.sector || '') + ') no fue registrada como ejecutada.' });
+              }
+            } else {
+              e.ok = null; e.pendiente = true;
+              e.detalle = (hoyS >= ini ? 'En curso: ' : 'Programada ') + rTxt + (nReg ? ' · ya registró en ' + nReg + ' día(s)' : '');
+              if (!opcional && hoyS <= ini && M.habilesEntre(hoy, aFecha(ini)) <= 1) avisos.push({ clave: 'prev:eti:' + g.id + ':' + ini, codigo: 'K3', tipo: 'PREVENTIVA', mensaje: tema + ' programada para ' + (ini === hoyS ? 'HOY' : 'mañana') + ' (' + dm(ini) + ', ' + (g.sector || '') + ').' });
+            }
+            ev.push(e); return;
+          }
       fechas.forEach(f => {
         if (f < desde || !enR(f)) return;
         const e = { ref: tema + ' · ' + (g.sector || ''), fecha: f, prog: g.id };
@@ -433,7 +476,7 @@ function calcular(E) {
          · evaluacion de checklist registrada en Evaluaciones ETI (evaluaciones_conocimiento) en el periodo, en una fecha que
            no este ya cubierta por una programacion de checklist contada arriba.
        Lo programado y no hecho sigue restando. */
-    const fechasProg = {}; ev.forEach(e => { if (e.prog) { const t0 = String(e.ref).split(' ·')[0]; fechasProg[t0 + '|' + e.fecha] = 1; if (e.real) fechasProg[t0 + '|' + e.real] = 1; } });   /* _KPI_FIX_V2: la fecha real tambien queda cubierta */
+    const fechasProg = {}; ev.forEach(e => { if (e.prog) { const t0 = String(e.ref).split(' ·')[0]; fechasProg[t0 + '|' + e.fecha] = 1; if (e.real) fechasProg[t0 + '|' + e.real] = 1; if (e.rIni) { for (let _d = new Date(e.rIni + 'T12:00:00Z'); _d.toISOString().slice(0, 10) <= e.rFin; _d.setUTCDate(_d.getUTCDate() + 1)) fechasProg[t0 + '|' + _d.toISOString().slice(0, 10)] = 1; }   /* _ETI_RANGO_V1: todo el rango queda cubierto */ } });   /* _KPI_FIX_V2: la fecha real tambien queda cubierta */
     const ligados = {}; progs.forEach(g => { if (g.registro_id) ligados[g.registro_id] = 1; (g.registro_ids || []).forEach(id => { ligados[id] = 1; }); });   /* _KPI_FIX_V2: todos los registros de la programacion */
     ((E.eti && E.eti.actas) || []).forEach(a => {
       if (!a.ejecucion || !enR(a.ejecucion) || a.ejecucion < desde || ligados[a.id]) return;
