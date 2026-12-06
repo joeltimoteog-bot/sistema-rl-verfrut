@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    95-avatar-v1.js — _SEXO_AVATAR_V1 (06-dic-2026, pedido de Joel)
-   Avatar del usuario en la cabecera del panel: 👩 si en Gestion de usuarios esta marcado Femenino,
-   👨 si Masculino. Sin marcar: queda la inicial como hoy. Solo presentacion.
+   Avatar del usuario en la cabecera del panel segun el sexo marcado en Gestion de usuarios
+   (V2: ilustrado, de avatar-rl.js). Sin marcar: queda la inicial como hoy. Solo presentacion.
    El sexo llega con el inicio de sesion (auth-login devuelve user.sexo); quien ya estaba dentro lo ve al volver a ingresar.
    Apagar: localStorage.rl_avatar = 'off'
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -17,8 +17,10 @@
     var s = sexo(), av = document.getElementById('av');
     if (!av) return false;
     if (!s) return true;
-    var em = s === 'F' ? '👩' : '👨';
-    if (av.textContent !== em) { av.textContent = em; av.style.fontSize = '20px'; av.style.lineHeight = '1'; av.setAttribute('aria-label', s === 'F' ? 'Avatar femenino' : 'Avatar masculino'); }
+    /* _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado (estilo A elegido por Joel) desde avatar-rl.js; si no cargo, el emoji de antes */
+    if (window.rlAvatar && window.rlAvatar.pintar) window.rlAvatar.pintar(av, s);
+    else { var em = s === 'F' ? '👩' : '👨'; if (av.textContent !== em) { av.textContent = em; av.style.fontSize = '20px'; av.style.lineHeight = '1'; } }
+    av.setAttribute('aria-label', s === 'F' ? 'Avatar femenino' : 'Avatar masculino');
     var w = document.getElementById('wN');
     if (w && s === 'F' && /^BIENVENIDO,/.test(w.textContent)) w.textContent = w.textContent.replace(/^BIENVENIDO,/, 'BIENVENIDA,');
     return true;

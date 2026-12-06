@@ -322,7 +322,91 @@ async function equipoAuditoria(b, ctx) {
   }).sort((a, b2) => (b2.alerta ? 1 : 0) - (a.alerta ? 1 : 0) || a.nombre.localeCompare(b2.nombre, 'es'));
   return { area, hoy, desde, auditoria: lista };
 }
-const ACCIONES = { equipoResumen, equipoDestinatario, equipoEstadisticas, equipoAuditoria };
+/* ═══ _REASIGNAR_QUEJAS_V1 (06-dic-2026, decision de Joel) ═══
+   Quejas pendientes (sin resolver ni cerrar, no anuladas) cuyo responsable es una cuenta DADA DE BAJA: Dora (jefatura de
+   Bienestar, con la casilla del modulo) o Joel las pasan a una persona ACTIVA de Bienestar de la misma sede. Se conserva el
+   responsable anterior marcado "inactivo" y el actual, y todo queda en la auditoria (bs-guardar.js -> reasignar).
+   Al entrar, Dora y Joel ven un aviso mientras queden quejas de cuentas dadas de baja (equipoAvisoReasignar). */
+const MAX_REASIG = 400;
+const puedeReasignar = yo => !!(yo && (yo.esDueno || yo.area === 'BS'));
+const quejaAbierta = r => !/resuelt|cerrad/i.test(String(r.resultado || ''));
+async function quejasDeBajas(yo) {
+  const P = await permisosDe(yo.usuario, yo.rol);
+  if (!(P.esAdmin || P.permisos.quejas)) return { sinPermiso: true, items: [], cuentas: [] };
+  const B = require('../bs/index.js')._equipo, pool = await require('./db').getPool(), SD = require('./sede');
+  const [Q, todosAll, o] = await Promise.all([B.objetos(pool, 'bs_quejas', false, P.sd), usuariosTodos(), SD.olmos(pool)]);
+  const porLogin = {}; todosAll.forEach(x => { porLogin[x.usuario] = x; });
+  const items = [], cuentas = {}, raw = {}, abiertasPor = {}, visibles = {};
+  (Q || []).forEach(r => {
+    if (r.id !== undefined && r.id !== '') visibles[String(r.id)] = true;
+    if (B.anulado(r) || !quejaAbierta(r)) return;
+    const u = low(r.created_by), x = porLogin[u];
+    abiertasPor[u] = (abiertasPor[u] || 0) + 1;
+    if (!x || x.vigente || r.id === undefined || r.id === '') return;
+    const id = String(r.id), sede = B.filaOlmosBS('bs_quejas', r, o) ? 'OLMOS' : 'PIURA';
+    raw[id] = r;
+    items.push({ id, origen: u, fecha: ymd(r.fecha_recepcion), clasificacion: String(r.clasificacion || ''), categoria: String(r.categoria || ''), sector: String(r.sector || ''), empresa: String(r.empresa || ''), sede });
+    const c = cuentas[u] || (cuentas[u] = { usuario: u, nombre: x.nombre, total: 0, piura: 0, olmos: 0 });
+    c.total++; if (sede === 'OLMOS') c.olmos++; else c.piura++;
+  });
+  items.sort((a, b) => (a.fecha || '9999').localeCompare(b.fecha || '9999') || Number(a.id) - Number(b.id));
+  return { B, pool, o, porLogin, items, raw, abiertasPor, visibles, cuentas: Object.values(cuentas).sort((a, b) => b.total - a.total) };
+}
+async function equipoAvisoReasignar(b, ctx) {
+  if (!puedeReasignar(ctx.yo)) return { mostrar: false };
+  const D = await quejasDeBajas(ctx.yo);
+  const total = D.items.length;
+  return { mostrar: total > 0, total, cuentas: D.cuentas.map(c => ({ nombre: c.nombre, total: c.total })), nombre: String(ctx.yo.nombre || '').split(' ')[0] };
+}
+async function equipoQuejasBaja(b, ctx) {
+  const yo = ctx.yo;
+  if (!puedeReasignar(yo)) return { success: false, error: 'Solo la jefatura de Bienestar Social o el Coordinador de RR.LL. pueden reasignar quejas.' };
+  const D = await quejasDeBajas(yo);
+  if (D.sinPermiso) return { success: false, error: 'No tienes asignado el módulo Quejas de Bienestar.' };
+  const destinos = Object.values(D.porLogin).filter(m => m.vigente && m.area === 'BS' && DUENOS.indexOf(m.usuario) < 0 && enSede(ctx.sede, m))
+    .map(m => ({ usuario: m.usuario, nombre: m.nombre, sexo: m.sexo, sede: m.sede, abiertas: D.abiertasPor[m.usuario] || 0 }))
+    .sort((a, b2) => a.nombre.localeCompare(b2.nombre, 'es'));
+  let historial = [];
+  try {
+    const r = await pg().query("SELECT fecha, lower(btrim(usuario::text)) AS u, coalesce(registro_id::text, CASE WHEN otros IS NOT NULL AND otros::text LIKE '{%' THEN otros::jsonb->>'4' END) AS id, detalle::text AS detalle FROM rl.bs_auditoria WHERE upper(accion::text) = 'REASIGNAR' ORDER BY fecha DESC NULLS LAST LIMIT 300");
+    historial = r.rows.filter(x => D.visibles[String(x.id || '').replace(/\.0+$/, '')]).slice(0, 40)
+      .map(x => ({ fecha: fechaHora(x.fecha), por: (D.porLogin[x.u] || {}).nombre || x.u, id: String(x.id || '').replace(/\.0+$/, ''), detalle: String(x.detalle || '') }));
+  } catch (e) { /* sin auditoria */ }
+  return { cuentas: D.cuentas, items: D.items, destinos, historial, max: MAX_REASIG };
+}
+async function equipoReasignar(b, ctx) {
+  const yo = ctx.yo;
+  if (!puedeReasignar(yo)) return { success: false, error: 'Solo la jefatura de Bienestar Social o el Coordinador de RR.LL. pueden reasignar quejas.' };
+  const origen = low(b.origen), destino = low(b.destino), motivo = String(b.motivo || '').replace(/\s+/g, ' ').trim();
+  if (!/^[a-z0-9._-]{2,60}$/.test(origen) || !/^[a-z0-9._-]{2,60}$/.test(destino)) return { success: false, error: 'Elige la cuenta dada de baja y la persona que atenderá las quejas.' };
+  if (motivo.length < 5) return { success: false, error: 'Escribe el motivo de la reasignación (queda en la auditoría).' };
+  const BG = require('./bs-guardar');
+  const D = await quejasDeBajas(yo);
+  if (D.sinPermiso) return { success: false, error: 'No tienes asignado el módulo Quejas de Bienestar.' };
+  if (await BG.fuenteDe(D.pool, 'bs_quejas') !== 'supabase') return { success: false, error: 'Las quejas todavía se guardan en Google: no se puede reasignar desde aquí.' };
+  const xo = D.porLogin[origen], xd = D.porLogin[destino];
+  if (!xo || xo.vigente) return { success: false, error: 'Esa cuenta no está dada de baja: sus quejas no se reasignan desde aquí.' };
+  if (!xd || !xd.vigente || xd.area !== 'BS' || DUENOS.indexOf(xd.usuario) >= 0) return { success: false, error: 'La persona elegida no está activa en Bienestar Social.' };
+  if (!enSede(ctx.sede, xd)) return { success: false, error: 'La persona elegida es de otra sede.' };
+  const porId = {}; D.items.filter(q => q.origen === origen).forEach(q => { porId[q.id] = q; });
+  let ids = b.todas === true ? Object.keys(porId) : (Array.isArray(b.ids) ? b.ids.map(x => String(x).trim()) : []);
+  ids = Array.from(new Set(ids.filter(Boolean)));
+  if (!ids.length) return { success: false, error: 'Elige al menos una queja.' };
+  if (ids.length > MAX_REASIG) return { success: false, error: 'Son ' + ids.length + ' quejas: hazlo en partes de hasta ' + MAX_REASIG + '.' };
+  const ok = [], omitidas = [];
+  ids.forEach(id => {
+    const q = porId[id];
+    if (!q) { omitidas.push({ id, motivo: 'ya no está pendiente a nombre de esa cuenta' }); return; }
+    const despues = D.B.filaOlmosBS('bs_quejas', Object.assign({}, D.raw[id], { created_by: destino }), D.o) ? 'OLMOS' : 'PIURA';
+    if ((xd.sede !== 'AMBAS' && xd.sede !== q.sede) || despues !== q.sede) { omitidas.push({ id, motivo: 'es de ' + (q.sede === 'OLMOS' ? 'Olmos' : 'Piura') + ' y la persona elegida no' }); return; }
+    ok.push(id);
+  });
+  if (!ok.length) return { success: false, error: 'Ninguna de las quejas elegidas puede pasar a ' + xd.nombre + ' (sede distinta).', omitidas };
+  const out = await BG.reasignar(D.pool, 'bs_quejas', ok.map(x => (/^\d+$/.test(x) ? Number(x) : x)), { origen, origenNombre: xo.nombre, destino, destinoNombre: xd.nombre, motivo }, yo.usuario);
+  if (!out || !out.success) return { success: false, error: (out && out.message) || 'No se pudo reasignar.' };
+  return { reasignadas: out.reasignadas, origen: xo.nombre, destino: xd.nombre, omitidas: omitidas.concat(out.omitidas || []) };
+}
+const ACCIONES = { equipoResumen, equipoDestinatario, equipoEstadisticas, equipoAuditoria, equipoAvisoReasignar, equipoQuejasBaja, equipoReasignar };
 
 async function atender(accion, body, usuario) {
   const fn = ACCIONES[accion];
@@ -357,7 +441,7 @@ function htmlCorreo(d, nombre, area) {
   d.equipo.forEach(m => { h += '<tr><td ' + td + '>' + esc(m.nombre) + '</td><td ' + td + ' align="center">' + m.total + '</td><td ' + td + ' align="center" style="color:#b91c1c;padding:6px 10px;border-bottom:1px solid #e5eaf3"><b>' + m.vencidos + '</b></td><td ' + td + ' align="center"><b>' + m.porVencer + '</b></td><td ' + td + '>' + esc(m.ultimo || '—') + '</td></tr>'; });
   h += '</table>';
   const qa = (d.quejasPorAtender || []).filter(q => q.abiertas);
-  if (qa.length) { h += '<h3 style="margin:16px 0 6px">Quejas sin atender, por quien las registró</h3><table style="border-collapse:collapse;font-size:14px">'; qa.forEach(q => { h += '<tr><td ' + td + '>' + esc(q.tipo === 'baja' ? 'Dado de baja: ' + q.quien + ' (reasignar o cerrar)' : q.quien) + '</td><td ' + td + ' align="right">' + q.abiertas + ' abiertas</td><td ' + td + ' align="right"><b style="color:#b91c1c">' + q.vencidas + '</b> vencidas</td></tr>'; }); h += '</table>'; }
+  if (qa.length) { h += '<h3 style="margin:16px 0 6px">Quejas sin atender, por quien las registró</h3><table style="border-collapse:collapse;font-size:14px">'; qa.forEach(q => { h += '<tr><td ' + td + '>' + esc(q.tipo === 'baja' ? 'Dado de baja: ' + q.quien + ' (reasignar en Seguimiento del equipo)' : q.quien) + '</td><td ' + td + ' align="right">' + q.abiertas + ' abiertas</td><td ' + td + ' align="right"><b style="color:#b91c1c">' + q.vencidas + '</b> vencidas</td></tr>'; }); h += '</table>'; }
   h += '<p style="margin-top:16px;color:#5b6785;font-size:12px">El detalle de cada caso está en el Sistema RR.LL. › Seguimiento del equipo. Este correo solo trae conteos.</p></div>';
   return h;
 }

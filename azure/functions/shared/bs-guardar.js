@@ -739,6 +739,45 @@ async function docVer(pool, id, permisos) {
   return { ok: true, success: true, nombre: texto(doc.nombre), mime: texto(doc.mime), url: s.url + '/storage/v1' + j.signedURL, expira_seg: 300 };
 }
 /* evento de auditoría suelto (lo manda el Apps Script por cada escritura que aún hace en Google, y el frontend ACCESO/EXPORTAR) */
+/* ═══ _REASIGNAR_QUEJAS_V1 (06-dic-2026, decision de Joel) ═══
+   Reasignar registros cuyo responsable (created_by) es una cuenta dada de baja: pasa a una persona activa.
+   Se conserva el responsable anterior marcado "inactivo" (columnas nuevas al final de la hoja, guardadas en 'otros'),
+   quien reasigno, cuando y por que, y queda una linea REASIGNAR por registro en la auditoria. Todo en una transaccion.
+   Solo cambia los que siguen siendo de esa cuenta (p.origen); los demas se informan como omitidos. */
+const CAMPOS_REASIG = ['responsable_anterior', 'responsable_actual', 'reasignado_por', 'reasignado_en', 'reasignado_motivo'];
+async function reasignar(pool, clave, ids, p, usuario) {
+  return enTransaccion(pool, [clave, 'bs_auditoria'], async tx => {
+    const cab = await cabecera(tx, clave), ahora = new Date(), E = TH.ESQ[clave];
+    const enc = cab.enc.slice();
+    if (enc.length < E.cols.length) return { ok: false, success: false, status: 409, message: 'La tabla ' + clave + ' no tiene el encabezado completo; no se reasignó nada.' };
+    let nuevoEnc = false; CAMPOS_REASIG.forEach(h => { if (enc.indexOf(h) < 0) { enc.push(h); nuevoEnc = true; } });
+    if (nuevoEnc) await guardarCabecera(tx, clave, enc);
+    const ancho = Math.max(cab.ancho, enc.length), I = h => enc.indexOf(h);
+    const iCb = I('created_by'), iUp = I('updated_at');
+    if (iCb < 0) return { ok: false, success: false, status: 409, message: 'La tabla ' + clave + ' no tiene responsable (created_by).' };
+    const hechas = [], omitidas = [], ahoraTxt = limaTexto(ahora);
+    for (const id of ids) {
+      const reg = await buscarPorId(tx, clave, id, ancho);
+      if (!reg) { omitidas.push({ id, motivo: 'no encontrada' }); continue; }
+      if (marcaAnulado(enc, reg.celdas)) { omitidas.push({ id, motivo: 'anulada' }); continue; }
+      const c = reg.celdas.slice(); while (c.length < enc.length) c.push('');
+      if (texto(c[iCb]).trim().toLowerCase() !== p.origen) { omitidas.push({ id, motivo: 'ya no es de esa cuenta' }); continue; }
+      const previo = texto(c[I('responsable_anterior')]).trim();
+      c[iCb] = p.destino;
+      c[I('responsable_anterior')] = (p.origenNombre + ' (' + p.origen + ') · inactivo' + (previo ? ' | antes: ' + previo : '')).slice(0, 600);
+      c[I('responsable_actual')] = p.destinoNombre + ' (' + p.destino + ')';
+      c[I('reasignado_por')] = String(usuario || '');
+      c[I('reasignado_en')] = ahoraTxt;
+      c[I('reasignado_motivo')] = String(p.motivo || '').slice(0, 300);
+      if (iUp >= 0) c[iUp] = celdaFecha(ahora);
+      await reemplazarCeldas(tx, clave, reg.id_fila, c);
+      await auditar(tx, usuario, 'REASIGNAR', MODULO_DE_CLAVE[clave] || clave, String(id), ('De ' + p.origenNombre + ' (' + p.origen + ', inactivo) a ' + p.destinoNombre + ' (' + p.destino + '). Motivo: ' + p.motivo).slice(0, 500));
+      hechas.push(id);
+    }
+    if (hechas.length) await tocarMarca(tx, clave);
+    return { ok: true, success: true, reasignadas: hechas.length, ids: hechas, omitidas, fuente: 'supabase' };
+  });
+}
 async function registrarEvento(pool, ev) {
   return enTransaccion(pool, ['bs_auditoria'], async tx => {
     await auditar(tx, ev.usuario, ev.accion, ev.modulo, ev.registro_id, ev.detalle);
@@ -787,4 +826,4 @@ async function respaldar(pool, dias) {
   return out;
 }
 
-module.exports = { CLAVES_BS, MODULO_DE_CLAVE, SEGUIMIENTO, NORMALIZAR, BS_DM, cerrarMasivo, importar, generarSubsidioDM, docListar, docSubir, docVer, docModulo, fuenteDe, fuentes, ponerFuente, crear, actualizar, seguimiento, anular, restaurar, registrarEvento, respaldar, auditar, cabecera };
+module.exports = { reasignar, CLAVES_BS, MODULO_DE_CLAVE, SEGUIMIENTO, NORMALIZAR, BS_DM, cerrarMasivo, importar, generarSubsidioDM, docListar, docSubir, docVer, docModulo, fuenteDe, fuentes, ponerFuente, crear, actualizar, seguimiento, anular, restaurar, registrarEvento, respaldar, auditar, cabecera };

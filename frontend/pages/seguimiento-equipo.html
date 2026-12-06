@@ -4,12 +4,15 @@
 <meta charset="UTF-8">
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=14"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1: quien ve las dos sedes consulta la sede que eligio -->
+<script src="/sistema-rl-verfrut/frontend/js/avatar-rl.js?v=1"></script>  <!-- _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado estilo A -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Seguimiento del equipo · Sistema RR.LL.</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
 <!--
   _EQUIPO_V1 (05-dic-2026, pedido de Joel; maqueta aprobada): Seguimiento del equipo.
   _EQUIPO_V2 (06-dic-2026, maqueta v2 aprobada): Tahoma 10, avatar por sexo, quejas por atender, estadisticas de modulos, auditoria e informe general.
+  _REASIGNAR_QUEJAS_V1 (06-dic-2026, Joel): Dora o Joel reasignan las quejas pendientes de cuentas dadas de baja a una persona activa;
+  se ve el responsable anterior (inactivo) y el actual, y queda en la auditoria. Avatar ilustrado (avatar-rl.js).
   Quien entra y que ve lo decide el servidor (mod/equipo): jtimoteo o casilla "Seguimiento del equipo" (navEquipo);
   el equipo es el del AREA del usuario (Bienestar Social / RR.LL.) y la sede se respeta como en todo el sistema.
   Esta pantalla solo muestra lo que el servidor entrega. Sin datos inventados.
@@ -37,7 +40,22 @@ nav.tabs{background:#fff;border-bottom:1px solid #DCE3EE;padding:10px 24px;displ
 nav.tabs button{border:1px solid #DCE3EE;background:#fff;color:#14213D;border-radius:999px;padding:8px 15px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:38px;transition:all .15s}
 nav.tabs button:hover{border-color:#0B3B8C}
 nav.tabs button.on{background:#0B3B8C;border-color:#0B3B8C;color:#fff;box-shadow:0 4px 12px rgba(11,59,140,.25)}
-.av{font-size:22px;line-height:1;width:30px;text-align:center;flex:none}
+.av{font-size:22px;line-height:1;width:30px;text-align:center;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.reas{border:1px solid #FDBA74;background:#FFFBF5;display:flex;flex-direction:column;gap:12px}
+.reas .g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.reas .paso{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#5B6785;margin-bottom:6px;display:block}
+.reas .lista{border:1px solid #E5EAF3;border-radius:10px;background:#fff;max-height:330px;overflow:auto}
+.reas .lista label{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid #EEF2F8;cursor:pointer;font-size:13px}
+.reas .lista label small{display:block;color:#5B6785;font-size:12px}
+.reas .dst{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid #E5EAF3;border-radius:12px;background:#fff;cursor:pointer;margin-bottom:6px;min-height:52px}
+.reas .dst.on{border:1.5px solid #0B3B8C;background:#EAF0FB}
+.reas .dst small{display:block;color:#5B6785;font-size:12px}
+.reas textarea{width:100%;border:1px solid #CBD5E1;border-radius:10px;padding:10px;font:inherit;font-size:13px;resize:vertical}
+.btn.azul{background:#0B3B8C;color:#fff;border:0}.btn.azul:disabled{background:#CBD5E1;color:#475569;cursor:not-allowed}
+.btn.nar{background:#C2410C;color:#fff;border:0}
+.seg{display:flex;gap:4px;background:#EEF2F8;padding:4px;border-radius:999px;align-self:flex-start;margin-bottom:8px}
+.seg button{border:0;border-radius:999px;padding:7px 13px;font-weight:700;font-size:12px;cursor:pointer;min-height:34px;background:transparent;color:#14213D}.seg button.on{background:#0B3B8C;color:#fff}
+.hist{font-size:12.5px;border-top:1px solid #EEF2F8;padding:8px 0}.hist small{color:#5B6785}
 .bpri{border:0;background:#0B3B8C;color:#fff;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;min-height:40px;font-size:12.5px}
 .bsec{border:1px solid #0B3B8C;background:#fff;color:#0B3B8C;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;min-height:40px;font-size:12.5px}
 .estad{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
@@ -109,8 +127,10 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
   var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
   var SEDES = { PIURA: 'Sede Piura', OLMOS: 'Sede Olmos', TODO: 'Ambas sedes' };
   var AREAS = { BS: 'Bienestar Social', RL: 'RR.LL.', AMBAS: 'Ambas áreas' };
-  var S = { tab: 'resumen', area: 'BS', filtro: 'todos', sel: '', banner: true, d: null, cargando: false, est: null, aud: null };
-  function av(sx) { return sx === 'F' ? '👩' : sx === 'M' ? '👨' : '🧑'; }
+  var S = { tab: 'resumen', area: 'BS', filtro: 'todos', sel: '', banner: true, d: null, cargando: false, est: null, aud: null, rq: null, reas: null };
+  var MOTIVO0 = 'Cuenta dada de baja; se asigna a responsable activo.';
+  var PIDE_REAS = /reasignar/i.test(location.hash);   /* _REASIGNAR_QUEJAS_V1: llega desde el aviso del panel */
+  function av(sx) { if (window.rlAvatar && !window.rlAvatar.apagado) return '<span style="display:inline-flex;vertical-align:middle;width:28px;height:28px">' + window.rlAvatar.svg(sx, 28, true) + '</span>'; return sx === 'F' ? '👩' : sx === 'M' ? '👨' : '🧑'; }   /* _AVATAR_RL_V2 */
   try { var a0 = sessionStorage.getItem('rl_equipo_area'); if (a0 === 'BS' || a0 === 'RL' || a0 === 'AMBAS') S.area = a0; } catch (e) {}
 
   async function pedir(accion, cuerpo) {
@@ -196,15 +216,87 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     h += l.map(function (a) { return '<tr' + (a.baja ? ' class="baja"' : '') + '><td><span class="chip ' + (a.estado === 'v' ? 'r' : 'a') + '">' + (a.estado === 'v' ? 'Vencido' : 'Por vencer') + '</span></td><td><b>' + esc(a.modulo) + '</b></td><td>' + esc(a.regla) + '</td><td>' + esc(a.desc) + (a.caso ? '<div style="font-size:12px;color:#5B6785">N.° ' + esc(a.caso) + '</div>' : '') + '</td><td>' + esc(a.responsableNombre) + '</td><td><b>' + esc(diasTxt(a.dias)) + '</b><div style="font-size:12px;color:#5B6785">límite ' + esc(dmy(a.limite)) + '</div></td></tr>'; }).join('');
     return h + '</tbody></table></div><p style="margin:0;font-size:12px;color:#5B6785">"Sin responsable registrado": el caso se cargó sin el usuario que lo registró (por ejemplo, datos importados).</p>';
   }
+  /* ═══ _REASIGNAR_QUEJAS_V1 ═══ */
+  function puedeReas(d) { return !!(d && d.yo && (d.yo.esDueno || d.yo.area === 'BS')); }
+  async function cargarReas(abrir) {
+    if (S._crq) return; S._crq = true;
+    var r = await pedir('equipoQuejasBaja', {}); S._crq = false;
+    S.rq = r.success ? r : { error: r.error || 'No se pudo cargar.' };
+    if (abrir && S.rq.cuentas && S.rq.cuentas.length && !S.reas) abrirReas(S.rq.cuentas[0].usuario);
+    pintar();
+  }
+  function abrirReas(origen) {
+    var c = ((S.rq && S.rq.cuentas) || []).filter(function (x) { return x.usuario === origen; })[0];
+    if (!c) return;
+    S.reas = { origen: origen, nombre: c.nombre, modo: 'todas', sel: {}, destino: '', motivo: MOTIVO0, enviando: false, msg: null };
+  }
+  function reasItems() { return ((S.rq && S.rq.items) || []).filter(function (q) { return S.reas && q.origen === S.reas.origen; }); }
+  function reasElegidas() { var it = reasItems(); return S.reas.modo === 'todas' ? it : it.filter(function (q) { return S.reas.sel[q.id]; }); }
+  function vReas() {
+    var R = S.reas, it = reasItems(), el = reasElegidas(), dests = (S.rq && S.rq.destinos) || [];
+    var nP = el.filter(function (q) { return q.sede !== 'OLMOS'; }).length, nO = el.length - nP;
+    var dSel = dests.filter(function (x) { return x.usuario === R.destino; })[0];
+    var h = '<section class="caja reas" aria-label="Reasignar quejas"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1;font-size:15px">Reasignar las quejas de ' + esc(R.nombre) + ' <span class="chip r">cuenta dada de baja</span></h2><button class="btn linea" id="bReasX" style="min-height:38px;padding:6px 12px">Cerrar</button></div>';
+    if (R.msg) h += '<div class="nota ' + (R.msg.ok ? 'g' : 'o') + '" style="font-size:13px">' + R.msg.html + '</div>';
+    if (!it.length) return h + '<p style="margin:0">Ya no quedan quejas pendientes de esta cuenta en tu vista. ✅</p></section>';
+    h += '<div class="g3"><div><span class="paso">1 · Qué quejas</span><div class="seg"><button data-rmodo="todas" class="' + (R.modo === 'todas' ? 'on' : '') + '">Todas (' + it.length + ')</button><button data-rmodo="algunas" class="' + (R.modo === 'algunas' ? 'on' : '') + '">Elegir algunas</button></div><div class="lista">';
+    h += it.map(function (q) {
+      var on = R.modo === 'todas' || !!R.sel[q.id];
+      return '<label><input type="checkbox" data-rq="' + esc(q.id) + '"' + (on ? ' checked' : '') + (R.modo === 'todas' ? ' disabled' : '') + '><span><b>Queja N.° ' + esc(q.id) + (q.categoria ? ' · ' + esc(q.categoria) : '') + '</b><small>' + (q.sede === 'OLMOS' ? 'Olmos' : 'Piura') + (q.sector ? ' · ' + esc(q.sector) : '') + (q.empresa ? ' · ' + esc(q.empresa) : '') + ' · recibida ' + esc(dmy(q.fecha) || 'sin fecha') + '</small></span></label>';
+    }).join('');
+    h += '</div><small style="color:#5B6785">' + el.length + ' elegida' + (el.length === 1 ? '' : 's') + (nP && nO ? ' · ' + nP + ' de Piura y ' + nO + ' de Olmos' : '') + '</small></div>';
+    h += '<div><span class="paso">2 · A quién (personas activas de Bienestar)</span>';
+    h += dests.length ? dests.map(function (x) {
+      var nota = x.sede === 'OLMOS' ? 'Olmos' : x.sede === 'PIURA' ? 'Piura' : 'Ambas sedes';
+      var choca = (x.sede === 'OLMOS' && nP) || (x.sede === 'PIURA' && nO);
+      return '<button class="dst' + (R.destino === x.usuario ? ' on' : '') + '" data-rdest="' + esc(x.usuario) + '" style="width:100%;text-align:left"><span class="av">' + av(x.sexo) + '</span><span style="flex:1"><b>' + esc(x.nombre) + '</b><small>' + nota + ' · ' + x.abiertas + ' queja' + (x.abiertas === 1 ? '' : 's') + ' abierta' + (x.abiertas === 1 ? '' : 's') + (choca ? ' · solo recibe las de ' + nota : '') + '</small></span>' + (R.destino === x.usuario ? '<b style="color:#0B3B8C;font-size:12px">Elegida</b>' : '') + '</button>';
+    }).join('') : '<p style="font-size:13px">No hay personas activas de Bienestar en esta sede.</p>';
+    h += '<small style="color:#5B6785">Las quejas de Olmos solo pasan a personas de Olmos y las de Piura a Piura (las de "Ambas sedes" reciben las dos).</small></div>';
+    h += '<div style="display:flex;flex-direction:column;gap:8px"><span class="paso">3 · Motivo y confirmación</span><label for="reasMot" style="font-weight:700;font-size:13px">Motivo (queda en la auditoría)</label><textarea id="reasMot" rows="3" maxlength="300">' + esc(R.motivo) + '</textarea>';
+    h += '<div class="nota g" style="font-size:12.5px;line-height:1.6">Quejas: <b>' + el.length + '</b><br>Responsable anterior: <b>' + esc(R.nombre) + '</b> (inactivo)<br>Nuevo responsable: <b>' + esc(dSel ? dSel.nombre : 'elige una persona') + '</b><br><span style="color:#5B6785">La queja no se borra: queda anotado quién la registró y quién la atiende ahora.</span></div>';
+    var listo = el.length && dSel && !R.enviando;
+    h += '<button class="btn azul" id="bReasOk"' + (listo ? '' : ' disabled') + '>' + (R.enviando ? 'Reasignando…' : listo ? 'Reasignar ' + el.length + ' queja' + (el.length === 1 ? '' : 's') + ' a ' + esc(dSel.nombre) : 'Elige quejas y responsable') + '</button></div></div>';
+    return h + '</section>';
+  }
+  function vHistorial() {
+    var l = (S.rq && S.rq.historial) || [];
+    if (!l.length) return '';
+    return '<section class="caja"><h2 style="font-size:14px;margin:0 0 4px">Últimas reasignaciones</h2>' + l.slice(0, 15).map(function (x) { return '<div class="hist"><b>Queja N.° ' + esc(x.id) + '</b> · ' + esc(x.detalle) + '<br><small>' + esc(x.fecha) + ' · por ' + esc(x.por) + '</small></div>'; }).join('') + '</section>';
+  }
+  async function enviarReas() {
+    var R = S.reas, el = reasElegidas(), dSel = ((S.rq && S.rq.destinos) || []).filter(function (x) { return x.usuario === R.destino; })[0];
+    var mot = ($('reasMot') && $('reasMot').value || '').trim(); R.motivo = mot;
+    if (!el.length || !dSel) return;
+    if (mot.length < 5) { R.msg = { ok: false, html: 'Escribe el motivo de la reasignación.' }; pintar(); return; }
+    if (!confirm('¿Reasignar ' + el.length + ' queja' + (el.length === 1 ? '' : 's') + ' de ' + R.nombre + ' (inactivo) a ' + dSel.nombre + '?\n\nQuedará registrado en la auditoría.')) return;
+    R.enviando = true; R.msg = null; pintar();
+    var cuerpo = { origen: R.origen, destino: dSel.usuario, motivo: mot };
+    if (R.modo === 'todas') cuerpo.todas = true; else cuerpo.ids = el.map(function (q) { return q.id; });
+    var r = await pedir('equipoReasignar', cuerpo);
+    R.enviando = false;
+    if (!r.success) { R.msg = { ok: false, html: esc(r.error || 'No se pudo reasignar.') + ((r.omitidas || []).length ? '<br>' + r.omitidas.slice(0, 5).map(function (o) { return 'Queja ' + esc(o.id) + ': ' + esc(o.motivo); }).join('<br>') : '') }; pintar(); return; }
+    var om = r.omitidas || [];
+    var msg = '<b>' + r.reasignadas + ' queja' + (r.reasignadas === 1 ? '' : 's') + ' reasignada' + (r.reasignadas === 1 ? '' : 's') + ' a ' + esc(r.destino) + '.</b> Quedó en la auditoría: quién reasignó, cuándo, a quién y el motivo.' + (om.length ? '<br>No se movieron ' + om.length + ': ' + om.slice(0, 5).map(function (o) { return 'queja ' + esc(o.id) + ' (' + esc(o.motivo) + ')'; }).join(', ') + (om.length > 5 ? '…' : '') : '');
+    S.rq = null; R.sel = {}; R.destino = '';
+    await cargar();
+    await cargarReas(false);
+    if (S.reas) S.reas.msg = { ok: true, html: msg };
+    pintar();
+  }
   function vQuejas(d) {
-    var q = d.quejasPorAtender || [];
+    var q = d.quejasPorAtender || [], pr = puedeReas(d), hayBaja = q.some(function (x) { return x.tipo === 'baja'; });
+    if (pr && hayBaja && !S.rq) cargarReas(PIDE_REAS);
+    var pre = '';
+    if (pr && S.rq && S.rq.error) pre += '<div class="nota o">' + esc(S.rq.error) + '</div>';
+    if (pr && S.reas) pre += vReas();
+    else if (pr && hayBaja) pre += '<div class="aviso" style="border:1px solid #FDBA74;background:#FFF7ED;color:#7C2D12;border-radius:12px"><span style="flex:1 1 300px"><b>Hay quejas pendientes sin cerrar registradas por cuentas dadas de baja.</b> Nadie las está atendiendo: reasígnalas a una persona activa de tu equipo.</span>' + (S.rq && S.rq.cuentas ? S.rq.cuentas.map(function (c) { return '<button class="btn nar" data-reasig="' + esc(c.usuario) + '">Reasignar ' + c.total + ' de ' + esc(c.nombre) + '</button>'; }).join('') : '<span>Cargando…</span>') + '</div>';
     var h = '<div class="fila2"><div class="tbl" style="flex:999 1 560px;min-width:0"><table><thead><tr><th>Registró</th><th class="num">Abiertas</th><th class="num">Vencidas</th><th class="num">Por vencer</th><th>La más antigua</th><th>Qué hacer</th></tr></thead><tbody>';
     h += q.length ? q.map(function (x) {
       var b = x.tipo === 'baja';
-      return '<tr' + (b ? ' class="baja"' : '') + '><td><span style="display:flex;gap:8px;align-items:center"><span class="av">' + (b ? '⚠️' : x.tipo === 'sin' ? '❔' : av(x.sexo)) + '</span><span><b>' + esc(b ? 'Dado de baja: ' + x.quien : x.quien) + '</b>' + (b ? '<div style="font-size:12px;color:#9A3412">Cuenta eliminada: nadie atiende estas quejas</div>' : '') + '</span></span></td><td class="num">' + x.abiertas + '</td><td class="num" style="color:#B91C1C"><b>' + x.vencidas + '</b></td><td class="num" style="color:#B45309"><b>' + x.porVencer + '</b></td><td>' + esc(dmy(x.antigua) || '—') + '</td><td>' + (b ? '<span class="chip a">Reasignar o cerrar</span>' : x.tipo === 'sin' ? '<span class="chip g">Revisar en Bienestar</span>' : '<span class="chip g">Seguimiento</span>') + '</td></tr>';
+      return '<tr' + (b ? ' class="baja"' : '') + '><td><span style="display:flex;gap:8px;align-items:center"><span class="av">' + (b ? '⚠️' : x.tipo === 'sin' ? '❔' : av(x.sexo)) + '</span><span><b>' + esc(b ? 'Dado de baja: ' + x.quien : x.quien) + '</b>' + (b ? '<div style="font-size:12px;color:#9A3412">Cuenta eliminada: nadie atiende estas quejas</div>' : '') + '</span></span></td><td class="num">' + x.abiertas + '</td><td class="num" style="color:#B91C1C"><b>' + x.vencidas + '</b></td><td class="num" style="color:#B45309"><b>' + x.porVencer + '</b></td><td>' + esc(dmy(x.antigua) || '—') + '</td><td>' + (b ? (puedeReas(d) ? '<button class="btn nar" style="min-height:34px;padding:6px 12px;font-size:12px" data-reasig="' + esc(String(x.clave || '').replace(/^baja:/, '')) + '">Reasignar</button>' : '<span class="chip a">Reasignar o cerrar</span>') : x.tipo === 'sin' ? '<span class="chip g">Revisar en Bienestar</span>' : '<span class="chip g">Seguimiento</span>') + '</td></tr>';
     }).join('') : '<tr><td colspan="6" class="vacio">No hay quejas sin atender. ✅</td></tr>';
-    h += '</tbody></table></div><aside class="caja" style="flex:1 1 280px;display:flex;flex-direction:column;gap:10px"><h3 style="margin:0;font-size:14px">Qué cuenta como "sin atender"</h3><p style="margin:0;font-size:12.5px">Queja sin resultado <b>Cerrado</b> o <b>Resuelto</b>, con el mismo plazo del portal de Bienestar.</p><div class="nota o">Las quejas de un usuario <b>dado de baja</b> se reasignan a alguien del equipo o se cierran. La opción para hacerlo desde aquí llega en el siguiente paso; mientras tanto se hace en el módulo Quejas de Bienestar.</div></aside></div>';
-    return h;
+    h += '</tbody></table></div><aside class="caja" style="flex:1 1 280px;display:flex;flex-direction:column;gap:10px"><h3 style="margin:0;font-size:14px">Qué cuenta como "sin atender"</h3><p style="margin:0;font-size:12.5px">Queja sin resultado <b>Cerrado</b> o <b>Resuelto</b>, con el mismo plazo del portal de Bienestar.</p><div class="nota o">Las quejas de un usuario <b>dado de baja</b> ' + (puedeReas(d) ? 'se reasignan aquí con el botón <b>Reasignar</b> a una persona activa de la misma sede. Queda el responsable anterior (inactivo), el actual y la auditoría.' : 'las reasigna la jefatura de Bienestar Social o el Coordinador de RR.LL.') + '</div></aside></div>';
+    return pre + h + (pr ? vHistorial() : '');
   }
   function vEstad(d) {
     if (!S.est) { cargarExtra('equipoEstadisticas', 'est'); return '<div class="caja vacio">Cargando estadísticas de los módulos…</div>'; }
@@ -289,6 +381,11 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     else if (b.dataset.sede !== undefined) { try { if (b.dataset.sede) sessionStorage.setItem('rl_sede_vista', b.dataset.sede); else sessionStorage.removeItem('rl_sede_vista'); } catch (e) {} await cargar(); }
     else if (b.id === 'bCamp' || b.id === 'bVerAl') { S.tab = 'alertas'; S.filtro = 'todos'; pintar(); }
     else if (b.id === 'bEnt') { S.banner = false; pintar(); }
+    else if (b.dataset.reasig) { if (!S.rq || !S.rq.cuentas) { await cargarReas(false); } abrirReas(b.dataset.reasig); pintar(); var pr0 = document.querySelector('.reas'); if (pr0 && pr0.scrollIntoView) pr0.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else if (b.id === 'bReasX') { S.reas = null; pintar(); }
+    else if (b.dataset.rmodo && S.reas) { S.reas.motivo = ($('reasMot') && $('reasMot').value) || S.reas.motivo; S.reas.modo = b.dataset.rmodo; pintar(); }
+    else if (b.dataset.rdest && S.reas) { S.reas.motivo = ($('reasMot') && $('reasMot').value) || S.reas.motivo; S.reas.destino = b.dataset.rdest; pintar(); }
+    else if (b.id === 'bReasOk' && S.reas) { await enviarReas(); }
     else if (b.id === 'bPdf') { window.print(); }
     else if (b.id === 'bXls') { try { await excel(); } catch (e) { alert(e.message); } }
     else if (b.dataset.dest) {
@@ -298,6 +395,14 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
       await cargar();
     }
   });
+  document.addEventListener('change', function (ev) {   /* _REASIGNAR_QUEJAS_V1: casillas de "Elegir algunas" */
+    var c = ev.target; if (!c || !c.dataset || !c.dataset.rq || !S.reas) return;
+    S.reas.motivo = ($('reasMot') && $('reasMot').value) || S.reas.motivo;
+    if (c.checked) S.reas.sel[c.dataset.rq] = true; else delete S.reas.sel[c.dataset.rq];
+    var y = window.scrollY, l = document.querySelector('.reas .lista'), ly = l ? l.scrollTop : 0; pintar(); window.scrollTo(0, y); var l2 = document.querySelector('.reas .lista'); if (l2) l2.scrollTop = ly;
+  });
+  document.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'reasMot' && S.reas) S.reas.motivo = ev.target.value; });
+  if (PIDE_REAS) S.tab = 'quejas';
   cargar();
 })();
 </script>

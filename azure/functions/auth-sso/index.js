@@ -108,6 +108,12 @@ module.exports = async function (context, req) {
       try { const { getPool } = require('../shared/db'); const SDS = require('../shared/sede');
         return (await Promise.race([getPool().then(p => SDS.modoReal(p, { usuario: String(usr).toLowerCase() })), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 3000))])) || ''; } catch (e) { return ''; }
     }
+    /* _AVATAR_RL_V2 (06-dic-2026): sexo marcado en Gestion de usuarios (F/M) para el avatar en Capacitaciones y Evaluaciones ETI; si tarda o falla: '' */
+    async function sexoDe(usr) {
+      try { const { getPool, pgDirecto } = require('../shared/db'); if (typeof pgDirecto !== 'function') return '';
+        const r = await Promise.race([pgDirecto().query("SELECT upper(coalesce(sexo::text, '')) AS s FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1", [String(usr).toLowerCase().trim()]), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 3000))]);
+        const s = String((r.rows[0] || {}).s || ''); return s === 'F' || s === 'M' ? s : ''; } catch (e) { return ''; }
+    }
     if (accion === 'verificar') {
       let d;
       try { d = jwt.verify(String(body.pase || ''), secret, { audience: AUD_PASE }); }
@@ -123,7 +129,7 @@ module.exports = async function (context, req) {
       try { const { getPool } = require('../shared/db'); const AUD = require('../shared/login-audit'); getPool().then(pool => AUD.registrar(pool, req, { usuario: d.usuario, rol: d.rol, empresa: d.empresa, sistema: 'SSO-ETI', resultado: 'ok' })).catch(() => {}); } catch (e) {}
       return out(200, {
         success: true,
-        user: { usuario: d.usuario, nombre: d.nombre || '', rol: d.rol || '', empresa: d.empresa || '', etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario) },   /* _ETI_SEDE_GENERAL_V1: + sede (TODO = alcance general) */   /* _ETI_PERMISO_V1 + _ACCESOS_CENTRAL_V1 */
+        user: { usuario: d.usuario, nombre: d.nombre || '', rol: d.rol || '', empresa: d.empresa || '', etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario), sexo: await sexoDe(d.usuario) },   /* _ETI_SEDE_GENERAL_V1: + sede (TODO = alcance general) */   /* _ETI_PERMISO_V1 + _ACCESOS_CENTRAL_V1 */
         token
       });
     }
@@ -141,7 +147,7 @@ module.exports = async function (context, req) {
         const { getPool } = require('../shared/db'); const SDS = require('../shared/sede');
         sedeU = await Promise.race([getPool().then(p => SDS.modoReal(p, { usuario: String(d.usuario).toLowerCase() })), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 4000))]);
       } catch (e) { sedeU = ''; }
-      return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || '', accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || '' } });   /* _ACCESOS_CENTRAL_V1 */
+      return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || '', accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || '', sexo: await sexoDe(d.usuario) } });   /* _AVATAR_RL_V2: + sexo */   /* _ACCESOS_CENTRAL_V1 */
     }
 
     return out(400, { success: false, error: 'Accion no valida' });
