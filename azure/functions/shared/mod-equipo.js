@@ -49,17 +49,22 @@ async function casilla(usuario, modulo) {
 async function permitido(usuario) { const u = low(usuario); if (!u) return false; if (DUENOS.indexOf(u) >= 0) return true; return casilla(u, CASILLA); }
 
 /* usuarios activos (no eliminados) con su area y sede */
-async function usuariosActivos() {
+/* _EQUIPO_V2: todos los usuarios (activos o no) con su estado y su sexo (campo nuevo de Gestion de usuarios; si la columna aun no existe, vacio) */
+async function usuariosTodos() {
   const SD = require('./sede'), { getPool } = require('./db');
   const o = await SD.olmos(await getPool());
-  const r = await pg().query("SELECT lower(btrim(usuario::text)) AS usuario, nombre::text AS nombre, rol::text AS rol, correo::text AS correo, sector::text AS sector, upper(coalesce(area, '')) AS area FROM rl.usuarios WHERE coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0");
+  const base = "lower(btrim(usuario::text)) AS usuario, nombre::text AS nombre, rol::text AS rol, correo::text AS correo, sector::text AS sector, upper(coalesce(area, '')) AS area, (coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0) AS vigente";
+  let r;
+  try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo FROM rl.usuarios"); }
+  catch (e) { r = await pg().query('SELECT ' + base + ", '' AS sexo FROM rl.usuarios"); }
   const info = {}; (o.todos || []).forEach(x => { info[x.usuario] = x; });
   return r.rows.filter(x => x.usuario).map(x => {
     const i = info[x.usuario] || {};
     return { usuario: x.usuario, nombre: String(x.nombre || x.usuario).trim(), rol: x.rol || '', correo: String(x.correo || '').trim(), sector: String(x.sector || '').trim(),
-      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA') };
+      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA'), vigente: !!x.vigente, sexo: x.sexo === 'F' || x.sexo === 'M' ? x.sexo : '' };
   });
 }
+async function usuariosActivos() { return (await usuariosTodos()).filter(x => x.vigente); }
 async function sedeDe(usuario) {
   const SD = require('./sede'), { getPool } = require('./db');
   const m = await SD.modo(await getPool(), { usuario });
@@ -81,10 +86,11 @@ const NO_ANULADO = "NOT (lower(btrim(coalesce(anulado::text, ''))) ~ '^(s|si|sí
 /* ── calculo principal: la vista de un usuario (area: 'BS' | 'RL' | 'AMBAS'; sede: 'PIURA' | 'OLMOS' | 'TODO') ── */
 async function calcular(yo, area, sede, P) {
   const hoy = hoyLima(), mes = hoy.slice(0, 7) + '-01', lim3 = sumaDias(hoy, 3);
-  const todos = await usuariosActivos();
+  const todosAll = await usuariosTodos(), todos = todosAll.filter(x => x.vigente);
+  const porLogin = {}; todosAll.forEach(x => { porLogin[x.usuario] = x; });
   const miembros = todos.filter(m => m.usuario !== yo && DUENOS.indexOf(m.usuario) < 0 && (area === 'AMBAS' || m.area === area) && enSede(sede, m));
-  const conocidos = {}; todos.forEach(m => { conocidos[m.usuario] = m.nombre; });
-  const porU = {}; miembros.forEach(m => { porU[m.usuario] = Object.assign({}, m, { atenciones: 0, mod: {}, ultimo: '', abiertos: 0, vencidos: 0, porVencer: 0 }); });
+  const conocidos = {}; todos.forEach(m => { conocidos[m.usuario] = m.nombre; });   /* solo vigentes: los dados de baja se tratan aparte */
+  const porU = {}; miembros.forEach(m => { porU[m.usuario] = Object.assign({}, m, { atenciones: 0, mod: {}, ultimo: '', abiertos: 0, vencidos: 0, porVencer: 0, eti: null }); });
   const logins = Object.keys(porU);
   const marcaUlt = (u, v) => { const f = fechaHora(v); if (f && porU[u] && f > porU[u].ultimo) porU[u].ultimo = f; };
   const verBS = area === 'BS' || area === 'AMBAS', verRL = area === 'RL' || area === 'AMBAS';
@@ -105,7 +111,7 @@ async function calcular(yo, area, sede, P) {
       }
     }
   }
-  const alertas = [];
+  const alertas = []; let quejasPorAtender = [];
   /* alertas de Bienestar: el mismo calculo del portal (con los permisos de Bienestar de quien consulta) */
   if (verBS) {
     const B = require('../bs/index.js')._equipo;
@@ -120,9 +126,26 @@ async function calcular(yo, area, sede, P) {
         } catch (e) { /* tabla sin esas columnas: queda sin responsable */ }
       }
     }
+    /* _EQUIPO_V2: quejas sin atender por quien las registro (todas las abiertas, con o sin plazo vencido) */
+    const qg = {};
+    (ra.alertas || []).filter(a => a.modulo === 'Quejas').forEach(a => {
+      const u = (idx.Quejas || {})[String(a.id)] || '', x = porLogin[u];
+      let k, quien, tipo, sexo = '';
+      if (porU[u] && porU[u].area === 'BS') { k = u; quien = porU[u].nombre; tipo = 'miembro'; sexo = porU[u].sexo; }
+      else if (x && !x.vigente) { k = 'baja:' + u; quien = x.nombre; tipo = 'baja'; }
+      else if (x && x.usuario !== yo && DUENOS.indexOf(x.usuario) < 0) return;   /* de otra sede / otra area */
+      else if (x) { k = u; quien = x.nombre; tipo = 'miembro'; sexo = x.sexo; }
+      else { k = 'sin'; quien = 'Sin usuario registrado'; tipo = 'sin'; }
+      const g = qg[k] || (qg[k] = { clave: k, quien, tipo, sexo, abiertas: 0, vencidas: 0, porVencer: 0, antigua: '' });
+      g.abiertas++; if (a.estado === 'rojo') g.vencidas++; else if (a.estado === 'ambar') g.porVencer++;
+      if (a.fechaBase && (!g.antigua || a.fechaBase < g.antigua)) g.antigua = a.fechaBase;
+    });
+    quejasPorAtender = Object.values(qg).sort((p, q) => (p.tipo === 'baja' ? -1 : 0) - (q.tipo === 'baja' ? -1 : 0) || q.vencidas - p.vencidas || q.abiertas - p.abiertas);
     (ra.alertas || []).filter(a => a.estado === 'rojo' || a.estado === 'ambar').forEach(a => {
       const u = (idx[a.modulo] || {})[String(a.id)] || '';
       const m = porU[u] && porU[u].area === 'BS' ? porU[u] : null;
+      const xb = porLogin[u];
+      if (!m && xb && !xb.vigente) { alertas.push({ area: 'BS', modulo: a.modulo, regla: a.regla, desc: a.descripcion, caso: String(a.id || ''), limite: a.fechaLimite, dias: a.diasRestantes, estado: a.estado === 'rojo' ? 'v' : 'a', responsable: '', responsableNombre: 'Dado de baja: ' + xb.nombre, baja: true, sede: '' }); return; }
       if (!m && u && conocidos[u] && u !== yo && DUENOS.indexOf(u) < 0) return;   /* lo registro alguien que esta fuera de esta vista (otra sede u otra area): no es de este equipo */
       if (!m && u && conocidos[u]) { alertas.push({ area: 'BS', modulo: a.modulo, regla: a.regla, desc: a.descripcion, caso: String(a.id || ''), limite: a.fechaLimite, dias: a.diasRestantes, estado: a.estado === 'rojo' ? 'v' : 'a', responsable: u, responsableNombre: conocidos[u], sede: '' }); return; }
       alertas.push({ area: 'BS', modulo: a.modulo, regla: a.regla, desc: a.descripcion, caso: String(a.id || ''), limite: a.fechaLimite, dias: a.diasRestantes, estado: a.estado === 'rojo' ? 'v' : 'a', responsable: m ? m.usuario : '', responsableNombre: m ? m.nombre : 'Sin responsable registrado', sede: m ? m.sede : '' });
@@ -143,17 +166,38 @@ async function calcular(yo, area, sede, P) {
     const rm = await pg().query("SELECT supervisor::text AS sup, count(*)::int AS n FROM rl.casos WHERE fecha_reg::text >= $1 AND coalesce(estado::text, '') ~* '^CONCLUIDO' GROUP BY 1", [mes]);
     rm.rows.forEach(x => { const m = porNombre[NN(x.sup)]; if (m) m.mod['Casos'] = (m.mod['Casos'] || 0) + x.n; });
   }
+  /* _EQUIPO_V2: Capacitaciones ETI y Evaluaciones de checklist programadas de cada persona de RR.LL. (este anio) */
+  if (verRL && logins.length) {
+    try {
+      const anio = hoy.slice(0, 4);
+      const ctas = await pg().query("SELECT lower(btrim(datos->>'usuario')) AS u, datos->>'supervisorNombre' AS n FROM eti.usuarios_eti");
+      const loginDeNombre = {}; ctas.rows.forEach(x => { if (x.u && x.n) loginDeNombre[NN(x.n)] = x.u; });
+      const pr = await pg().query("SELECT datos FROM eti.programaciones_eti");
+      pr.rows.forEach(x => {
+        const d = x.datos || {}, fs = (Array.isArray(d.fechas) && d.fechas.length ? d.fechas : [d.fechaProgramada, d.fechaFin || d.fechaProgramada]).map(ymd).filter(Boolean).sort();
+        if (!fs.length || fs[fs.length - 1].slice(0, 4) !== anio) return;
+        const lg = loginDeNombre[NN(d.supervisor)] || ''; let m = porU[lg];
+        if (!m) Object.values(porU).forEach(z => { if (!m && NN(z.nombre) === NN(d.supervisor)) m = z; });
+        if (!m || m.area !== 'RL') return;
+        const t = NN(d.tema), k = t.indexOf('CHECKLIST') >= 0 ? 'chk' : (t === 'CAPACITACIONES ETI' || t === 'REFORZAMIENTO') ? 'cap' : '';
+        if (!k) return;
+        m.eti = m.eti || { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
+        const e = m.eti[k], fin = fs[fs.length - 1];
+        e.prog++; if (d.estado === 'ejecutada') e.ejec++; else if (fin < hoy) e.venc++;
+      });
+    } catch (e) { /* sin datos ETI: el informe muestra guion */ }
+  }
   alertas.forEach(a => { const m = porU[a.responsable]; if (!m) return; if (a.estado === 'v') m.vencidos++; else m.porVencer++; if (a.area === 'BS') m.abiertos++; });
   alertas.sort((x, y) => (x.estado === y.estado ? 0 : x.estado === 'v' ? -1 : 1) || (x.dias - y.dias));
   const lista = Object.values(porU).map(m => {
     const casos = Object.values(m.mod).reduce((s, n) => s + n, 0);
-    return { usuario: m.usuario, nombre: m.nombre, area: m.area, sede: m.sede, sector: m.sector, atenciones: m.atenciones, modulos: m.mod, casos, total: m.atenciones + casos,
+    return { usuario: m.usuario, nombre: m.nombre, sexo: m.sexo, area: m.area, sede: m.sede, sector: m.sector, atenciones: m.atenciones, modulos: m.mod, casos, total: m.atenciones + casos, eti: m.eti,
       vencidos: m.vencidos, porVencer: m.porVencer, cumplimiento: m.abiertos ? Math.round(100 * (m.abiertos - m.vencidos) / m.abiertos) : null, ultimo: m.ultimo };
   }).sort((a, b) => b.vencidos - a.vencidos || b.total - a.total || a.nombre.localeCompare(b.nombre, 'es'));
   const porModulo = {}; alertas.forEach(a => { const x = porModulo[a.modulo] || (porModulo[a.modulo] = { modulo: a.modulo, vencidos: 0, porVencer: 0 }); if (a.estado === 'v') x.vencidos++; else x.porVencer++; });
   const conPlazo = lista.filter(m => m.cumplimiento !== null);
   return {
-    hoy, mes: hoy.slice(0, 7), equipo: lista, alertas, porModulo: Object.values(porModulo),
+    hoy, mes: hoy.slice(0, 7), equipo: lista, alertas, porModulo: Object.values(porModulo), quejasPorAtender, bajas: alertas.filter(a => a.baja).length,
     kpi: { personas: lista.length, registros: lista.reduce((s, m) => s + m.total, 0), vencidos: alertas.filter(a => a.estado === 'v').length, porVencer: alertas.filter(a => a.estado === 'a').length,
       cumplimiento: conPlazo.length ? Math.round(conPlazo.reduce((s, m) => s + m.cumplimiento, 0) / conPlazo.length) : null }
   };
@@ -208,7 +252,77 @@ async function equipoDestinatario(b, ctx) {
   } catch (e) { try { await cli.query('ROLLBACK'); } catch (x) {} throw e; } finally { cli.release(); }
   return { success: true, usuario: u, recibe };
 }
-const ACCIONES = { equipoResumen, equipoDestinatario };
+/* ═══ _EQUIPO_V2: estadisticas de todos los modulos del area y auditoria del equipo ═══ */
+function areaDe(b, yo) { return yo.esDueno ? (['BS', 'RL', 'AMBAS'].indexOf(String(b.area || '').toUpperCase()) >= 0 ? String(b.area).toUpperCase() : 'BS') : yo.area; }
+function meses6(hoy) { const out = []; const d = new Date(hoy.slice(0, 7) + '-15T12:00:00Z'); for (let i = 5; i >= 0; i--) { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() - i); out.push(x.toISOString().slice(0, 7)); } return out; }
+async function equipoEstadisticas(b, ctx) {
+  const yo = ctx.yo, area = areaDe(b, yo), hoy = hoyLima(), anio = hoy.slice(0, 4), M6 = meses6(hoy);
+  const P = await permisosDe(yo.usuario, yo.rol), pool = await require('./db').getPool();
+  const base = await calcular(yo.usuario, area, ctx.sede, P);
+  const alertasPor = {}; base.alertas.forEach(a => { const x = alertasPor[a.modulo] || (alertasPor[a.modulo] = { v: 0, a: 0 }); if (a.estado === 'v') x.v++; else x.a++; });
+  const modulos = [];
+  const add = (clave, n, ic, total, abiertos, meses, alKey) => { const al = alertasPor[alKey || n] || { v: 0, a: 0 }; modulos.push({ clave, n, ic, total, abiertos, vencidos: al.v, porVencer: al.a, meses: M6.map(m => ({ mes: m, n: (meses || {})[m] || 0 })) }); };
+  if (area === 'BS' || area === 'AMBAS') {
+    const B = require('../bs/index.js')._equipo;
+    const D = await B.resDashboard(pool, P);
+    const tend = {}; (D.tendencia || []).forEach(t => { tend[t.periodo] = t; });
+    const serie = k => { const o = {}; M6.forEach(m => { o[m] = (tend[m] || {})[k] || 0; }); return o; };
+    add('quejas', 'Quejas', '📣', D.quejas.total, D.quejas.pendientes, serie('quejas'));
+    add('subsidios', 'Subsidios', '💊', D.subsidios.total, Object.keys(D.subsidios.porEstado || {}).filter(e => !/pagad|cerrad|cobrad/i.test(e)).reduce((s2, e) => s2 + D.subsidios.porEstado[e], 0), serie('subsidios'));
+    add('accidentes', 'Accidentes', '🚑', D.accidentes.total, D.accidentes.enSeguimiento, serie('accidentes'));
+    if (D.hostigamiento && D.hostigamiento.acceso) add('hostigamiento', 'Hostigamiento', '🔒', D.hostigamiento.total, null, serie('hostigamiento'));
+    const cols = await conAnulado();
+    for (const [clave, n, ic, t, alK] of [['descansos', 'Descansos médicos', '🩺', 'bs_descansos', 'Descansos'], ['lactancia', 'Lactancia', '🤱', 'bs_gs_lactancia', 'Lactancia'], ['rendiciones', 'Rendiciones', '🧾', 'bs_rendiciones'], ['sugerencias', 'Sugerencias', '💡', 'bs_sugerencias']]) {
+      const c = cols[t] || {}; if (!c.created_at) continue;
+      try {
+        const r = await pg().query(`SELECT to_char(created_at, 'YYYY-MM') AS m, count(*)::int AS n FROM rl.${t}${c.anulado ? ' WHERE ' + NO_ANULADO : ''} GROUP BY 1`);
+        const mm = {}; let tot = 0; r.rows.forEach(x => { tot += x.n; if (x.m) mm[x.m] = x.n; });
+        add(clave, n, ic, tot, null, mm, alK);
+      } catch (e) { /* tabla no disponible */ }
+    }
+  }
+  if (area === 'RL' || area === 'AMBAS') {
+    const rl = base.equipo.filter(m => m.area === 'RL').map(m => m.usuario);
+    if (rl.length) {
+      const ra = await pg().query("SELECT to_char(fecha_registro, 'YYYY-MM') AS m, count(*)::int AS n FROM rl.atenciones WHERE lower(btrim(usuario_sistema::text)) = ANY($1) AND fecha_registro >= $2::date AND coalesce(estado::text, '') !~* '^anul' GROUP BY 1", [rl, anio + '-01-01']);
+      const mm = {}; let tot = 0; ra.rows.forEach(x => { tot += x.n; mm[x.m] = x.n; });
+      add('atenciones', 'Atenciones RR.LL.', '🗂️', tot, null, mm, '-');
+    }
+    const cs = base.equipo.filter(m => m.area === 'RL').reduce((s2, m) => s2 + ((m.modulos || {}).Casos || 0), 0);
+    add('casos', 'Casos RR.LL. (del mes)', '⚖️', cs, base.alertas.filter(a => a.modulo === 'Casos RR.LL.').length, null, 'Casos RR.LL.');
+    const et = { cap: { prog: 0, ejec: 0, venc: 0 }, chk: { prog: 0, ejec: 0, venc: 0 } };
+    base.equipo.forEach(m => { if (m.eti) ['cap', 'chk'].forEach(k => { et[k].prog += m.eti[k].prog; et[k].ejec += m.eti[k].ejec; et[k].venc += m.eti[k].venc; }); });
+    modulos.push({ clave: 'cap_eti', n: 'Capacitaciones ETI', ic: '🎓', total: et.cap.prog, abiertos: et.cap.prog - et.cap.ejec, vencidos: et.cap.venc, porVencer: 0, meses: null });
+    modulos.push({ clave: 'chk_eti', n: 'Evaluaciones de checklist', ic: '📋', total: et.chk.prog, abiertos: et.chk.prog - et.chk.ejec, vencidos: et.chk.venc, porVencer: 0, meses: null });
+  }
+  return { area, hoy, anio, meses: M6, modulos };
+}
+async function equipoAuditoria(b, ctx) {
+  const yo = ctx.yo, area = areaDe(b, yo), hoy = hoyLima(), desde = sumaDias(hoy, -29);
+  const P = await permisosDe(yo.usuario, yo.rol);
+  const base = await calcular(yo.usuario, area, ctx.sede, P);
+  const logins = base.equipo.map(m => m.usuario), filas = {};
+  base.equipo.forEach(m => { filas[m.usuario] = { usuario: m.usuario, nombre: m.nombre, sexo: m.sexo, area: m.area, sede: m.sede, dias: 0, ultimoIngreso: '', crear: 0, editar: 0, anular: 0, atenciones: 0 }; });
+  if (logins.length) {
+    const r1 = await pg().query("SELECT lower(btrim(usuario::text)) AS u, count(DISTINCT (fecha - interval '5 hours')::date)::int AS dias, max(fecha) AS ult FROM rl.login_sesiones WHERE lower(btrim(usuario::text)) = ANY($1) AND resultado::text ILIKE 'ok%' AND fecha >= $2::date GROUP BY 1", [logins, desde]);
+    r1.rows.forEach(x => { if (filas[x.u]) { filas[x.u].dias = x.dias; filas[x.u].ultimoIngreso = fechaHora(x.ult); } });
+    const r0 = await pg().query("SELECT lower(btrim(usuario::text)) AS u, max(fecha) AS ult FROM rl.login_sesiones WHERE lower(btrim(usuario::text)) = ANY($1) AND resultado::text ILIKE 'ok%' GROUP BY 1", [logins]);
+    r0.rows.forEach(x => { if (filas[x.u] && !filas[x.u].ultimoIngreso) filas[x.u].ultimoIngreso = fechaHora(x.ult); });
+    try {
+      const r2 = await pg().query("SELECT lower(btrim(usuario::text)) AS u, upper(accion::text) AS a, count(*)::int AS n FROM rl.bs_auditoria WHERE lower(btrim(usuario::text)) = ANY($1) AND fecha >= $2::date GROUP BY 1, 2", [logins, desde]);
+      r2.rows.forEach(x => { const f = filas[x.u]; if (!f) return; if (x.a === 'CREAR') f.crear += x.n; else if (x.a === 'ACTUALIZAR') f.editar += x.n; else if (x.a === 'ANULAR' || x.a === 'ELIMINAR') f.anular += x.n; });
+    } catch (e) { /* sin auditoria de Bienestar */ }
+    const r3 = await pg().query("SELECT lower(btrim(usuario_sistema::text)) AS u, count(*)::int AS n FROM rl.atenciones WHERE lower(btrim(usuario_sistema::text)) = ANY($1) AND fecha_registro >= $2::date AND coalesce(estado::text, '') !~* '^anul' GROUP BY 1", [logins, desde]);
+    r3.rows.forEach(x => { if (filas[x.u]) filas[x.u].atenciones = x.n; });
+  }
+  const lista = Object.values(filas).map(f => {
+    const d = f.ultimoIngreso ? difDias(f.ultimoIngreso.slice(0, 10), hoy) : null;
+    f.diasSinIngresar = d; f.observacion = d === null ? 'Nunca ingresó con su cuenta' : d >= 7 ? 'Sin ingresar hace ' + d + ' días' : (f.dias && !f.crear && !f.atenciones ? 'Ingresa pero no registra' : 'Normal');
+    f.alerta = f.observacion !== 'Normal'; return f;
+  }).sort((a, b2) => (b2.alerta ? 1 : 0) - (a.alerta ? 1 : 0) || a.nombre.localeCompare(b2.nombre, 'es'));
+  return { area, hoy, desde, auditoria: lista };
+}
+const ACCIONES = { equipoResumen, equipoDestinatario, equipoEstadisticas, equipoAuditoria };
 
 async function atender(accion, body, usuario) {
   const fn = ACCIONES[accion];
@@ -241,7 +355,10 @@ function htmlCorreo(d, nombre, area) {
   if (d.porModulo.length) { h += '<h3 style="margin:16px 0 6px">Alertas por módulo</h3><table style="border-collapse:collapse;font-size:14px">'; d.porModulo.forEach(m => { h += '<tr><td ' + td + '>' + esc(m.modulo) + '</td><td ' + td + ' align="right"><b style="color:#b91c1c">' + m.vencidos + '</b> vencidos</td><td ' + td + ' align="right"><b style="color:#b45309">' + m.porVencer + '</b> por vencer</td></tr>'; }); h += '</table>'; }
   h += '<h3 style="margin:16px 0 6px">Por persona</h3><table style="border-collapse:collapse;font-size:14px"><tr style="background:#f6f8fc"><th ' + td + ' align="left">Persona</th><th ' + td + '>Registros del mes</th><th ' + td + '>Vencidos</th><th ' + td + '>Por vencer</th><th ' + td + ' align="left">Último registro</th></tr>';
   d.equipo.forEach(m => { h += '<tr><td ' + td + '>' + esc(m.nombre) + '</td><td ' + td + ' align="center">' + m.total + '</td><td ' + td + ' align="center" style="color:#b91c1c;padding:6px 10px;border-bottom:1px solid #e5eaf3"><b>' + m.vencidos + '</b></td><td ' + td + ' align="center"><b>' + m.porVencer + '</b></td><td ' + td + '>' + esc(m.ultimo || '—') + '</td></tr>'; });
-  h += '</table><p style="margin-top:16px;color:#5b6785;font-size:12px">El detalle de cada caso está en el Sistema RR.LL. › Seguimiento del equipo. Este correo solo trae conteos.</p></div>';
+  h += '</table>';
+  const qa = (d.quejasPorAtender || []).filter(q => q.abiertas);
+  if (qa.length) { h += '<h3 style="margin:16px 0 6px">Quejas sin atender, por quien las registró</h3><table style="border-collapse:collapse;font-size:14px">'; qa.forEach(q => { h += '<tr><td ' + td + '>' + esc(q.tipo === 'baja' ? 'Dado de baja: ' + q.quien + ' (reasignar o cerrar)' : q.quien) + '</td><td ' + td + ' align="right">' + q.abiertas + ' abiertas</td><td ' + td + ' align="right"><b style="color:#b91c1c">' + q.vencidas + '</b> vencidas</td></tr>'; }); h += '</table>'; }
+  h += '<p style="margin-top:16px;color:#5b6785;font-size:12px">El detalle de cada caso está en el Sistema RR.LL. › Seguimiento del equipo. Este correo solo trae conteos.</p></div>';
   return h;
 }
 async function atenderInterno(accion) {

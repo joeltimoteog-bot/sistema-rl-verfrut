@@ -196,6 +196,7 @@ module.exports = async function (context, req) {
     }
 
     AUD.registrar(pool, req, { usuario: u.usuario, rol: u.rol, empresa: u.empresa, sistema: 'RRLL', resultado: 'ok', sid: (typeof _sid !== 'undefined') ? _sid : null });   /* _LOGIN_AUDIT_V1 */
+    let _sexo = ''; try { const rsx = await pool.request().input('u', sql.NVarChar(100), u.usuario).query('SELECT sexo FROM dbo.usuarios WHERE usuario = @u'); const v = String(((rsx.recordset || [])[0] || {}).sexo || '').trim().toUpperCase(); if (v === 'F' || v === 'M') _sexo = v; } catch (eSx) {}   /* _SEXO_AVATAR_V1: avatar del usuario; si falla, sin avatar */
     context.res = {
       status: 200,
       body: {
@@ -212,7 +213,8 @@ module.exports = async function (context, req) {
           cargo:               (u.cargo || '').trim(),
           sector:              (u.sector || '').trim(),
           fundos:              fundos,
-          necesitaElegirFundo: necesitaElegirFundo
+          necesitaElegirFundo: necesitaElegirFundo,
+          sexo:                _sexo   /* _SEXO_AVATAR_V1 */
         },
         elapsed_ms: elapsed
       }

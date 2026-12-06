@@ -7,20 +7,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Seguimiento del equipo · Sistema RR.LL.</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <!--
   _EQUIPO_V1 (05-dic-2026, pedido de Joel; maqueta aprobada): Seguimiento del equipo.
+  _EQUIPO_V2 (06-dic-2026, maqueta v2 aprobada): Tahoma 10, avatar por sexo, quejas por atender, estadisticas de modulos, auditoria e informe general.
   Quien entra y que ve lo decide el servidor (mod/equipo): jtimoteo o casilla "Seguimiento del equipo" (navEquipo);
   el equipo es el del AREA del usuario (Bienestar Social / RR.LL.) y la sede se respeta como en todo el sistema.
   Esta pantalla solo muestra lo que el servidor entrega. Sin datos inventados.
 -->
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#EEF2F8;font-family:Inter,system-ui,sans-serif;color:#13213F}
+body{margin:0;background:#F1F4F9;font-family:Tahoma,Verdana,'Segoe UI',sans-serif;font-size:10pt;color:#14213D}
 a{color:#0033A0}
 button{font-family:inherit}
-.cab{background:#0033A0;color:#fff;padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.cab{background:#0B3B8C;color:#fff;padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 .cab .t{flex:1 1 300px;display:flex;flex-direction:column;gap:2px}
 .cab .t span{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
 .cab h1{margin:0;font-size:21px;font-weight:800}
@@ -34,9 +33,20 @@ button{font-family:inherit}
 .aviso .et{background:#DC2626;color:#fff;font-weight:800;font-size:12px;padding:4px 10px;border-radius:999px}
 .btn{border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;min-height:44px;font-size:14px}
 .btn.rojo{background:#DC2626;color:#fff;border:0}.btn.linea{background:transparent;border:1px solid #FECACA;color:#7F1D1D}
-nav.tabs{background:#fff;border-bottom:1px solid #D9E0EC;padding:0 24px;display:flex;flex-wrap:wrap;gap:2px;position:sticky;top:0;z-index:5}
-nav.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:14px 13px 11px;font-size:14px;font-weight:700;cursor:pointer;min-height:48px;color:#5B6785}
-nav.tabs button.on{border-bottom-color:#0033A0;color:#0033A0}
+nav.tabs{background:#fff;border-bottom:1px solid #DCE3EE;padding:10px 24px;display:flex;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:5}
+nav.tabs button{border:1px solid #DCE3EE;background:#fff;color:#14213D;border-radius:999px;padding:8px 15px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:38px;transition:all .15s}
+nav.tabs button:hover{border-color:#0B3B8C}
+nav.tabs button.on{background:#0B3B8C;border-color:#0B3B8C;color:#fff;box-shadow:0 4px 12px rgba(11,59,140,.25)}
+.av{font-size:22px;line-height:1;width:30px;text-align:center;flex:none}
+.bpri{border:0;background:#0B3B8C;color:#fff;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;min-height:40px;font-size:12.5px}
+.bsec{border:1px solid #0B3B8C;background:#fff;color:#0B3B8C;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;min-height:40px;font-size:12.5px}
+.estad{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.em{background:#fff;border:1px solid #DCE3EE;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.em .ic{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:#EAF0FB;font-size:17px}
+.em .bars{display:flex;align-items:flex-end;gap:3px;height:34px}.em .bars i{flex:1;border-radius:4px 4px 0 0;background:#0B3B8C;opacity:.85;display:block}
+.nota{padding:10px 12px;border-radius:10px;font-size:12px}.nota.o{background:#FFF7ED;border:1px solid #FED7AA;color:#7C2D12}.nota.g{background:#F1F5F9;border:1px solid #E2E8F0}
+tr.baja td{background:#FFF7ED}
+@media print{.cab,.aviso,nav.tabs,.noimp,footer{display:none!important}body{background:#fff}main{padding:0}.tbl{border:0}}
 main{max-width:1280px;margin:0 auto;padding:20px 24px 40px;display:flex;flex-direction:column;gap:18px}
 .info{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px;color:#5B6785}
 .info b{color:#13213F}
@@ -48,7 +58,7 @@ main{max-width:1280px;margin:0 auto;padding:20px 24px 40px;display:flex;flex-dir
 .fila2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .caja{background:#fff;border:1px solid #D9E0EC;border-radius:14px;padding:18px}
 .caja h2{margin:0 0 4px;font-size:17px}.caja p.s{margin:0 0 12px;font-size:13px;color:#5B6785}
-.barra{display:grid;grid-template-columns:minmax(140px,220px) 1fr 54px;gap:12px;align-items:center;background:none;border:0;padding:6px 4px;cursor:pointer;text-align:left;border-radius:8px;width:100%}
+.barra{display:grid;grid-template-columns:30px minmax(140px,230px) 1fr 54px;gap:12px;align-items:center;background:none;border:0;padding:6px 4px;cursor:pointer;text-align:left;border-radius:8px;width:100%}
 .barra:hover{background:#F6F8FC}
 .barra .n{font-size:14px;font-weight:600}.barra .n small{display:block;font-size:12px;font-weight:500;color:#5B6785}
 .pista{height:12px;background:#EEF2F8;border-radius:999px;overflow:hidden;display:block}.pista i{display:block;height:100%;border-radius:999px;background:#0033A0}
@@ -79,7 +89,7 @@ tr.sel td{background:#F0F5FF}
 .bloqueo .i{font-size:40px}.bloqueo h2{margin:8px 0}.bloqueo p{color:#5B6785}
 .carga{padding:60px;text-align:center;color:#5B6785}
 footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
-@media (max-width:640px){.cab{padding:12px 14px}main{padding:14px}nav.tabs{padding:0 8px}.barra{grid-template-columns:1fr 44px}.barra .pista{grid-column:1/-1;order:3}}
+@media (max-width:640px){.cab{padding:12px 14px}main{padding:14px}nav.tabs{padding:8px}.barra{grid-template-columns:30px 1fr 44px}.barra .pista{grid-column:1/-1;order:3}}
 </style>
 </head>
 <body>
@@ -99,7 +109,8 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
   var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
   var SEDES = { PIURA: 'Sede Piura', OLMOS: 'Sede Olmos', TODO: 'Ambas sedes' };
   var AREAS = { BS: 'Bienestar Social', RL: 'RR.LL.', AMBAS: 'Ambas áreas' };
-  var S = { tab: 'resumen', area: 'BS', filtro: 'todos', sel: '', banner: true, d: null, cargando: false };
+  var S = { tab: 'resumen', area: 'BS', filtro: 'todos', sel: '', banner: true, d: null, cargando: false, est: null, aud: null };
+  function av(sx) { return sx === 'F' ? '👩' : sx === 'M' ? '👨' : '🧑'; }
   try { var a0 = sessionStorage.getItem('rl_equipo_area'); if (a0 === 'BS' || a0 === 'RL' || a0 === 'AMBAS') S.area = a0; } catch (e) {}
 
   async function pedir(accion, cuerpo) {
@@ -120,7 +131,7 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     S.cargando = false;
     if (d._status === 403) { bloqueo('Sin acceso a este módulo', d.error || ''); return; }
     if (!d.success) { if (!S.d) bloqueo('No se pudo cargar', d.error || 'Intenta de nuevo en unos segundos.'); else alert(d.error || 'No se pudo actualizar'); return; }
-    S.d = d; if (d.yo && d.yo.esDueno) S.area = d.area;
+    S.d = d; S.est = null; S.aud = null; if (d.yo && d.yo.esDueno) S.area = d.area;
     if (S.sel && !d.equipo.some(function (m) { return m.usuario === S.sel; })) S.sel = '';
     pintar();
   }
@@ -143,7 +154,7 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     return '<div class="aviso" role="alert"><span class="et">AVISO</span><span style="flex:1 1 280px">Tu equipo tiene <b>' + v.length + ' caso' + (v.length === 1 ? '' : 's') + ' vencido' + (v.length === 1 ? '' : 's') + '</b> y <b>' + d.kpi.porVencer + ' por vencer</b> en los próximos 3 días. El más antiguo: <b>' + esc(x.modulo + ' · ' + x.desc + ' (' + x.responsableNombre + ')') + '</b>.</span><button class="btn rojo" id="bVerAl">Ver alertas</button><button class="btn linea" id="bEnt">Entendido</button></div>';
   }
   function tabs(d) {
-    return '<nav class="tabs" aria-label="Secciones">' + [['resumen', 'Resumen'], ['equipo', 'Mi equipo'], ['alertas', 'Alertas (' + d.alertas.length + ')'], ['avisos', 'Avisos y accesos']].map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav>';
+    return '<nav class="tabs" aria-label="Secciones">' + [['resumen', 'Resumen'], ['equipo', 'Mi equipo']].concat(d.area !== 'RL' ? [['quejas', 'Quejas por atender']] : []).concat([['alertas', 'Alertas (' + d.alertas.length + ')'], ['estad', 'Estadísticas de módulos'], ['audit', 'Auditoría'], ['informe', 'Informe general'], ['avisos', 'Avisos y accesos']]).map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav>';
   }
   function estadoDe(m) { return m.vencidos ? ['Con vencidos', 'r'] : m.porVencer ? ['Por vencer', 'a'] : ['Al día', 'v']; }
   function cumplTxt(c) { return c === null || c === undefined ? '—' : c + '%'; }
@@ -155,8 +166,9 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
       '<div class="kpi a"><span>Por vencer</span><b>' + k.porVencer + '</b><small>en los próximos 3 días</small></div>' +
       '<div class="kpi v"><span>Cumplimiento</span><b>' + cumplTxt(k.cumplimiento) + '</b><small>casos abiertos dentro de plazo</small></div></div>';
     h += '<div class="fila2"><section class="caja" style="flex:999 1 520px;min-width:0"><h2>Registros por persona (este mes)</h2><p class="s">Toca una persona para ver su detalle.</p>';
-    h += d.equipo.length ? d.equipo.map(function (m) { return '<button class="barra" data-ver="' + esc(m.usuario) + '"><span class="n">' + esc(m.nombre) + '<small>' + esc(lugar(m)) + '</small></span><span class="pista"><i style="width:' + Math.round(m.total * 100 / max) + '%"></i></span><b style="text-align:right">' + m.total + '</b></button>'; }).join('') : '<div class="vacio">No hay personas activas del área en esta sede.</div>';
+    h += d.equipo.length ? d.equipo.map(function (m) { return '<button class="barra" data-ver="' + esc(m.usuario) + '"><span class="av">' + av(m.sexo) + '</span><span class="n">' + esc(m.nombre) + '<small>' + esc(lugar(m)) + '</small></span><span class="pista"><i style="width:' + Math.round(m.total * 100 / max) + '%"></i></span><b style="text-align:right">' + m.total + '</b></button>'; }).join('') : '<div class="vacio">No hay personas activas del área en esta sede.</div>';
     h += '</section><section class="caja" style="flex:1 1 300px"><h2>Alertas por módulo</h2><p class="s">Vencidas y por vencer.</p>';
+    if (d.bajas) h += '<div class="nota o" style="margin-bottom:8px">Hay <b>' + d.bajas + ' casos registrados por usuarios dados de baja</b>. Revisa <b>Quejas por atender</b>.</div>';
     h += d.porModulo.length ? d.porModulo.map(function (m) { return '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid #E5EAF3;border-radius:10px;margin-top:8px;flex-wrap:wrap"><span style="flex:1;font-weight:600;font-size:14px">' + esc(m.modulo) + '</span><span class="chip r">' + m.vencidos + ' vencidos</span><span class="chip a">' + m.porVencer + ' por vencer</span></div>'; }).join('') : '<div class="vacio">Sin alertas: todo dentro de plazo. ✅</div>';
     return h + '</section></div>';
   }
@@ -167,9 +179,9 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     var h = '<div class="fila2"><div class="tbl" style="flex:999 1 560px;min-width:0"><table><thead><tr><th>Persona</th><th>Estado</th><th class="num">Atenciones</th><th class="num">Casos</th><th class="num">Vencidos</th><th class="num">Por vencer</th><th>Dentro de plazo</th><th>Último registro</th></tr></thead><tbody>';
     h += d.equipo.map(function (m) {
       var e = estadoDe(m), c = m.cumplimiento, col = c === null ? '#CBD5E1' : c >= 90 ? '#16A34A' : c >= 75 ? '#D97706' : '#DC2626';
-      return '<tr class="' + (m.usuario === sel.usuario ? 'sel' : '') + '"><td><button class="link" data-ver="' + esc(m.usuario) + '">' + esc(m.nombre) + '</button><div style="font-size:12px;color:#5B6785">' + esc(lugar(m)) + '</div></td><td><span class="chip ' + e[1] + '">' + e[0] + '</span></td><td class="num"><b>' + m.atenciones + '</b></td><td class="num"><b>' + m.casos + '</b></td><td class="num" style="color:#B91C1C"><b>' + m.vencidos + '</b></td><td class="num" style="color:#B45309"><b>' + m.porVencer + '</b></td><td><span class="mini"><i style="width:' + (c === null ? 0 : c) + '%;background:' + col + '"></i></span><b>' + cumplTxt(c) + '</b></td><td style="color:#5B6785">' + esc(m.ultimo || '—') + '</td></tr>';
+      return '<tr class="' + (m.usuario === sel.usuario ? 'sel' : '') + '"><td><span style="display:flex;gap:8px;align-items:center"><span class="av">' + av(m.sexo) + '</span><span><button class="link" data-ver="' + esc(m.usuario) + '">' + esc(m.nombre) + '</button><div style="font-size:12px;color:#5B6785">' + esc(lugar(m)) + '</div></span></span></td><td><span class="chip ' + e[1] + '">' + e[0] + '</span></td><td class="num"><b>' + m.atenciones + '</b></td><td class="num"><b>' + m.casos + '</b></td><td class="num" style="color:#B91C1C"><b>' + m.vencidos + '</b></td><td class="num" style="color:#B45309"><b>' + m.porVencer + '</b></td><td><span class="mini"><i style="width:' + (c === null ? 0 : c) + '%;background:' + col + '"></i></span><b>' + cumplTxt(c) + '</b></td><td style="color:#5B6785">' + esc(m.ultimo || '—') + '</td></tr>';
     }).join('');
-    h += '</tbody></table></div><aside class="caja det" style="flex:1 1 300px"><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#5B6785">Detalle</span><h2 style="margin:4px 0">' + esc(sel.nombre) + '</h2><div style="font-size:13px;color:#5B6785">' + esc(lugar(sel)) + ' · último registro ' + esc(sel.ultimo || '—') + '</div><div class="grid"><div><span>Atenciones (mes)</span><b>' + sel.atenciones + '</b></div>';
+    h += '</tbody></table></div><aside class="caja det" style="flex:1 1 300px"><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#5B6785">Detalle</span><h2 style="margin:4px 0">' + av(sel.sexo) + ' ' + esc(sel.nombre) + '</h2><div style="font-size:13px;color:#5B6785">' + esc(lugar(sel)) + ' · último registro ' + esc(sel.ultimo || '—') + '</div><div class="grid"><div><span>Atenciones (mes)</span><b>' + sel.atenciones + '</b></div>';
     Object.keys(sel.modulos || {}).forEach(function (k) { h += '<div><span>' + esc(k) + ' (mes)</span><b>' + sel.modulos[k] + '</b></div>'; });
     h += '</div><h3 style="margin:8px 0 0;font-size:14px">Sus alertas</h3>';
     var al = d.alertas.filter(function (a) { return a.responsable === sel.usuario; });
@@ -181,9 +193,70 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     var h = '<div class="filtros">' + [['todos', 'Todas'], ['v', 'Vencidas'], ['a', 'Por vencer']].map(function (f) { return '<button data-filtro="' + f[0] + '" class="' + (S.filtro === f[0] ? 'on' : '') + '">' + f[1] + '</button>'; }).join('') + '</div>';
     if (!l.length) return h + '<div class="caja vacio">Sin alertas en esta vista. ✅</div>';
     h += '<div class="tbl"><table><thead><tr><th>Estado</th><th>Módulo</th><th>Regla / plazo</th><th>Caso</th><th>Responsable</th><th>Plazo</th></tr></thead><tbody>';
-    h += l.map(function (a) { return '<tr><td><span class="chip ' + (a.estado === 'v' ? 'r' : 'a') + '">' + (a.estado === 'v' ? 'Vencido' : 'Por vencer') + '</span></td><td><b>' + esc(a.modulo) + '</b></td><td>' + esc(a.regla) + '</td><td>' + esc(a.desc) + (a.caso ? '<div style="font-size:12px;color:#5B6785">N.° ' + esc(a.caso) + '</div>' : '') + '</td><td>' + esc(a.responsableNombre) + '</td><td><b>' + esc(diasTxt(a.dias)) + '</b><div style="font-size:12px;color:#5B6785">límite ' + esc(dmy(a.limite)) + '</div></td></tr>'; }).join('');
+    h += l.map(function (a) { return '<tr' + (a.baja ? ' class="baja"' : '') + '><td><span class="chip ' + (a.estado === 'v' ? 'r' : 'a') + '">' + (a.estado === 'v' ? 'Vencido' : 'Por vencer') + '</span></td><td><b>' + esc(a.modulo) + '</b></td><td>' + esc(a.regla) + '</td><td>' + esc(a.desc) + (a.caso ? '<div style="font-size:12px;color:#5B6785">N.° ' + esc(a.caso) + '</div>' : '') + '</td><td>' + esc(a.responsableNombre) + '</td><td><b>' + esc(diasTxt(a.dias)) + '</b><div style="font-size:12px;color:#5B6785">límite ' + esc(dmy(a.limite)) + '</div></td></tr>'; }).join('');
     return h + '</tbody></table></div><p style="margin:0;font-size:12px;color:#5B6785">"Sin responsable registrado": el caso se cargó sin el usuario que lo registró (por ejemplo, datos importados).</p>';
   }
+  function vQuejas(d) {
+    var q = d.quejasPorAtender || [];
+    var h = '<div class="fila2"><div class="tbl" style="flex:999 1 560px;min-width:0"><table><thead><tr><th>Registró</th><th class="num">Abiertas</th><th class="num">Vencidas</th><th class="num">Por vencer</th><th>La más antigua</th><th>Qué hacer</th></tr></thead><tbody>';
+    h += q.length ? q.map(function (x) {
+      var b = x.tipo === 'baja';
+      return '<tr' + (b ? ' class="baja"' : '') + '><td><span style="display:flex;gap:8px;align-items:center"><span class="av">' + (b ? '⚠️' : x.tipo === 'sin' ? '❔' : av(x.sexo)) + '</span><span><b>' + esc(b ? 'Dado de baja: ' + x.quien : x.quien) + '</b>' + (b ? '<div style="font-size:12px;color:#9A3412">Cuenta eliminada: nadie atiende estas quejas</div>' : '') + '</span></span></td><td class="num">' + x.abiertas + '</td><td class="num" style="color:#B91C1C"><b>' + x.vencidas + '</b></td><td class="num" style="color:#B45309"><b>' + x.porVencer + '</b></td><td>' + esc(dmy(x.antigua) || '—') + '</td><td>' + (b ? '<span class="chip a">Reasignar o cerrar</span>' : x.tipo === 'sin' ? '<span class="chip g">Revisar en Bienestar</span>' : '<span class="chip g">Seguimiento</span>') + '</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="vacio">No hay quejas sin atender. ✅</td></tr>';
+    h += '</tbody></table></div><aside class="caja" style="flex:1 1 280px;display:flex;flex-direction:column;gap:10px"><h3 style="margin:0;font-size:14px">Qué cuenta como "sin atender"</h3><p style="margin:0;font-size:12.5px">Queja sin resultado <b>Cerrado</b> o <b>Resuelto</b>, con el mismo plazo del portal de Bienestar.</p><div class="nota o">Las quejas de un usuario <b>dado de baja</b> se reasignan a alguien del equipo o se cierran. La opción para hacerlo desde aquí llega en el siguiente paso; mientras tanto se hace en el módulo Quejas de Bienestar.</div></aside></div>';
+    return h;
+  }
+  function vEstad(d) {
+    if (!S.est) { cargarExtra('equipoEstadisticas', 'est'); return '<div class="caja vacio">Cargando estadísticas de los módulos…</div>'; }
+    if (S.est.error) return '<div class="caja vacio">' + esc(S.est.error) + '</div>';
+    var h = '<p style="margin:0;font-size:12px;color:#5B6785">Todos los módulos de ' + esc(AREAS[S.est.area] || '') + ', de la sede elegida. Totales del sistema; barras = últimos 6 meses.</p><div class="estad">';
+    h += S.est.modulos.map(function (m) {
+      var mx = Math.max.apply(null, [1].concat((m.meses || []).map(function (x) { return x.n; })));
+      return '<div class="em"><div style="display:flex;align-items:center;gap:8px"><span class="ic">' + m.ic + '</span><b style="flex:1;font-size:13.5px">' + esc(m.n) + '</b></div>' +
+        '<div style="display:flex;gap:16px;flex-wrap:wrap"><span><b style="display:block;font-size:20px">' + m.total + '</b><span style="font-size:11px;color:#5B6785">total</span></span>' + (m.abiertos === null || m.abiertos === undefined ? '' : '<span><b style="display:block;font-size:20px;color:#B45309">' + m.abiertos + '</b><span style="font-size:11px;color:#5B6785">abiertos</span></span>') + '<span><b style="display:block;font-size:20px;color:#B91C1C">' + m.vencidos + '</b><span style="font-size:11px;color:#5B6785">vencidos</span></span></div>' +
+        (m.meses ? '<div class="bars" aria-hidden="true">' + m.meses.map(function (x) { return '<i title="' + esc(x.mes + ': ' + x.n) + '" style="height:' + Math.max(6, Math.round(x.n * 100 / mx)) + '%"></i>'; }).join('') + '</div><span style="font-size:11px;color:#5B6785">Últimos 6 meses: ' + m.meses.map(function (x) { return x.n; }).join(' · ') + '</span>' : '<span style="font-size:11px;color:#5B6785">Programadas este año</span>') + '</div>';
+    }).join('');
+    return h + '</div>';
+  }
+  function vAudit(d) {
+    if (!S.aud) { cargarExtra('equipoAuditoria', 'aud'); return '<div class="caja vacio">Cargando la auditoría…</div>'; }
+    if (S.aud.error) return '<div class="caja vacio">' + esc(S.aud.error) + '</div>';
+    var l = S.aud.auditoria || [];
+    var h = '<div class="tbl"><table><thead><tr><th>Persona</th><th class="num">Días con ingreso</th><th class="num">Atenciones</th><th class="num">Registros Bienestar</th><th class="num">Ediciones</th><th class="num">Anulaciones</th><th>Último ingreso</th><th>Observación</th></tr></thead><tbody>';
+    h += l.length ? l.map(function (f) { return '<tr><td><span style="display:flex;gap:8px;align-items:center"><span class="av">' + av(f.sexo) + '</span><b>' + esc(f.nombre) + '</b></span></td><td class="num">' + f.dias + '</td><td class="num">' + f.atenciones + '</td><td class="num">' + f.crear + '</td><td class="num">' + f.editar + '</td><td class="num">' + f.anular + '</td><td>' + esc(f.ultimoIngreso || '—') + '</td><td><span class="chip ' + (f.alerta ? 'r' : 'v') + '">' + esc(f.observacion) + '</span></td></tr>'; }).join('') : '<tr><td colspan="8" class="vacio">Sin personas en esta vista.</td></tr>';
+    return h + '</tbody></table></div><p style="margin:0;font-size:12px;color:#5B6785">Últimos 30 días (desde ' + esc(dmy(S.aud.desde)) + '). Ingresos al sistema y registros, ediciones y anulaciones en Bienestar.</p>';
+  }
+  function filasInforme(d) {
+    var rl = d.area === 'RL';
+    var cab = rl ? ['Persona', 'Sede', 'Atenciones', 'Casos', 'Capacitaciones ETI (ejecutadas/programadas)', 'Checklist (ejecutadas/programadas)', 'Vencidos', 'Dentro de plazo']
+      : ['Persona', 'Sede', 'Área', 'Atenciones', 'Quejas', 'Subsidios', 'Descansos', 'Otros casos', 'Vencidos', 'Dentro de plazo'];
+    var filas = d.equipo.map(function (m) {
+      var mo = m.modulos || {}, sede = m.sede === 'OLMOS' ? 'Olmos' : m.sede === 'PIURA' ? 'Piura' : 'Ambas';
+      if (rl) { var e = m.eti; return [m.nombre, sede, m.atenciones, mo.Casos || 0, e ? e.cap.ejec + '/' + e.cap.prog : '—', e ? e.chk.ejec + '/' + e.chk.prog : '—', m.vencidos, cumplTxt(m.cumplimiento)]; }
+      var otros = m.casos - (mo.Quejas || 0) - (mo.Subsidios || 0) - (mo.Descansos || 0);
+      return [m.nombre, sede, m.area === 'BS' ? 'Bienestar' : 'RR.LL.', m.atenciones, mo.Quejas || 0, mo.Subsidios || 0, mo.Descansos || 0, otros, m.vencidos, cumplTxt(m.cumplimiento)];
+    });
+    return { cab: cab, filas: filas };
+  }
+  function vInforme(d) {
+    var I = filasInforme(d), f = d.mes ? d.mes.split('-') : null;
+    var h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0;flex:1;font-size:15px">Informe general de indicadores — ' + esc(AREAS[d.area] || '') + ' · ' + (f ? MESES[+f[1] - 1] + ' ' + f[0] : '') + ' · ' + esc(SEDES[d.sede] || '') + '</h2><button class="bpri noimp" id="bPdf">Descargar PDF</button><button class="bsec noimp" id="bXls">Descargar Excel</button></div>';
+    h += '<div class="tbl"><table><thead><tr>' + I.cab.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    h += I.filas.length ? I.filas.map(function (r) { return '<tr>' + r.map(function (v, i) { return '<td' + (i > 1 ? ' class="num"' : '') + '>' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + I.cab.length + '" class="vacio">Sin personas en esta vista.</td></tr>';
+    h += '</tbody></table></div><p style="margin:0;font-size:12px;color:#5B6785">Registros del mes por persona. Vencidos y dentro de plazo según las alertas de hoy.' + (d.bajas ? ' Hay ' + d.bajas + ' casos de usuarios dados de baja (ver Quejas por atender).' : '') + '</p>';
+    return h;
+  }
+  async function excel() {
+    if (!window.XLSX) await new Promise(function (ok, ko) { var sc = document.createElement('script'); sc.src = '../lib/xlsx.full.min.js'; sc.onload = ok; sc.onerror = function () { ko(new Error('No se pudo cargar el generador de Excel')); }; document.head.appendChild(sc); });
+    var I = filasInforme(S.d), ws = XLSX.utils.aoa_to_sheet([I.cab].concat(I.filas)), wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Informe'); XLSX.writeFile(wb, 'Informe_equipo_' + (S.d.area || '') + '_' + (S.d.hoy || '') + '.xlsx');
+  }
+  async function cargarExtra(accion, k) {
+    if (S['_c' + k]) return; S['_c' + k] = true;
+    var r = await pedir(accion, { area: S.area }); S['_c' + k] = false;
+    S[k] = r.success ? r : { error: r.error || 'No se pudo cargar.' }; pintar();
+  }
+
   function vAvisos(d) {
     var h = '<div class="fila2"><section class="caja" style="flex:1 1 380px"><h2>Destinatarios del correo diario (7:30)</h2>';
     if (d.yo.esDueno) {
@@ -204,7 +277,7 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
   function pintar() {
     var d = S.d, f = d.mes ? d.mes.split('-') : null;
     var h = cab(d) + aviso(d) + tabs(d) + '<main><div class="info"><span>Mostrando: <b>' + esc(SEDES[d.sede] || d.sede) + '</b> · ' + (f ? MESES[+f[1] - 1] + ' ' + f[0] : '') + ' · <b>' + esc(AREAS[d.area] || '') + '</b></span><span>Actualizado ' + esc(dmy(d.hoy)) + '</span></div>';
-    h += S.tab === 'equipo' ? vEquipo(d) : S.tab === 'alertas' ? vAlertas(d) : S.tab === 'avisos' ? vAvisos(d) : vResumen(d);
+    h += S.tab === 'equipo' ? vEquipo(d) : S.tab === 'alertas' ? vAlertas(d) : S.tab === 'avisos' ? vAvisos(d) : S.tab === 'quejas' ? vQuejas(d) : S.tab === 'estad' ? vEstad(d) : S.tab === 'audit' ? vAudit(d) : S.tab === 'informe' ? vInforme(d) : vResumen(d);
     $('app').innerHTML = h + '</main>';
   }
   document.addEventListener('click', async function (ev) {
@@ -216,6 +289,8 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     else if (b.dataset.sede !== undefined) { try { if (b.dataset.sede) sessionStorage.setItem('rl_sede_vista', b.dataset.sede); else sessionStorage.removeItem('rl_sede_vista'); } catch (e) {} await cargar(); }
     else if (b.id === 'bCamp' || b.id === 'bVerAl') { S.tab = 'alertas'; S.filtro = 'todos'; pintar(); }
     else if (b.id === 'bEnt') { S.banner = false; pintar(); }
+    else if (b.id === 'bPdf') { window.print(); }
+    else if (b.id === 'bXls') { try { await excel(); } catch (e) { alert(e.message); } }
     else if (b.dataset.dest) {
       b.disabled = true; b.textContent = 'Guardando…';
       var r = await pedir('equipoDestinatario', { usuario: b.dataset.dest, recibe: b.dataset.recibe === '1' });

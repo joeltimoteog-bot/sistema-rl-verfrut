@@ -1533,6 +1533,7 @@ function pintar(user){
     '<div class="bv3-logo"><img src="frontend/images/logo-unifrutti-hd.png" alt="Unifrutti" onerror="this.style.display=\'none\'"></div>'+
     '<div class="hola">'+esc(sal)+' · '+esc(DIAS[d.getDay()]+' '+d.getDate()+' de '+MESES[d.getMonth()]+' de '+d.getFullYear())+' · '+hora+'</div>'+
     '<div class="bv3-bienv" id="bv2Bienv" data-t="'+esc(sedeIni?'Le damos la bienvenida a la sede '+sedeIni:'Le damos la bienvenida')+'">Bienvenido</div>'+   /* _BIENV_SEDE_V2 (1-dic-2026, Joel): saludo con la sede */
+    (user.sexo==='F'||user.sexo==='M'?'<div class="bv3-avatar" aria-hidden="true" style="font-size:56px;line-height:1;margin:4px 0 2px">'+(user.sexo==='F'?'👩':'👨')+'</div>':'')+   /* _SEXO_AVATAR_V1 (06-dic-2026): avatar segun el sexo marcado en Gestion de usuarios */
     '<h1 class="bv3-nom">'+esc(nomCompleto)+'</h1>'+
     '<div class="sub bv3-cargo">'+esc(cargo)+'</div>'+
     '<div class="chips">'+(user.empresa?'<span class="chip">'+esc(String(user.empresa).toUpperCase())+'</span>':'')+'<span class="chip sd" id="bv2Sede"'+(sedeIni?'':' style="display:none"')+'>'+esc(sedeIni)+'</span>'+(user.sector?'<span class="chip sec">'+esc(user.sector)+'</span>':'')+'<span class="chip ok">Sesión segura</span></div>'+

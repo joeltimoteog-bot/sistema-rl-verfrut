@@ -197,6 +197,10 @@ async function ejecutar(pool, accion, b, operador, prueba, ahoraMs) {
       if (b.area !== undefined) { const ar = String(b.area || '').trim().toUpperCase();
         if (AREAS_EDITABLES.indexOf(ar) < 0) { await tx.rollback(); return no('Área no válida: ' + AREAS_EDITABLES.join(', ') + '.'); }
         r.input('ar', sql.NVarChar(20), ar); sets.push('area = @ar'); }
+      /* _SEXO_AVATAR_V1 (06-dic-2026, decision de Joel): sexo del usuario (F / M), para su avatar en el sistema. Solo vive en Supabase. */
+      if (b.sexo !== undefined) { const sx = String(b.sexo || '').trim().toUpperCase();
+        if (['F', 'M', ''].indexOf(sx) < 0) { await tx.rollback(); return no('Sexo no válido: F o M.'); }
+        r.input('sx', sql.NVarChar(1), sx || null); sets.push('sexo = @sx'); }
       if (sets.length) await r.query(`UPDATE dbo.usuarios SET ${sets.join(', ')}, fecha_sync = GETDATE() WHERE id_sistema = @id`);
       resp = { success: true };
 

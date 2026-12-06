@@ -34,7 +34,7 @@
   function abrir(usuario) {
     var u = cache().filter(function (x) { return String(x.usuario || '') === usuario; })[0];
     if (!u) { aviso('No encuentro a ' + usuario + ' en la lista. Pulsa Actualizar y vuelve a intentar.'); return; }
-    var rolAct = String(u.rol || '').toLowerCase().trim(), empAct = String(u.empresa || '').toUpperCase().trim(), alcAct = String(u.alcance || 'PROPIO').toUpperCase().trim(), areAct = String(u.area || 'RRLL').toUpperCase().trim() === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL';   /* _AREA_V1 */
+    var rolAct = String(u.rol || '').toLowerCase().trim(), empAct = String(u.empresa || '').toUpperCase().trim(), alcAct = String(u.alcance || 'PROPIO').toUpperCase().trim(), areAct = String(u.area || 'RRLL').toUpperCase().trim() === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL', sexAct = ['F', 'M'].indexOf(String(u.sexo || '').toUpperCase()) >= 0 ? String(u.sexo).toUpperCase() : '';   /* _AREA_V1 · _SEXO_AVATAR_V1 */
     var opt = function (L, v) { var hay = L.some(function (o) { return o[0] === v; }); return (hay ? '' : '<option value="' + esc(v) + '" selected>' + esc(v || '(vacío)') + '</option>') + L.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); };
     var dueno = usuario.toLowerCase() === 'jtimoteo';
     var ov = document.createElement('div'); ov.id = 'ueOv';
@@ -44,6 +44,7 @@
       '<div><label>Empresa / sede</label><select id="ueE">' + opt(EMPRESAS, empAct) + '</select></div>' +
       '<div><label>Alcance (cuánto ve en sus módulos)</label><select id="ueA"' + (dueno ? ' disabled' : '') + '>' + opt(ALCANCES, alcAct) + '</select></div>' +
       '<div><label>Área (de qué equipo es)</label><select id="ueAr">' + opt([['RRLL', 'Relaciones Laborales'], ['BIENESTAR', 'Bienestar Social']], areAct) + '</select></div>' +   /* _AREA_V1 (29-nov-2026) */
+      '<div><label>Sexo (para su avatar 👩 / 👨)</label><select id="ueSx">' + opt([['', 'Sin definir 🧑'], ['F', 'Femenino 👩'], ['M', 'Masculino 👨']], sexAct) + '</select></div>' +   /* _SEXO_AVATAR_V1 (06-dic-2026) */
       '<div><label>Correo</label><input id="ueC" type="email" value="' + esc(u.correo || '') + '"></div>' +
       '<div class="ue-n">Los módulos asignados en Acceso a Módulos no cambian. El alcance nunca cruza de sede, salvo General. El usuario verá el cambio de rol al volver a iniciar sesión.' + (dueno ? ' La cuenta del dueño siempre es Administrador.' : '') + '</div>' +
       '</div><div class="ue-f"><button class="c" type="button" id="ueX">Cancelar</button><button class="g" type="button" id="ueG">Guardar cambios</button></div></div>';
@@ -60,6 +61,7 @@
       if (em !== empAct) cambios.empresa = em;
       var al = document.getElementById('ueA').value; if (!dueno && al !== alcAct) cambios.alcance = al;
       var ar = document.getElementById('ueAr').value; if (ar !== areAct) cambios.area = ar;   /* _AREA_V1 */
+      var sx = document.getElementById('ueSx').value; if (sx !== sexAct) cambios.sexo = sx;   /* _SEXO_AVATAR_V1 */
       if (c && c !== String(u.correo || '').trim()) cambios.correo = c;
       if (!Object.keys(cambios).length) { cerrar(); return; }
       if (cambios.nombre === '') { aviso('El nombre no puede quedar vacío.'); return; }

@@ -70,6 +70,7 @@ module.exports = async function (context, req) {
       const alc = {}; try { (await pool.request().query('SELECT usuario, alcance FROM dbo.usuarios')).recordset.forEach(x => { alc[String(x.usuario || '').trim().toLowerCase()] = String(x.alcance || '').trim().toUpperCase(); }); } catch (eA) {}
       /* _AREA_V1 (29-nov-2026): el area se lee aparte, igual que el alcance (si la columna no existe, todos RRLL) */
       const are = {}; try { (await pool.request().query('SELECT usuario, area FROM dbo.usuarios')).recordset.forEach(x => { are[String(x.usuario || '').trim().toLowerCase()] = String(x.area || '').trim().toUpperCase(); }); } catch (eR) {}
+      const sex = {}; try { (await pool.request().query('SELECT usuario, sexo FROM dbo.usuarios')).recordset.forEach(x => { sex[String(x.usuario || '').trim().toLowerCase()] = String(x.sexo || '').trim().toUpperCase(); }); } catch (eSx) {}   /* _SEXO_AVATAR_V1: si la columna no existe, vacio */
       const data = r.recordset.filter(u => u.id_sistema && (incluirElim || !(u.eliminado === true || u.eliminado === 1))).map(u => {   /* _USR_BAJA_V1 */
         const o = {};
         Object.keys(u).forEach(k => { o[k] = txt(u[k]); });
@@ -80,6 +81,7 @@ module.exports = async function (context, req) {
         o.fundos = FUNDOS_SUPERVISOR[o.usuario] || [];
         o.alcance = String(u.usuario || '').trim().toLowerCase() === 'jtimoteo' ? 'GENERAL' : (['PROPIO', 'SEDE', 'GENERAL'].indexOf(alc[String(u.usuario || '').trim().toLowerCase()]) >= 0 ? alc[String(u.usuario || '').trim().toLowerCase()] : 'PROPIO');   /* _ALCANCE_V1 */
         o.area = are[String(u.usuario || '').trim().toLowerCase()] === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL';   /* _AREA_V1 */
+        o.sexo = ['F', 'M'].indexOf(sex[String(u.usuario || '').trim().toLowerCase()]) >= 0 ? sex[String(u.usuario || '').trim().toLowerCase()] : '';   /* _SEXO_AVATAR_V1 */
         /* _SEG_USUARIOS_V1 */
         const fechaIso = v => v instanceof Date ? v.toISOString() : (v ? String(v) : '');
         o.eliminado = u.eliminado === true || u.eliminado === 1;   /* _USR_BAJA_V1 */

@@ -591,4 +591,4 @@ module.exports = async function (context, req) {
 };
 
 /* _EQUIPO_V1 (05-dic-2026): el modulo Seguimiento del equipo usa los MISMOS permisos, sede y alertas de Bienestar */
-module.exports._equipo = { permisosBS, sedeBS, resAlertas };
+module.exports._equipo = { permisosBS, sedeBS, resAlertas, resDashboard };   /* _EQUIPO_V2: + resDashboard (estadisticas de modulos) */
