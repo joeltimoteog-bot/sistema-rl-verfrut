@@ -197,6 +197,7 @@ module.exports = async function (context, req) {
 
     AUD.registrar(pool, req, { usuario: u.usuario, rol: u.rol, empresa: u.empresa, sistema: 'RRLL', resultado: 'ok', sid: (typeof _sid !== 'undefined') ? _sid : null });   /* _LOGIN_AUDIT_V1 */
     let _sexo = ''; try { const rsx = await pool.request().input('u', sql.NVarChar(100), u.usuario).query('SELECT sexo FROM dbo.usuarios WHERE usuario = @u'); const v = String(((rsx.recordset || [])[0] || {}).sexo || '').trim().toUpperCase(); if (v === 'F' || v === 'M') _sexo = v; } catch (eSx) {}   /* _SEXO_AVATAR_V1: avatar del usuario; si falla, sin avatar */
+    const _rolJ = String(u.rol || '').trim().toLowerCase(); let _jefe = /^\s*administrador\s*$/i.test(_rolJ) || String(u.usuario || '').trim().toLowerCase() === 'jtimoteo'; if (!_jefe) { try { const rj = await pool.request().input('u', sql.NVarChar(100), u.usuario).query('SELECT avatar_jefe FROM dbo.usuarios WHERE usuario = @u'); _jefe = Number(((rj.recordset || [])[0] || {}).avatar_jefe || 0) === 1; } catch (eJ) {} }   /* _AVATAR_JEFE_V1 (06-dic-2026): avatar de jefatura = administradores, jtimoteo y quien Joel marque; si falla, avatar normal */
     context.res = {
       status: 200,
       body: {
@@ -214,7 +215,8 @@ module.exports = async function (context, req) {
           sector:              (u.sector || '').trim(),
           fundos:              fundos,
           necesitaElegirFundo: necesitaElegirFundo,
-          sexo:                _sexo   /* _SEXO_AVATAR_V1 */
+          sexo:                _sexo,   /* _SEXO_AVATAR_V1 */
+          avatar_jefe:         _jefe    /* _AVATAR_JEFE_V1 */
         },
         elapsed_ms: elapsed
       }

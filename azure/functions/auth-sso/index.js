@@ -114,6 +114,15 @@ module.exports = async function (context, req) {
         const r = await Promise.race([pgDirecto().query("SELECT upper(coalesce(sexo::text, '')) AS s FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1", [String(usr).toLowerCase().trim()]), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 3000))]);
         const s = String((r.rows[0] || {}).s || ''); return s === 'F' || s === 'M' ? s : ''; } catch (e) { return ''; }
     }
+    /* _AVATAR_JEFE_V1 (06-dic-2026): avatar de jefatura = administradores, jtimoteo y quien Joel marque (avatar_jefe = 1); si tarda o falla: false */
+    async function jefeDe(usr) {
+      try { const { pgDirecto } = require('../shared/db'); if (typeof pgDirecto !== 'function') return false;
+        const u = String(usr || '').toLowerCase().trim(); if (u === 'jtimoteo') return true;
+        const q = (s) => Promise.race([pgDirecto().query(s, [u]), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 3000))]);
+        let r; try { r = await q("SELECT lower(coalesce(rol::text, '')) AS r, coalesce(avatar_jefe, 0)::int AS j FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1"); }
+        catch (e1) { r = await q("SELECT lower(coalesce(rol::text, '')) AS r, 0 AS j FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1"); }
+        const f = r.rows[0] || {}; return /^\s*administrador\s*$/i.test(String(f.r || '')) || Number(f.j) === 1; } catch (e) { return false; }
+    }
     if (accion === 'verificar') {
       let d;
       try { d = jwt.verify(String(body.pase || ''), secret, { audience: AUD_PASE }); }
@@ -129,7 +138,7 @@ module.exports = async function (context, req) {
       try { const { getPool } = require('../shared/db'); const AUD = require('../shared/login-audit'); getPool().then(pool => AUD.registrar(pool, req, { usuario: d.usuario, rol: d.rol, empresa: d.empresa, sistema: 'SSO-ETI', resultado: 'ok' })).catch(() => {}); } catch (e) {}
       return out(200, {
         success: true,
-        user: { usuario: d.usuario, nombre: d.nombre || '', rol: d.rol || '', empresa: d.empresa || '', etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario), sexo: await sexoDe(d.usuario) },   /* _ETI_SEDE_GENERAL_V1: + sede (TODO = alcance general) */   /* _ETI_PERMISO_V1 + _ACCESOS_CENTRAL_V1 */
+        user: { usuario: d.usuario, nombre: d.nombre || '', rol: d.rol || '', empresa: d.empresa || '', etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario), sexo: await sexoDe(d.usuario), avatar_jefe: await jefeDe(d.usuario) },   /* _ETI_SEDE_GENERAL_V1: + sede (TODO = alcance general) */   /* _ETI_PERMISO_V1 + _ACCESOS_CENTRAL_V1 */
         token
       });
     }
@@ -147,7 +156,7 @@ module.exports = async function (context, req) {
         const { getPool } = require('../shared/db'); const SDS = require('../shared/sede');
         sedeU = await Promise.race([getPool().then(p => SDS.modoReal(p, { usuario: String(d.usuario).toLowerCase() })), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 4000))]);
       } catch (e) { sedeU = ''; }
-      return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || '', accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || '', sexo: await sexoDe(d.usuario) } });   /* _AVATAR_RL_V2: + sexo */   /* _ACCESOS_CENTRAL_V1 */
+      return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || '', accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || '', sexo: await sexoDe(d.usuario), avatar_jefe: await jefeDe(d.usuario) } });   /* _AVATAR_RL_V2: + sexo */   /* _ACCESOS_CENTRAL_V1 */
     }
 
     return out(400, { success: false, error: 'Accion no valida' });

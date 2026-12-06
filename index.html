@@ -12,7 +12,7 @@
      el tema esta aplicado; por seguridad se muestra sola a los 4 s pase lo que pase. -->
 <!-- _LOGIN_LIGERO_V1 (08-nov-2026): las 5 fotos del fondo salen del HTML (403 KB -> 117 KB) a frontend/images/login/ -->
 <link rel="preload" as="image" href="/sistema-rl-verfrut/frontend/images/login/login-1-e506664c.jpg">
-<style id="lcPre">html.lc-pre .gx-wrap{visibility:hidden}</style>
+<style id="lcPre">html.lc-pre body{visibility:hidden}html.lc-pre{background:#0B1E3F}</style>   <!-- _CARGA_LIMPIA_V1 (06-dic-2026): no se ve el login antiguo mientras carga; se muestra completo cuando el tema corporativo ya esta aplicado (o a los 4 s) -->
 <script>document.documentElement.classList.add('lc-pre');setTimeout(function(){document.documentElement.classList.remove('lc-pre');},4000);</script>
 <link rel="manifest" href="/sistema-rl-verfrut/manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
@@ -1238,8 +1238,8 @@ checkSessionCache();
 })();
 </script>
 <script src="frontend/js/modal-system.js"></script>
-<script src="frontend/js/avatar-rl.js?v=1"></script>  <!-- _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado en la bienvenida -->
-<script src="frontend/js/login-avatar.js?v=1"></script>  <!-- _LOGIN_AVATAR_V1 (06-dic-2026): "Hola de nuevo" con avatar en el formulario de ingreso -->
+<script defer src="frontend/js/avatar-rl.js?v=3"></script>  <!-- _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado en la bienvenida -->
+<script defer src="frontend/js/login-avatar.js?v=2"></script>  <!-- _LOGIN_AVATAR_V1 (06-dic-2026): "Hola de nuevo" con avatar en el formulario de ingreso -->
 
 <script>
 /* ══════════════════ _ACCESO_HORARIO_V1 (17-set-2026) ══════════════════
@@ -1536,7 +1536,7 @@ function pintar(user){
     '<div class="bv3-logo"><img src="frontend/images/logo-unifrutti-hd.png" alt="Unifrutti" onerror="this.style.display=\'none\'"></div>'+
     '<div class="hola">'+esc(sal)+' · '+esc(DIAS[d.getDay()]+' '+d.getDate()+' de '+MESES[d.getMonth()]+' de '+d.getFullYear())+' · '+hora+'</div>'+
     '<div class="bv3-bienv" id="bv2Bienv" data-t="'+esc(sedeIni?'Le damos la bienvenida a la sede '+sedeIni:'Le damos la bienvenida')+'">Bienvenido</div>'+   /* _BIENV_SEDE_V2 (1-dic-2026, Joel): saludo con la sede */
-    (user.sexo==='F'||user.sexo==='M'?'<div class="bv3-avatar" aria-hidden="true" style="font-size:56px;line-height:1;margin:4px auto 2px;display:flex;justify-content:center">'+((window.rlAvatar&&window.rlAvatar.svg(user.sexo,76))||(user.sexo==='F'?'👩':'👨'))+'</div>':'')+   /* _AVATAR_RL_V2 (06-dic-2026): ilustrado (avatar-rl.js); si no carga, el emoji */   /* _SEXO_AVATAR_V1 (06-dic-2026): avatar segun el sexo marcado en Gestion de usuarios */
+    (user.sexo==='F'||user.sexo==='M'?'<div class="bv3-avatar" aria-hidden="true" style="font-size:56px;line-height:1;margin:4px auto 2px;display:flex;justify-content:center">'+((window.rlAvatar&&window.rlAvatar.svg(user.sexo,76,false,!!user.avatar_jefe))/* _AVATAR_JEFE_V1 */||(user.sexo==='F'?'👩':'👨'))+'</div>':'')+   /* _AVATAR_RL_V2 (06-dic-2026): ilustrado (avatar-rl.js); si no carga, el emoji */   /* _SEXO_AVATAR_V1 (06-dic-2026): avatar segun el sexo marcado en Gestion de usuarios */
     '<h1 class="bv3-nom">'+esc(nomCompleto)+'</h1>'+
     '<div class="sub bv3-cargo">'+esc(cargo)+'</div>'+
     '<div class="chips">'+(user.empresa?'<span class="chip">'+esc(String(user.empresa).toUpperCase())+'</span>':'')+'<span class="chip sd" id="bv2Sede"'+(sedeIni?'':' style="display:none"')+'>'+esc(sedeIni)+'</span>'+(user.sector?'<span class="chip sec">'+esc(user.sector)+'</span>':'')+'<span class="chip ok">Sesión segura</span></div>'+

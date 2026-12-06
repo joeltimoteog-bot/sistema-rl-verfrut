@@ -8,6 +8,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard | Sistema RL v3.1</title>
+<!-- _CARGA_LIMPIA_V1 (06-dic-2026, pedido de Joel): el panel no se muestra a medio armar (version "anterior" sin la piel corporativa,
+     el menu sin agrupar). Se ve el fondo con un indicador de carga y aparece completo cuando terminan de aplicarse las pieles
+     (DOMContentLoaded + 250 ms) o a los 5 s como maximo. Apagar: localStorage.rl_carga_limpia = 'off' -->
+<style id="rlCargaCss">html.rl-carga body{visibility:hidden}html.rl-carga{background:#F1F5FB}html.rl-carga.dark{background:#0f172a}html.rl-carga::after{content:"";position:fixed;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border:4px solid rgba(11,59,140,.15);border-top-color:#0B3B8C;border-radius:50%;animation:rlCargaGiro .8s linear infinite}@keyframes rlCargaGiro{to{transform:rotate(360deg)}}</style>
+<script>(function(){try{if(localStorage.getItem('rl_carga_limpia')==='off')return;}catch(e){}var h=document.documentElement;h.classList.add('rl-carga');function quitar(){h.classList.remove('rl-carga');}setTimeout(quitar,5000);document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){requestAnimationFrame(quitar);},250);});})();</script>
 <link rel="manifest" href="/sistema-rl-verfrut/manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/sistema-rl-verfrut/frontend/images/favicon-16.png">
@@ -2250,7 +2255,7 @@ html body button.btn-a.bd[onclick^="eliminarAt("]:hover{background:#b91c1c!impor
 <script src="../js/sup-azure.js?v=1"></script>  <!-- _SUP_AZURE_V1 (24-oct): supervisores y motivos de casos se guardan y leen primero en Azure -->
 <script src="../js/coberturas-eti.js?v=3"></script>  <!-- _COBERTURAS_ETI_V1 (18-oct): reemplazos del RR.LL. -> Evaluaciones y Capacitaciones ETI -->  <!-- _SEGURIDAD_UI_V1 (18-oct): compromiso de confidencialidad + Mi cuenta -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
-<script src="../js/usr-editar.js?v=5"></script>   <!-- _USR_EDITAR_V1 (20-nov): editar nombre, rol y empresa en Gestion de Usuarios (solo jtimoteo) -->
+<script src="../js/usr-editar.js?v=6"></script>   <!-- _USR_EDITAR_V1 (20-nov): editar nombre, rol y empresa en Gestion de Usuarios (solo jtimoteo) -->
 <script src="../js/bienvenida-olmos.js?v=3"></script>   <!-- _BIENV_OLMOS_V1 (20-nov): bienvenida a los usuarios de la sede Olmos (una sola vez) -->
 <script src="../js/dashboard/79-menu-agrupado-v1.js?v=4"></script>   <!-- _MENU_AGRUPADO_V1 (10-nov, _LISTAS_V2): menu lateral agrupado por temas, solo presentacion (apagar: localStorage.rl_menu_clasico="on") -->
 <script src="../js/dashboard/89-miles-coma-v1.js?v=2"></script>   <!-- _MILES_COMA_V1 (27-nov): coma de miles en tarjetas, resumen por año, ranking y totales en tendencia anual (apagar: localStorage.rl_miles_coma='off') -->
@@ -2258,8 +2263,8 @@ html body button.btn-a.bd[onclick^="eliminarAt("]:hover{background:#b91c1c!impor
 <script src="../js/dashboard/91-vacaciones-avisos-v1.js?v=1"></script>   <!-- _VAC_AVISOS_V1 (29-nov): avisos de vacaciones al titular, al reemplazo y comunicado a su sede (apagar: localStorage.rl_vac_avisos="off") -->
 <script src="../js/dashboard/92-ceses-menu-v1.js?v=1"></script>   <!-- _CESES_MENU_V1 (29-nov): muestra a jtimoteo el boton Finiquitos y suspensiones (los demas, por su casilla) -->
 <script src="../js/dashboard/93-equipo-menu-v1.js?v=1"></script>   <!-- _EQUIPO_MENU_V1 (05-dic): muestra a jtimoteo el boton Seguimiento del equipo -->
-<script src="../js/avatar-rl.js?v=1"></script>   <!-- _AVATAR_RL_V2 (06-dic): avatar ilustrado (estilo A elegido por Joel) -->
-<script src="../js/dashboard/95-avatar-v1.js?v=2"></script>   <!-- _SEXO_AVATAR_V1 (06-dic): avatar en la cabecera segun el sexo del usuario (v2: ilustrado) -->
+<script src="../js/avatar-rl.js?v=3"></script>   <!-- _AVATAR_RL_V2 (06-dic): avatar ilustrado (estilo A elegido por Joel) -->
+<script src="../js/dashboard/95-avatar-v1.js?v=3"></script>   <!-- _SEXO_AVATAR_V1 (06-dic): avatar en la cabecera segun el sexo del usuario (v2: ilustrado) -->
 <script src="../js/dashboard/96-reasignar-aviso-v1.js?v=1"></script>   <!-- _REASIGNAR_QUEJAS_V1 (06-dic): aviso a Dora y Joel para reasignar quejas de cuentas dadas de baja -->
 <link rel="stylesheet" href="../css/rl-movil.css?v=1">   <!-- _MOVIL_V1 (29-nov): el panel en celular (solo pantallas de hasta 768 px; va al final para que mande sobre los temas) -->
 <script src="../js/bajas-rl.js?v=1"></script>  <!-- _RL_BAJAS_V1 (05-dic-2026): los dados de baja no salen en las listas para elegir supervisor; en los filtros de consulta van al final -->

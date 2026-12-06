@@ -37,6 +37,7 @@
     var rolAct = String(u.rol || '').toLowerCase().trim(), empAct = String(u.empresa || '').toUpperCase().trim(), alcAct = String(u.alcance || 'PROPIO').toUpperCase().trim(), areAct = String(u.area || 'RRLL').toUpperCase().trim() === 'BIENESTAR' ? 'BIENESTAR' : 'RRLL', sexAct = ['F', 'M'].indexOf(String(u.sexo || '').toUpperCase()) >= 0 ? String(u.sexo).toUpperCase() : '';   /* _AREA_V1 · _SEXO_AVATAR_V1 */
     var opt = function (L, v) { var hay = L.some(function (o) { return o[0] === v; }); return (hay ? '' : '<option value="' + esc(v) + '" selected>' + esc(v || '(vacío)') + '</option>') + L.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); };
     var dueno = usuario.toLowerCase() === 'jtimoteo';
+    var ajAct = !!u.avatar_jefe_marcado, ajAuto = dueno || /^\s*administrador\s*$/i.test(rolAct);   /* _AVATAR_JEFE_V1 (06-dic-2026) */
     var ov = document.createElement('div'); ov.id = 'ueOv';
     ov.innerHTML = '<div class="ue"><div class="ue-h">✏️ Editar usuario · ' + esc(usuario) + '</div><div class="ue-b">' +
       '<div><label>Nombre completo</label><input id="ueN" value="' + esc(u.nombre || '') + '" maxlength="200"></div>' +
@@ -45,6 +46,8 @@
       '<div><label>Alcance (cuánto ve en sus módulos)</label><select id="ueA"' + (dueno ? ' disabled' : '') + '>' + opt(ALCANCES, alcAct) + '</select></div>' +
       '<div><label>Área (de qué equipo es)</label><select id="ueAr">' + opt([['RRLL', 'Relaciones Laborales'], ['BIENESTAR', 'Bienestar Social']], areAct) + '</select></div>' +   /* _AREA_V1 (29-nov-2026) */
       '<div><label>Sexo (para su avatar 👩 / 👨)</label><select id="ueSx">' + opt([['', 'Sin definir 🧑'], ['F', 'Femenino 👩'], ['M', 'Masculino 👨']], sexAct) + '</select></div>' +   /* _SEXO_AVATAR_V1 (06-dic-2026) */
+      '<div><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="ueAj" style="width:auto;margin:0"' + (ajAct || ajAuto ? ' checked' : '') + (ajAuto ? ' disabled' : '') + '> Avatar de jefatura \u2b50</label>' +
+      '<div style="font-size:11px;color:#64748b;margin-top:2px">' + (ajAuto ? 'Autom\u00e1tico: ' + (dueno ? 'due\u00f1o del sistema' : 'es Administrador') + '.' : 'Blazer, fondo crema y anillo dorado. Para coordinadores y jefaturas.') + '</div></div>' +   /* _AVATAR_JEFE_V1 */
       '<div><label>Correo</label><input id="ueC" type="email" value="' + esc(u.correo || '') + '"></div>' +
       '<div class="ue-n">Los módulos asignados en Acceso a Módulos no cambian. El alcance nunca cruza de sede, salvo General. El usuario verá el cambio de rol al volver a iniciar sesión.' + (dueno ? ' La cuenta del dueño siempre es Administrador.' : '') + '</div>' +
       '</div><div class="ue-f"><button class="c" type="button" id="ueX">Cancelar</button><button class="g" type="button" id="ueG">Guardar cambios</button></div></div>';
@@ -62,6 +65,7 @@
       var al = document.getElementById('ueA').value; if (!dueno && al !== alcAct) cambios.alcance = al;
       var ar = document.getElementById('ueAr').value; if (ar !== areAct) cambios.area = ar;   /* _AREA_V1 */
       var sx = document.getElementById('ueSx').value; if (sx !== sexAct) cambios.sexo = sx;   /* _SEXO_AVATAR_V1 */
+      var aj = document.getElementById('ueAj'); if (aj && !ajAuto && aj.checked !== ajAct) cambios.avatar_jefe = aj.checked ? 1 : 0;   /* _AVATAR_JEFE_V1 */
       if (c && c !== String(u.correo || '').trim()) cambios.correo = c;
       if (!Object.keys(cambios).length) { cerrar(); return; }
       if (cambios.nombre === '') { aviso('El nombre no puede quedar vacío.'); return; }
@@ -69,7 +73,8 @@
       var res = null;
       try { res = await window.apiPost(Object.assign({ action: 'updateUsuario', usuario: usuario }, cambios)); } catch (e) { res = { success: false, error: e.message }; }
       if (!res || res.success === false) { bt.disabled = false; bt.textContent = 'Guardar cambios'; aviso('No se guardó: ' + ((res && res.error) || 'sin respuesta')); return; }
-      Object.assign(u, cambios); cerrar();
+      Object.assign(u, cambios); if (cambios.avatar_jefe !== undefined) { u.avatar_jefe_marcado = !!cambios.avatar_jefe; u.avatar_jefe = u.avatar_jefe_marcado || ajAuto; }   /* _AVATAR_JEFE_V1 */
+      cerrar();
       aviso('✅ Usuario ' + usuario + ' actualizado' + (cambios.rol ? ' (rol: ' + cambios.rol + ')' : '') + (cambios.alcance ? ' (alcance: ' + cambios.alcance + ')' : '') + (cambios.area ? ' (área: ' + (cambios.area === 'BIENESTAR' ? 'Bienestar Social' : 'Relaciones Laborales') + ')' : ''), true);
       try {
         if (typeof _renderUs === 'function') { if (typeof _usCacheSet === 'function') _usCacheSet(cache()); _renderUs(); if (typeof cargarUs === 'function') cargarUs(true); }

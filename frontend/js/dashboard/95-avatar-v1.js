@@ -13,12 +13,13 @@
   function sexo() {
     try { var u = (typeof USER !== 'undefined' && USER) ? USER : JSON.parse(sessionStorage.getItem('user') || 'null'); var s = String((u && u.sexo) || '').toUpperCase(); return s === 'F' || s === 'M' ? s : ''; } catch (e) { return ''; }
   }
+  function jefe() { try { var u = (typeof USER !== 'undefined' && USER) ? USER : JSON.parse(sessionStorage.getItem('user') || 'null'); return !!(u && u.avatar_jefe); } catch (e) { return false; } }   /* _AVATAR_JEFE_V1 */
   function poner() {
     var s = sexo(), av = document.getElementById('av');
     if (!av) return false;
     if (!s) return true;
     /* _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado (estilo A elegido por Joel) desde avatar-rl.js; si no cargo, el emoji de antes */
-    if (window.rlAvatar && window.rlAvatar.pintar) window.rlAvatar.pintar(av, s);
+    if (window.rlAvatar && window.rlAvatar.pintar) window.rlAvatar.pintar(av, s, jefe());   /* _AVATAR_JEFE_V1 */
     else { var em = s === 'F' ? '👩' : '👨'; if (av.textContent !== em) { av.textContent = em; av.style.fontSize = '20px'; av.style.lineHeight = '1'; } }
     av.setAttribute('aria-label', s === 'F' ? 'Avatar femenino' : 'Avatar masculino');
     var w = document.getElementById('wN');

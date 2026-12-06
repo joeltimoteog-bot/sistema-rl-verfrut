@@ -26,7 +26,7 @@
       if (!user || !user.usuario) return;
       var s = norm(user.sexo);
       if (!s) { localStorage.removeItem(CLAVE); return; }
-      localStorage.setItem(CLAVE, JSON.stringify({ u: String(user.usuario).trim().toLowerCase(), n: primerNombre(user.nombre, user.usuario), s: s }));
+      localStorage.setItem(CLAVE, JSON.stringify({ u: String(user.usuario).trim().toLowerCase(), n: primerNombre(user.nombre, user.usuario), s: s, j: user.avatar_jefe ? 1 : 0 }));   /* _AVATAR_JEFE_V1 */
     } catch (e) {}
   };
   if (apagado()) return;
@@ -50,10 +50,10 @@
     }
     var r = leer(), v = String(inp.value || '').trim().toLowerCase();
     if (r && v && v === r.u) {
-      if (box.getAttribute('data-u') !== r.u) {
-        box.innerHTML = '<div class="av" aria-hidden="true">' + window.rlAvatar.svg(r.s) + '</div><b>Hola de nuevo, ' + esc(r.n) + '</b>' +
+      if (box.getAttribute('data-u') !== r.u + (r.j ? ':j' : '')) {
+        box.innerHTML = '<div class="av" aria-hidden="true">' + window.rlAvatar.svg(r.s, 0, false, !!r.j) + '</div><b>Hola de nuevo, ' + esc(r.n) + '</b>' +
           '<button type="button" class="olv" id="gxOlvidar">\u00bfNo eres ' + esc(r.n) + '? Olvidar este equipo</button>';
-        box.setAttribute('data-u', r.u);
+        box.setAttribute('data-u', r.u + (r.j ? ':j' : ''));
         var b = document.getElementById('gxOlvidar');
         if (b) b.onclick = function () { try { localStorage.removeItem(CLAVE); } catch (e) {} inp.value = ''; ocultar(); inp.focus(); };
       }
@@ -81,7 +81,7 @@
     var s = norm(u && u.sexo); if (!s) return;
     if (!document.getElementById('mxAvatar')) {
       var d = document.createElement('div'); d.id = 'mxAvatar'; d.setAttribute('aria-hidden', 'true');
-      d.innerHTML = '<div class="av">' + window.rlAvatar.svg(s) + '</div>';
+      d.innerHTML = '<div class="av">' + window.rlAvatar.svg(s, 0, false, !!(u && u.avatar_jefe)) + '</div>';
       sal.parentNode.insertBefore(d, sal);
     }
     if (s === 'F' && /^Bienvenido$/i.test(String(sal.textContent || '').trim())) sal.textContent = 'Bienvenida';

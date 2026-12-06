@@ -55,13 +55,16 @@ async function usuariosTodos() {
   const o = await SD.olmos(await getPool());
   const base = "lower(btrim(usuario::text)) AS usuario, nombre::text AS nombre, rol::text AS rol, correo::text AS correo, sector::text AS sector, upper(coalesce(area, '')) AS area, (coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0) AS vigente";
   let r;
-  try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo FROM rl.usuarios"); }
-  catch (e) { r = await pg().query('SELECT ' + base + ", '' AS sexo FROM rl.usuarios"); }
+  try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo, coalesce(avatar_jefe, 0)::int AS aj FROM rl.usuarios"); }   /* _AVATAR_JEFE_V1 */
+  catch (e0) { try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo, 0 AS aj FROM rl.usuarios"); }
+  catch (e) { r = await pg().query('SELECT ' + base + ", '' AS sexo, 0 AS aj FROM rl.usuarios"); } }
   const info = {}; (o.todos || []).forEach(x => { info[x.usuario] = x; });
   return r.rows.filter(x => x.usuario).map(x => {
     const i = info[x.usuario] || {};
     return { usuario: x.usuario, nombre: String(x.nombre || x.usuario).trim(), rol: x.rol || '', correo: String(x.correo || '').trim(), sector: String(x.sector || '').trim(),
-      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA'), vigente: !!x.vigente, sexo: x.sexo === 'F' || x.sexo === 'M' ? x.sexo : '' };
+      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA'), vigente: !!x.vigente,
+      /* _AVATAR_JEFE_V1: 'FJ' / 'MJ' = avatar de jefatura (administradores, jtimoteo y quien Joel marque); solo lo usa el avatar */
+      sexo: x.sexo === 'F' || x.sexo === 'M' ? x.sexo + ((Number(x.aj) === 1 || /^\s*administrador\s*$/i.test(String(x.rol || '').trim().toLowerCase()) || x.usuario === 'jtimoteo') ? 'J' : '') : '' };
   });
 }
 async function usuariosActivos() { return (await usuariosTodos()).filter(x => x.vigente); }
