@@ -589,3 +589,6 @@ module.exports = async function (context, req) {
     return res(e.status || 500, { ok: false, success: false, message: e.message, error: e.message });   /* _SEG_SERVIDOR_V2: respeta el 503 de permisos sin respuesta */
   }
 };
+
+/* _EQUIPO_V1 (05-dic-2026): el modulo Seguimiento del equipo usa los MISMOS permisos, sede y alertas de Bienestar */
+module.exports._equipo = { permisosBS, sedeBS, resAlertas };

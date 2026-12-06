@@ -25,7 +25,7 @@
   var GRUPOS = [
     { n: 'Principal', ic: '🏠', c: ['mod_dashboard', 'navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navMisEstadisticas'] },
     { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'navCasos', 'navFusiones', 'mod_capacitaciones', 'navMantenimiento', 'navSolicitudes', 'navHoras', 'navAlmuerzos', 'navInventario', 'navPreaviso', 'navCeses', 'ces_programar', 'navCalcRemu', 'navBienestar'] },
-    { n: 'Análisis y gerencia', ic: '📈', c: ['navRes', 'navEstadisticas', 'navKpis', 'navEval360'] },
+    { n: 'Análisis y gerencia', ic: '📈', c: ['navRes', 'navEstadisticas', 'navKpis', 'navEval360', 'navEquipo', 'equipo_correo'] },
     { n: 'Sistema ETI', ic: '🎓', c: ['navProgEti', 'navAppEti', 'eti_acceso', 'etiv_dashboard', 'etiv_programacion', 'etiv_registro', 'etiv_tabla', 'etiv_ranking', 'etiv_estadisticas', 'etiv_usuarios', 'etiv_mipanel'] },
     { n: 'Bienestar Social (otro sistema)', ic: '💚', c: ['bs_acceso', 'bs_admin', 'bs_ficha', 'bs_sugerencias_acceso', 'bs_quejas', 'bs_accidentes', 'bs_hostigamiento', 'bs_subsidios', 'bs_rendiciones', 'bs_panel', 'bs_estadisticas', 'bs_expediente', 'bs_auditoria', 'bs_descansos', 'bs_gestion_social', 'bs_gs_gestantes', 'bs_gs_canal', 'bs_gs_condiciones', 'bs_gs_datos', 'bs_gs_comite', 'bs_gs_adolescentes', 'bs_gs_lactario', 'bs_gs_discapacidad', 'bs_gs_lactancia'] },   /* _BS_GESTION_SOCIAL_V1 (14-nov-2026) · V5: submódulos separados */
     { n: 'Evaluaciones ETI (otro sistema)', ic: '📝', c: ['ev_acceso', 'ev_p_estadisticas', 'ev_p_indicadores', 'ev_p_trafico', 'ev_p_evaluar', 'ev_p_qr', 'ev_p_encuesta', 'ev_p_mis', 'ev_p_cumplimiento', 'ev_p_alertas', 'ev_p_conectados', 'ev_p_informes', 'ev_p_usuarios'] },
@@ -67,7 +67,8 @@
      /* _EV_PANTALLAS_V1 (25-nov-2026): una casilla por pantalla de Evaluaciones ETI; solo quitan */
      ['ev_p_estadisticas', 'Evaluaciones ETI: Estadísticas', '📊'], ['ev_p_indicadores', 'Evaluaciones ETI: Indicadores / Dashboard', '📈'], ['ev_p_trafico', 'Evaluaciones ETI: Tráfico en vivo', '📡'], ['ev_p_evaluar', 'Evaluaciones ETI: Nueva Evaluación', '📝'], ['ev_p_qr', 'Evaluaciones ETI: Evaluación QR', '📱'], ['ev_p_encuesta', 'Evaluaciones ETI: Encuesta de satisfacción', '⭐'], ['ev_p_mis', 'Evaluaciones ETI: Evaluaciones por supervisor / Mis evaluaciones', '🗂️'], ['ev_p_cumplimiento', 'Evaluaciones ETI: Cumplimiento', '🎯'], ['ev_p_alertas', 'Evaluaciones ETI: Alertas de reforzamiento', '🔔'], ['ev_p_conectados', 'Evaluaciones ETI: Conectados', '🟢'], ['ev_p_informes', 'Evaluaciones ETI: Centro de informes', '📑'], ['ev_p_usuarios', 'Evaluaciones ETI: Usuarios', '👥'],
      ['ces_programar', 'Finiquitos y suspensiones: programar y modificar', '📝'],   /* _CESES_PROGRAMAR_V1 (30-nov-2026): sin esta casilla el modulo es solo de consulta */
-     ['cumpl_equipo', 'Alertas del equipo de Gestión Humana (cumplimiento)', '🚨'],   /* _CUMPL_EQUIPO_CASILLA_V1 (25-nov-2026) */
+     ['cumpl_equipo', 'Alertas del equipo de Gestión Humana (cumplimiento)', '🚨'],
+     ['equipo_correo', 'Seguimiento del equipo: recibe el correo diario (7:30)', '✉️'],   /* _EQUIPO_V1 (05-dic-2026): tambien se marca desde el modulo */   /* _CUMPL_EQUIPO_CASILLA_V1 (25-nov-2026) */
      ['navActividad', 'Actividad de Usuarios', '📊'], ['act_todos', 'Actividad: ver a TODOS los usuarios', '👥']].forEach(function (x) { if (!hay[x[0]]) out.push({ clave: x[0], etiqueta: x[1], ic: x[2] }); });
     return out;
   }

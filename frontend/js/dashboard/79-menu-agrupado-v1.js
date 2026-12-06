@@ -25,7 +25,7 @@
     { n: 'Inicio',                     c: ['mod_dashboard'] },
     { n: 'Atención al trabajador',     c: ['navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navCorreo', 'navSolicitudes', 'navHoras', 'navCalcRemu'] },
     { n: 'Campo y transporte',         c: ['navVisitas', 'navFusiones', 'navAlmuerzos', 'navMantenimiento'] },
-    { n: 'Casos y cumplimiento',       c: ['navCasos', 'navCumpl', 'navPreaviso', 'navCeses'] },
+    { n: 'Casos y cumplimiento',       c: ['navCasos', 'navCumpl', 'navPreaviso', 'navCeses', 'navEquipo'] },
     { n: 'Capacitación y evaluación',  c: ['mod_capacitaciones', 'navProgEti', 'navAppEti', 'navEval360'] },
     { n: 'Bienestar',                  c: ['navBienestar', 'navInventario'] },
     { n: 'Reportes',                   c: ['navMisEstadisticas', 'navEstadisticas', 'navKpis', 'navInformeGH', 'navRes'] },

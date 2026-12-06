@@ -242,6 +242,7 @@ h3{font-size:16px !important}
     <button class="ni" onclick="location.href='capacitaciones.html'"><span class="ic">📚</span>Capacitaciones</button>
     <button class="ni" id="navPreaviso" style="display:none" onclick="location.href='preaviso.html'"><span class="ic">⚖️</span>Cartas de Preaviso</button>
     <button class="ni" id="navCeses" style="display:none" onclick="location.href='finiquitos.html'"><span class="ic">📑</span>Finiquitos y suspensiones</button>  <!-- _CESES_V1 (29-nov): solo consulta; lo ve jtimoteo y quien tenga la casilla en Acceso a Modulos -->
+    <button class="ni" id="navEquipo" style="display:none" onclick="location.href='seguimiento-equipo.html'"><span class="ic">👥</span>Seguimiento del equipo</button>  <!-- _EQUIPO_V1 (05-dic): solo jtimoteo y quien tenga la casilla en Acceso a Modulos -->
     <button class="ni" id="navAlmuerzos" style="display:none" onclick="location.href='almuerzos.html'"><span class="ic">🍽️</span>Programador de Almuerzos</button>
     <button class="ni" id="navInventario" style="display:none" onclick="location.href='inventario.html'"><span class="ic">📦</span>Inventario Canastas</button>
     <button class="ni" id="navHoras" style="display:none" onclick="location.href='horas.html'"><span class="ic">⏱️</span>Acumulación de Horas</button>
@@ -1889,7 +1890,7 @@ h3{font-size:16px !important}
 <script src="../js/dashboard/26-cumpl-ui-v1.js?v=1"></script>
 
 <script src="../js/trafico.js?v=12nov2"></script>  <!-- _TRAFICO_V3: cada ingreso a modulo -->
-<script src="../js/acceso-ui.js?v=17"></script>  <!-- _BS_GESTION_SOCIAL_V1 (14-nov): + Bienestar: Gestión Social · _ACCESO_UI_V3 (15-oct): nueva pantalla Acceso a Modulos y Horarios (mismas acciones del servidor) -->
+<script src="../js/acceso-ui.js?v=18"></script>  <!-- _BS_GESTION_SOCIAL_V1 (14-nov): + Bienestar: Gestión Social · _ACCESO_UI_V3 (15-oct): nueva pantalla Acceso a Modulos y Horarios (mismas acciones del servidor) -->
 <script src="../js/dash-ui.js?v=2"></script>  <!-- _DASH_UI_V2 (15-oct): Mi Dashboard modernizado (misma informacion y consultas; solo presentacion) -->
 <script src="../js/dashboard/27-trafico-v1.js?v=1"></script>
 
@@ -2251,11 +2252,12 @@ html body button.btn-a.bd[onclick^="eliminarAt("]:hover{background:#b91c1c!impor
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
 <script src="../js/usr-editar.js?v=4"></script>   <!-- _USR_EDITAR_V1 (20-nov): editar nombre, rol y empresa en Gestion de Usuarios (solo jtimoteo) -->
 <script src="../js/bienvenida-olmos.js?v=3"></script>   <!-- _BIENV_OLMOS_V1 (20-nov): bienvenida a los usuarios de la sede Olmos (una sola vez) -->
-<script src="../js/dashboard/79-menu-agrupado-v1.js?v=3"></script>   <!-- _MENU_AGRUPADO_V1 (10-nov, _LISTAS_V2): menu lateral agrupado por temas, solo presentacion (apagar: localStorage.rl_menu_clasico="on") -->
+<script src="../js/dashboard/79-menu-agrupado-v1.js?v=4"></script>   <!-- _MENU_AGRUPADO_V1 (10-nov, _LISTAS_V2): menu lateral agrupado por temas, solo presentacion (apagar: localStorage.rl_menu_clasico="on") -->
 <script src="../js/dashboard/89-miles-coma-v1.js?v=2"></script>   <!-- _MILES_COMA_V1 (27-nov): coma de miles en tarjetas, resumen por año, ranking y totales en tendencia anual (apagar: localStorage.rl_miles_coma='off') -->
 <script src="../js/dashboard/90-cierre-anio-v1.js?v=1"></script>   <!-- _CIERRE_ANIO_V1 (29-nov): mensaje de cierre 2026 e inicio 2027, una vez por usuario, del 01 al 31-ene-2027 (apagar: localStorage.rl_cierre_anio="off") -->
 <script src="../js/dashboard/91-vacaciones-avisos-v1.js?v=1"></script>   <!-- _VAC_AVISOS_V1 (29-nov): avisos de vacaciones al titular, al reemplazo y comunicado a su sede (apagar: localStorage.rl_vac_avisos="off") -->
 <script src="../js/dashboard/92-ceses-menu-v1.js?v=1"></script>   <!-- _CESES_MENU_V1 (29-nov): muestra a jtimoteo el boton Finiquitos y suspensiones (los demas, por su casilla) -->
+<script src="../js/dashboard/93-equipo-menu-v1.js?v=1"></script>   <!-- _EQUIPO_MENU_V1 (05-dic): muestra a jtimoteo el boton Seguimiento del equipo -->
 <link rel="stylesheet" href="../css/rl-movil.css?v=1">   <!-- _MOVIL_V1 (29-nov): el panel en celular (solo pantallas de hasta 768 px; va al final para que mande sobre los temas) -->
 <script src="../js/bajas-rl.js?v=1"></script>  <!-- _RL_BAJAS_V1 (05-dic-2026): los dados de baja no salen en las listas para elegir supervisor; en los filtros de consulta van al final -->
 </body>

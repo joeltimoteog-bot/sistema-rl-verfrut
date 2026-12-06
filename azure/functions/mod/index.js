@@ -170,7 +170,7 @@ module.exports = async function (context, req) {
       {
         const _tu = String(_uSeg.usuario).toLowerCase().trim(), _tr = String(_uSeg.rol || '').toLowerCase().trim();
         const _bu = String(req.body.usuario == null ? '' : req.body.usuario).toLowerCase().trim(), _br = String(req.body.rol == null ? '' : req.body.rol).toLowerCase().trim();
-        const _siempre = ['horas', 'cap', 'estadm', 'ces'].indexOf(String(context.bindingData.modulo)) >= 0;   /* _SEDE_SERVIDOR_V1: estadm separa por sede segun el usuario del token */
+        const _siempre = ['horas', 'cap', 'estadm', 'ces', 'equipo'].indexOf(String(context.bindingData.modulo)) >= 0;   /* _SEDE_SERVIDOR_V1: estadm separa por sede segun el usuario del token */
         if ((_bu && _bu !== _tu) || (_br && _br !== _tr)) context.log.warn('[mod] _SEG_SERVIDOR_V1: el cuerpo decia usuario/rol "' + _bu + '"/"' + _br + '" y el token "' + _tu + '"/"' + _tr + '": se usa el token');
         if (_bu !== _tu && (_bu || _siempre)) req.body.usuario = _tu;
         if (_br !== _tr && (_br || _siempre)) req.body.rol = _tr;
@@ -213,6 +213,18 @@ async function atender(context, req) {
       else context.res = { status: rC.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: txtC };
     } catch (eC) {
       context.log.error("[mod/ces] " + accion + ": " + eC.message);
+      context.res = { status: 500, body: { success: false, error: "No se pudo completar la consulta. Intenta de nuevo en unos segundos." } };
+    }
+    return;
+  }
+  /* _EQUIPO_V1 (05-dic-2026): modulo Seguimiento del equipo. Acceso: jtimoteo o casilla navEquipo (lo decide shared/mod-equipo.js) */
+  if (modulo === "equipo") {
+    try {
+      const MEq = require("../shared/mod-equipo");
+      const rE = (req._interno && accion === "equipoCorreoResumen") ? await MEq.atenderInterno(accion) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      context.res = { status: rE.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(rE.body) };
+    } catch (eE) {
+      context.log.error("[mod/equipo] " + accion + ": " + eE.message);
       context.res = { status: 500, body: { success: false, error: "No se pudo completar la consulta. Intenta de nuevo en unos segundos." } };
     }
     return;
