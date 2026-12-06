@@ -112,8 +112,13 @@ module.exports = async function (context, req) {
       let d;
       try { d = jwt.verify(String(body.pase || ''), secret, { audience: AUD_PASE }); }
       catch (e) { return out(401, { success: false, error: 'Pase invalido o vencido' }); }
-      const token = jwt.sign({ usuario: d.usuario, rol: d.rol || '', empresa: d.empresa || '' },
-                             secret, { expiresIn: '8h', audience: AUD_SESION });
+      /* _SESION_UNICA_V1 (05-dic-2026, decision de Joel: "que sea uno solo"): quien entra a Evaluaciones ETI desde la portada recibe
+         la MISMA sesion del Sistema RR.LL. (sin "aud"), igual que Capacitaciones y Bienestar. Antes recibia una sesion aparte
+         (aud=eti-sesion) que la mayoria de rutas rechazaba: por eso el informe con fotos no se guardaba. El pase sigue valiendo
+         solo 90 s y solo para canjearse aqui. Volver a lo anterior: secreto SSO_SESION_RL=off. */
+      const token = process.env.SSO_SESION_RL === 'off'
+        ? jwt.sign({ usuario: d.usuario, rol: d.rol || '', empresa: d.empresa || '' }, secret, { expiresIn: '8h', audience: AUD_SESION })
+        : require('../shared/auth').firmarToken({ sid: require('../shared/login-audit').nuevoSid(), usuario: d.usuario, rol: d.rol || '', empresa: d.empresa || '', via: 'sso-eti' });
       /* _LOGIN_AUDIT_V1 (02-nov-2026): el pase se canjeo -> el usuario entro al Sistema ETI */
       try { const { getPool } = require('../shared/db'); const AUD = require('../shared/login-audit'); getPool().then(pool => AUD.registrar(pool, req, { usuario: d.usuario, rol: d.rol, empresa: d.empresa, sistema: 'SSO-ETI', resultado: 'ok' })).catch(() => {}); } catch (e) {}
       return out(200, {

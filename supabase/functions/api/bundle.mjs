@@ -66067,11 +66067,7 @@ var require_auth_sso = __commonJS({
           } catch (e) {
             return out(401, { success: false, error: "Pase invalido o vencido" });
           }
-          const token = jwt.sign(
-            { usuario: d.usuario, rol: d.rol || "", empresa: d.empresa || "" },
-            secret,
-            { expiresIn: "8h", audience: AUD_SESION }
-          );
+          const token = process.env.SSO_SESION_RL === "off" ? jwt.sign({ usuario: d.usuario, rol: d.rol || "", empresa: d.empresa || "" }, secret, { expiresIn: "8h", audience: AUD_SESION }) : require_auth().firmarToken({ sid: require_login_audit().nuevoSid(), usuario: d.usuario, rol: d.rol || "", empresa: d.empresa || "", via: "sso-eti" });
           try {
             const { getPool } = require_db();
             const AUD = require_login_audit();
