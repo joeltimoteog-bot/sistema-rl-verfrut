@@ -81688,6 +81688,29 @@ function htmlCorreo(d, nombre, area) {
   return h;
 }
 async function atenderInterno(accion, b) {
+  /* _CONTEOS_SB_V1 (07-dic-2026): el correo diario de preavisos y el resumen de almuerzos del Apps Script cuentan desde
+     Supabase (antes leian sus hojas de Google). Solo conteos: sin nombres ni DNI. Solo con la clave interna. */
+  if (accion === 'preavConteo' || accion === 'almConteo') {
+    const pool = await require_db().getPool(), TH = require_tablas_hoja();
+    const esD = (v) => !!(v && typeof v === 'object' && typeof v.$d === 'string');
+    const txt = (v) => esD(v) ? String(v.$s || '') : String(v == null ? '' : v);
+    if (accion === 'preavConteo') {
+      const T = await TH.leer(pool, 'preav_registro');
+      if (!T) return { status: 503, body: { success: false, error: 'preavisos sin cargar' } };
+      const ymd = (v) => { if (esD(v)) { const x = new Date(new Date(v.$d).getTime() - 5 * 3600000); return x.toISOString().slice(0, 10); } return String(v || '').slice(0, 10); };
+      const filas = T.filas.filter((r) => r[0] !== '' && r[0] !== null && r[0] !== void 0).map((r) => [ymd(r[11]), txt(r[12]).trim() !== '']);
+      return { status: 200, body: { success: true, filas, fuente: 'supabase' } };
+    }
+    const T = await TH.leer(pool, 'alm_lista');
+    if (!T) return { status: 503, body: { success: false, error: 'almuerzos sin cargar' } };
+    let activos = 0, inactivos = 0, almuerzo = 0, dieta = 0, total = 0;
+    T.filas.forEach((r) => {
+      if (!txt(r[0]).trim()) return;
+      total++;
+      if (txt(r[6]).toUpperCase().trim() === 'ACTIVO') { activos++; if (txt(r[5]).toUpperCase().indexOf('DIETA') >= 0) dieta++; else almuerzo++; } else inactivos++;
+    });
+    return { status: 200, body: { success: true, activos, almuerzo, dieta, inactivos, total, fuente: 'supabase' } };
+  }
   /* _AT_HOJA_SB_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): las atenciones del anio con TODAS las columnas, en el mismo
      orden que la hoja "BB. DE REGISTROS <anio>", para que los reportes que aun corren en el Apps Script (resumen, consulta DNI,
      reporte por correo...) lean Supabase y no la hoja. Solo con la clave interna (el Apps Script ya tenia estos datos en la hoja). */
@@ -82000,7 +82023,7 @@ var require_mod = __commonJS({
   if (modulo === "equipo") {
     try {
       const MEq = require_mod_equipo();
-      const rE = (req._interno && (accion === "equipoCorreoResumen" || accion === "correosMapa" || accion === "statsAtenciones" || accion === "atencionesAnio")) ?   /* _CORREOS_MAPA_V1 + _STATS_SUPABASE_V1 */ await MEq.atenderInterno(accion, req.body || {}) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      const rE = (req._interno && (accion === "equipoCorreoResumen" || accion === "correosMapa" || accion === "statsAtenciones" || accion === "atencionesAnio" || accion === "preavConteo" || accion === "almConteo")) ?   /* _CORREOS_MAPA_V1 + _STATS_SUPABASE_V1 */ await MEq.atenderInterno(accion, req.body || {}) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
       context.res = { status: rE.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(rE.body) };
     } catch (eE) {
       context.log.error("[mod/equipo] " + accion + ": " + eE.message);
