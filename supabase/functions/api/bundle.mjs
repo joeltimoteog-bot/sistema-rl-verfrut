@@ -74645,6 +74645,18 @@ var require_mant_guardar = __commonJS({
           await actualizarFila(tx, i, celdas);
           resp = { ok: true };
           cuerpo = { accion, id: String(b.id), valores };
+          /* _MANT_CORREO_SB_V1 (07-dic-2026): el correo al solicitante ya no depende de la hoja: la operacion lleva
+             los datos de la solicitud (Supabase) y el correo del responsable (rl.mant_responsables). */
+          try {
+            const fo = T.filas[i] || [], tf = (k) => S(fo[k]).trim();
+            cuerpo.f = { dni: tf(2), nombre: tf(3), unidad: tf(6), km: tf(11), tipo: tf(12), obs: tf(13) };
+            if (cuerpo.f.dni) {
+              const rc = await pool.request().input("d", sql.NVarChar(15), cuerpo.f.dni).query("SELECT correo FROM dbo.Mant_Responsables WHERE dni = @d");
+              cuerpo.correo = rc.recordset.length ? String(rc.recordset[0].correo || "").trim() : "";
+            }
+          } catch (eC) {
+            delete cuerpo.correo;
+          }
         } else {
           const estado = String(b.estado || "").toUpperCase().trim();
           if (!b.id) {
