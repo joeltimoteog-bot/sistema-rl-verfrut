@@ -435,7 +435,9 @@ var _PERM_BASICOS = ['mod_dashboard', 'navAt', 'navMisEstadisticas'];
 var _permTemporal = null, _permReint = 0;
 window._permFallo = function (motivo) {
   try {
-    if (typeof USER === 'undefined' || !USER || _permEsAdmin()) { _permQuitarVelo(); return; }
+    /* _PERM_FALLO_TODOS_V1 (07-dic-2026, pedido de Joel): antes, si los permisos no se podian leer, un ADMINISTRADOR veia el menu completo.
+       Ahora solo jtimoteo; los demas (administradores incluidos) usan sus ultimos permisos conocidos o, si no hay, solo lo basico. */
+    if (typeof USER === 'undefined' || !USER || String(USER.usuario || '').toLowerCase().trim() === 'jtimoteo') { _permQuitarVelo(); return; }
     var cache = null;
     try { cache = JSON.parse(localStorage.getItem(_PERM_LS) || 'null'); } catch (e) {}
     if (cache === '__vacio__') { _permQuitarVelo(); return; }          // usuario antiguo sin permisos: menu de siempre
