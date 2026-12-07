@@ -92,7 +92,8 @@
        Evaluacion 360, horas, monitor): sin respaldo en Google */
     getUsuarios: 1, getCasos: 1, getVisitas: 1, getEvaluaciones360: 1, cumplPanel: 1, cumplPendientes: 1, horariosListar: 1,
     permisosListar: 1, accesoHorarioListar: 1, accesoHorarioDeUsuario: 1,
-    getAtencionesOptimizado: 1 };   /* _AT_LISTA_SB_V1 (07-dic-2026): la lista de atenciones va directo a Supabase (at-lista-supabase.js) */
+    getAtencionesOptimizado: 1,   /* _AT_LISTA_SB_V1 (07-dic-2026): la lista de atenciones va directo a Supabase (at-lista-supabase.js) */
+    getPreloadOptimizado: 1, getCumplimiento: 1, getCumplimientoCasos: 1 };   /* _LECTURAS_SB_V2 (07-dic-2026): carga al entrar y cumplimiento ya salen de Supabase (50-preload, 45/67-cumpl): sin respaldo en Google */
   var SG_MSG = 'El servidor no respondió. Revisa tu conexión e intenta de nuevo en unos segundos.';
   /* _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026, decision de Joel: "la base principal es Supabase y desde ahi debe manejarse todo"):
      estas ESCRITURAS ya se guardan primero en Supabase; si Supabase no responde ya NO se guardan por Google (la hoja ya no es la

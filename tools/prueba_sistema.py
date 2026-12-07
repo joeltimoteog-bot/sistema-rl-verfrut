@@ -440,7 +440,7 @@ with sync_playwright() as pw:
     ok('Gestion de usuarios: la lista sale de Azure (sin contraseñas)', r == 'azure:4:false' and 'getUsuarios' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     MODX['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate("""async (p) => { const t0 = Date.now(); const d = await apiGet(p); return [d && d.success, d && d.fuente === 'azure', Date.now() - t0 < 8000].join('|'); }""", PRE)
-    ok('Carga al entrar: si Azure falla, la carga completa va por Google (como antes)', r == 'true|false|true' and 'getPreloadOptimizado' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    ok('Carga al entrar: si Supabase falla NO va por Google y responde rapido sin datos (_LECTURAS_SB_V2)', r == 'false|false|true' and 'getPreloadOptimizado' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     MODX['modo'] = 'ok'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiGet({action: 'getSupervisores'}); return (d && d.fuente) + ':' + (d && d.data && d.data.length); }""")
     ok('Supervisores: la lista sale de Azure (antes ~22 s por Google)', r == 'azure:3' and 'getSupervisores' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
