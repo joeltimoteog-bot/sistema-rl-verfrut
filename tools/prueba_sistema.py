@@ -672,7 +672,7 @@ with sync_playwright() as pw:
     g = [t for t in trf if t.get('accion') == 'Guardó atención']
     ok('Atencion nueva: Autorizado por y F. Término Periodo viajan a Azure', any('"autorizado_por":"ESSALUD"' in c and '"fecha_termino_periodo":"2026-12-31"' in c for c in AZG['cuerpos']), ''.join(AZG['cuerpos'])[:200])
     ok('Monitor en vivo: la atencion guardada en Azure aparece en el trafico (una sola vez, destino Azure SQL, con N°)', len(g) == 1 and g[0].get('destino') in ('Supabase', 'Azure SQL') and 'N° 777' in g[0].get('detalle', '') and g[0].get('u') == 'jtimoteo', json.dumps(g)[:300])
-    ok('Atencion nueva: la hoja se escribe en 2do plano con el MISMO N°', len(hoja) == 1 and '"nro":777' in hoja[0], str(len(hoja)) + ' ' + (hoja[0][-160:] if hoja else ''))
+    ok('Atencion nueva: ya NO se copia a la hoja de Google (_SIN_COPIA_HOJA_V1, todo en Supabase)', len(hoja) == 0, str(len(hoja)) + ' ' + (hoja[0][-160:] if hoja else ''))
     ok('Atencion nueva: Azure recibe la huella (client_id)', AZG['cuerpos'] and '"client_id":"at-' in AZG['cuerpos'][0], (AZG['cuerpos'][0][:120] if AZG['cuerpos'] else ''))
     AZG['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate("""async (b) => { const x = await Promise.all([apiPost(Object.assign({}, b)), apiPost(Object.assign({}, b))]); return x.map(d => d && d.nro).join(','); }""", dict(AT, nombre='DOBLE CLIC'))
@@ -693,7 +693,7 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async (b) => { const t0 = Date.now(); const d = await apiPost(Object.assign({}, b)); await new Promise(z => setTimeout(z, 900)); return (d && d.fuente) + ':' + (d && d.success) + ':' + (Date.now() - t0); }""", ED)
     hoja = [u for u in RED['gurl'] if 'updateAtencionDesdeAzure' in u]
     ok('Editar atencion: va a Azure y NO espera a Google (ni pide syncAtencionAzure)', r.startswith('azure:true:') and AZE['llamadas'] == ['editar'] and 'updateAtencion' not in RED['google'] and 'syncAtencionAzure' not in RED['google'], r + ' | azure: ' + ','.join(AZE['llamadas']) + ' | google: ' + ','.join(RED['google']))
-    ok('Editar atencion: la hoja se actualiza en 2do plano (una vez, mismo N°)', len(hoja) == 1 and '"nro":4242' in hoja[0] and '"estado":"FINALIZADO"' in hoja[0], str(len(hoja)) + ' ' + (hoja[0][-160:] if hoja else ''))
+    ok('Editar atencion: ya NO se copia a la hoja de Google (_SIN_COPIA_HOJA_V1, todo en Supabase)', len(hoja) == 0, str(len(hoja)) + ' ' + (hoja[0][-160:] if hoja else ''))
     ok('Editar atencion: Azure no recibe "action" y si recibe rol/usuario', AZE['cuerpos'] and '"action"' not in AZE['cuerpos'][0] and '"usuario":"jtimoteo"' in AZE['cuerpos'][0], (AZE['cuerpos'][0][:160] if AZE['cuerpos'] else ''))
     pag.wait_for_timeout(300)
     trf = [json.loads(x) for x in RED.get('trf', []) if x]
@@ -886,7 +886,7 @@ with sync_playwright() as pw:
     RED['google'].clear(); AZE['llamadas'].clear()
     r = pag.evaluate(CARRERA, {'action': 'updateAtencion', 'nro': 500, 'estado': 'FINALIZADO', 'usuario': 'sprueba', 'rol': 'supervisor'})
     pag.wait_for_timeout(1500)
-    ok('Supervisor: editar -> guarda en Azure y copia a la hoja en 2do plano (_EDIT_AZURE_PRIMERO_V1)', r['r'] == 'OK' and AZE['llamadas'] == ['editar'] and 'updateAtencionDesdeAzure' in RED['google'] and 'updateAtencion' not in RED['google'], r['r'] + ' | azure: ' + ','.join(AZE['llamadas']) + ' | red: ' + ','.join(RED['google']))
+    ok('Supervisor: editar -> guarda en Supabase y ya NO copia a la hoja (_SIN_COPIA_HOJA_V1)', r['r'] == 'OK' and AZE['llamadas'] == ['editar'] and 'updateAtencionDesdeAzure' not in RED['google'] and 'updateAtencion' not in RED['google'], r['r'] + ' | azure: ' + ','.join(AZE['llamadas']) + ' | red: ' + ','.join(RED['google']))
     RED['google'].clear()
     r = pag.evaluate("""async () => { if (typeof _chequearHistorialDNI!=='function') return 'SIN FUNCION';
       await Promise.race([_chequearHistorialDNI('12345678'), new Promise(z=>setTimeout(z,8000))]); return 'OK'; }""")
