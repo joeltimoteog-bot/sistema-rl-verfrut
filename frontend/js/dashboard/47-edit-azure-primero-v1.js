@@ -33,6 +33,8 @@ function azure(cuerpo, ms) {
 }
 /* copia a la hoja (respaldo), en 2do plano: el usuario no espera */
 function hoja(b, intento) {
+  /* _SIN_COPIA_HOJA_V1 (07-dic-2026): la edicion ya NO se copia a la hoja de Google (todo en Supabase). Volver: localStorage.rl_copia_hoja = 'on' */
+  if (!(function () { try { return localStorage.getItem('rl_copia_hoja') === 'on'; } catch (e) { return false; } })()) return;
   var fila = Object.assign({}, b, { action: 'updateAtencionDesdeAzure' });
   Promise.resolve(previo.call(window, fila)).then(function (r) {
     if (!(r && r.success)) throw new Error((r && r.error) || 'sin respuesta');

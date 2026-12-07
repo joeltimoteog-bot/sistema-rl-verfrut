@@ -64,7 +64,9 @@ window.apiPost = function (b) {
         var fila = Object.assign({}, b, { action: 'saveAtencionDesdeAzure', nro: j.nro, fecha_atencion: j.fecha_atencion || b.fecha_atencion,
           hora_inicio: j.hora_inicio || b.hora_inicio, estado: j.estado || b.estado, parentesco: j.parentesco, nro_licencia: j.nro_licencia });
         delete fila.client_id;
-        Promise.resolve(previo.call(self, fila)).catch(function () {});   // la hoja, en 2do plano (la red de seguridad cubre si falla)
+        /* _SIN_COPIA_HOJA_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): la atencion ya NO se copia a la hoja de Google.
+           Las estadisticas y los correos ya leen Supabase. Volver a copiar en un navegador: localStorage.rl_copia_hoja = 'on' */
+        if ((function () { try { return localStorage.getItem('rl_copia_hoja') === 'on'; } catch (e) { return false; } })()) Promise.resolve(previo.call(self, fila)).catch(function () {});   // la hoja, en 2do plano
       } catch (e) {}
       console.log('[_AT_AZURE_PRIMERO_V1] guardada en Supabase N° ' + j.nro + (j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : '') + ' en ' + (Date.now() - _t0) + ' ms');
       /* _GUARDAR_RAPIDO_V1: los guardados de mas de 2,5 s quedan en LOG_ERRORES (saludHoy muestra cuanto tarda guardar) */
