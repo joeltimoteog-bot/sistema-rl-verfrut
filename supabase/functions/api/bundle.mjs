@@ -69061,7 +69061,106 @@ var require_cumpl_db = __commonJS({
       return listo;
     }
     var CLAVES = ["casos", "config", "usuarios", "sups", "restricc", "constantes"];
-    module.exports = { asegurarTablas, CLAVES };
+    /* _CUMPL_BASE_SB_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): casos, usuarios y supervisores de campo del
+       cumplimiento se arman desde las tablas de Supabase (rl.casos, rl.usuarios) con las mismas reglas del Apps Script
+       (cumplLeerCasos_, cumplUsuarios_, getSupervisoresCasos) y ya no desde la copia que enviaba cumplSyncProgramado.
+       Interruptor: rl.cv_estado clave 'cumpl_base_sb' = '1' (sin esa fila: todo igual que antes). Si algo falla, se usa la copia. */
+    var _baseSw = { t: 0, v: false }, _baseMem = { t: 0, v: null };
+    async function baseActiva() {
+      if (Date.now() - _baseSw.t < 15e3) return _baseSw.v;
+      let v = _baseSw.v;
+      try {
+        const r = await require_db().pgDirecto().query("SELECT valor::text AS v FROM rl.cv_estado WHERE clave = 'cumpl_base_sb' LIMIT 1");
+        v = !!(r.rows && r.rows[0] && String(r.rows[0].v).trim() === "1");
+      } catch (e) {
+      }
+      _baseSw = { t: Date.now(), v };
+      return v;
+    }
+    async function baseSupabase() {
+      if (_baseMem.v && Date.now() - _baseMem.t < 15e3) return _baseMem.v;
+      const pg = require_db().pgDirecto();
+      const L = (c) => "coalesce(to_char((" + c + " AT TIME ZONE 'UTC') AT TIME ZONE 'America/Lima', 'YYYY-MM-DD'), '')";
+      const T = (c) => "coalesce(" + c + "::text, '')";
+      const B = (c) => "btrim(coalesce(" + c + "::text, ''))";
+      const rc = (await pg.query("SELECT nro, " + L("fecha_reg") + " AS fecha_registro, " + T("dni") + " AS dni, " + T("nombre") + " AS nombre, " + T("empresa") + " AS empresa, " + T("sector") + " AS sector, " + B("supervisor") + " AS supervisor, " + T("motivo") + " AS motivo, " + T("motivo_extra") + " AS motivo_extra, " + L("fecha_reporte") + " AS fecha_reporte, " + L("fecha_limite") + " AS fecha_limite, " + T("estado") + " AS estado, " + B("enlace_informe") + " AS enlace_informe, " + B("enlace_reporte") + " AS enlace_reporte, " + B("registrado_por") + " AS registrado_por, " + T("gravedad") + " AS gravedad, upper(" + T("estado_gestion") + ") AS estado_gestion, left(" + T("fecha_cierre") + ", 10) AS fecha_cierre, left(" + T("fecha_envio_informe") + ", 10) AS fecha_envio_informe FROM rl.casos WHERE nro IS NOT NULL OR " + T("dni") + " <> '' ORDER BY fila")).rows;
+      const casos = rc.map((x) => ({ nro: x.nro === null || x.nro === void 0 ? "" : x.nro, fecha_registro: x.fecha_registro, dni: x.dni, nombre: x.nombre, empresa: x.empresa,
+        sector: x.sector, supervisor: x.supervisor, motivo: x.motivo, motivo_extra: x.motivo_extra, fecha_reporte: x.fecha_reporte, fecha_limite: x.fecha_limite, estado: x.estado,
+        enlace_informe: x.enlace_informe, enlace_reporte: x.enlace_reporte, registrado_por: x.registrado_por, gravedad: x.gravedad, estado_gestion: x.estado_gestion,
+        fecha_cierre: x.fecha_cierre, fecha_envio_informe: x.fecha_envio_informe }));
+      const ru = (await pg.query("SELECT " + B("id_sistema") + " AS ids, lower(" + B("usuario") + ") AS usuario, " + B("nombre") + " AS nombre, lower(" + B("rol") + ") AS rol, " + B("empresa") + " AS empresa, (coalesce(activo::int, 0) = 1 AND coalesce(eliminado::int, 0) = 0) AS activo, " + B("correo") + " AS correo, " + B("cargo") + " AS cargo, " + B("sector") + " AS sector FROM rl.usuarios WHERE " + B("usuario") + " <> '' ORDER BY fecha_creacion NULLS FIRST, id_sistema")).rows;
+      if (!ru.length) throw new Error("rl.usuarios vacia");
+      const usuarios = ru.map((x) => ({ usuario: x.usuario, nombre: x.nombre, rol: x.rol, empresa: x.empresa, activo: !!x.activo, correo: x.correo, cargo: x.cargo, sector: x.sector }));
+      const sups = ru.filter((x) => {
+        const sec = String(x.sector).toUpperCase(), car = String(x.cargo).toUpperCase();
+        return x.ids !== "" && x.nombre !== "" && x.activo && x.rol === "supervisor" && sec !== "BIENESTAR SOCIAL" && sec !== "RECLUTAMIENTO" &&
+          (car.indexOf("SUPERVISOR") >= 0 || car.indexOf("ASISTENTE DE RELACIONES") >= 0) && x.usuario !== "smiranda";
+      }).map((x) => x.nombre).sort();
+      const v = { casos, usuarios, sups };
+      _baseMem = { t: Date.now(), v };
+      return v;
+    }
+    /* misma consulta de siempre a dbo.CUMPL_Datos; con el interruptor encendido, casos/usuarios/sups salen de Supabase */
+    async function leerCon(pool, texto) {
+      const r = await pool.request().query(texto);
+      try {
+        if (!await baseActiva()) return r;
+        const B = await baseSupabase();
+        const solo = !/SELECT clave/.test(texto) && /clave = 'usuarios'/.test(texto) ? "usuarios" : null;
+        (r.recordset || []).forEach((f) => {
+          const k = solo || f.clave;
+          if (B[k] !== void 0) f.datos = JSON.stringify(B[k]);
+        });
+      } catch (e) {
+        console.warn("[cumpl-db] _CUMPL_BASE_SB_V1 se usa la copia de siempre: " + e.message);
+      }
+      return r;
+    }
+    function _canon(x) {
+      if (Array.isArray(x)) return "[" + x.map(_canon).join(",") + "]";
+      if (x && typeof x === "object") return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + _canon(x[k])).join(",") + "}";
+      return JSON.stringify(x === void 0 ? null : x);
+    }
+    /* solo lee: compara la copia del Apps Script contra lo armado desde Supabase (solo conteos y nombres de campo) */
+    async function compararBase(pool) {
+      const r = await pool.request().query("SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('casos','usuarios','sups')");
+      const G = {};
+      r.recordset.forEach((f) => {
+        G[f.clave] = JSON.parse(f.datos);
+      });
+      _baseMem = { t: 0, v: null };
+      const S = await baseSupabase();
+      function lista(g, s, clave) {
+        g = g || [];
+        s = s || [];
+        const kg = g.map((x) => String(x[clave])), ks = s.map((x) => String(x[clave]));
+        const mg = {};
+        g.forEach((x) => {
+          mg[String(x[clave])] = x;
+        });
+        const campos = {};
+        let iguales = 0;
+        s.forEach((x) => {
+          const y = mg[String(x[clave])];
+          if (!y) return;
+          let ok = true;
+          Object.keys(Object.assign({}, x, y)).forEach((k) => {
+            if (_canon(x[k]) !== _canon(y[k])) {
+              campos[k] = (campos[k] || 0) + 1;
+              ok = false;
+            }
+          });
+          if (ok) iguales++;
+        });
+        return { google: g.length, supabase: s.length, iguales, solo_google: kg.filter((k) => ks.indexOf(k) < 0).length,
+          solo_supabase: ks.filter((k) => kg.indexOf(k) < 0).length,
+          mismo_orden: kg.filter((k) => ks.indexOf(k) >= 0).join("|") === ks.filter((k) => kg.indexOf(k) >= 0).join("|"),
+          campos_distintos: campos, identico: _canon(g) === _canon(s) };
+      }
+      return { success: true, interruptor: await baseActiva(), casos: lista(G.casos, S.casos, "nro"), usuarios: lista(G.usuarios, S.usuarios, "usuario"),
+        sups: { google: (G.sups || []).length, supabase: S.sups.length, identico: _canon(G.sups || []) === _canon(S.sups) } };
+    }
+    module.exports = { asegurarTablas, CLAVES, leerCon, compararBase, baseActiva };
   }
 });
 
@@ -70202,7 +70301,7 @@ var require_cumpl_guardar = __commonJS({
             await tx.rollback();
             return rechazo("La justificaci\xF3n debe tener al menos 10 caracteres.");
           }
-          const ub = await pool.request().query("SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
+          const ub = await require_cumpl_db().leerCon(pool, "SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
           const lista = ub.recordset.length ? JSON.parse(ub.recordset[0].datos) : [];
           const u = usuarioPor(lista, usuario) || { usuario: usr(usuario), nombre: "" };
           const hoy = hoyYmd(ms), dias = parseInt(b.dias_retraso, 10) || 0;
@@ -70313,7 +70412,7 @@ var require_cumpl_guardar = __commonJS({
             filas.push(nuevaF);
             i = filas.length - 1;
           }
-          const ub = await pool.request().query("SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
+          const ub = await require_cumpl_db().leerCon(pool, "SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
           const lista = ub.recordset.length ? JSON.parse(ub.recordset[0].datos) : [];
           const p = limaPartes(ms);
           const r = MOTOR.ausAplicar(MOTOR.ausParse(S(filas[i][1] === void 0 ? "" : filas[i][1])), Object.assign({}, b, { id_nuevo: clave || String(ms) }), lista, hoyYmd(ms), hoyYmd(ms) + " " + p2(p.h) + ":" + p2(p.mi), u);
@@ -70546,7 +70645,7 @@ var require_kpi_eti = __commonJS({
       ]);
       const rlUsu = {};
       try {
-        const r = await pool.request().query("SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
+        const r = await require_cumpl_db().leerCon(pool, "SELECT datos FROM dbo.CUMPL_Datos WHERE clave = 'usuarios'");
         JSON.parse(r.recordset[0].datos).forEach((u) => {
           if (u && u.usuario) rlUsu[String(u.usuario).trim().toLowerCase()] = u;
         });
@@ -71771,7 +71870,7 @@ var require_kpi_db = __commonJS({
     var limaYmd = (d) => d ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(d) : "";
     async function datosCumpl(pool) {
       await cumplDb.asegurarTablas(pool);
-      const r = await pool.request().query("SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('casos','config','usuarios','sups','restricc','constantes')");
+      const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('casos','config','usuarios','sups','restricc','constantes')");
       const D = {};
       r.recordset.forEach((f) => {
         D[f.clave] = JSON.parse(f.datos);
@@ -72172,7 +72271,7 @@ var require_cumpl = __commonJS({
       if (cache.D && Date.now() - cache.t < CACHE_MS && cache.marcaW === marcaW) return cache;
       await cumplDb.asegurarTablas(pool);
       await cvDb.asegurarTablas(pool);
-      const r = await pool.request().query("SELECT clave, datos FROM dbo.CUMPL_Datos");
+      const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos");
       const D = {};
       r.recordset.forEach((f) => {
         D[f.clave] = JSON.parse(f.datos);
@@ -72368,6 +72467,10 @@ var require_cumpl_importar = __commonJS({
           return;
         }
         const b = req.body || {};
+        if (b.comparar === true) {
+          context.res = { status: 200, body: await require_cumpl_db().compararBase(pool) };
+          return;
+        }
         const faltan = CLAVES.filter((k) => b[k] === void 0 || b[k] === null);
         if (faltan.length) throw new Error("Faltan datos: " + faltan.join(", "));
         if (!Array.isArray(b.casos) || !Array.isArray(b.usuarios) || !Array.isArray(b.sups) || !Array.isArray(b.restricc)) throw new Error("Formato invalido");
@@ -72409,7 +72512,7 @@ var require_cv = __commonJS({
       if (!ausCache.v || Date.now() - ausCache.t > 3e4) {
         let raw2 = {}, usuarios2 = [];
         try {
-          const r = await pool.request().query("SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('usuarios', 'config')");
+          const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('usuarios', 'config')");
           r.recordset.forEach((f) => {
             const d = JSON.parse(f.datos);
             if (f.clave === "usuarios") usuarios2 = d;
