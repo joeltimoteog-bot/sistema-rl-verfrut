@@ -82010,6 +82010,89 @@ var require_mod = __commonJS({
       resp: { crear: null, acciones: { getResponsablesEnRango: "getResponsablesEnRango" } }
       /* _RESP_AZURE_V1 (06-oct) */
     };
+    /* _MOD_TABLAS_SB_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): la lista de supervisores (getSupervisores), los motivos
+       de casos (getMotivosCasos) y las fusiones de Estadisticas Admin salen de las tablas de Supabase (dbo.Supervisores,
+       dbo.Casos_Motivos, dbo.Fusiones_Buses) y ya no de la foto que sube modSyncProgramado desde las hojas.
+       Interruptor: rl.cv_estado 'mod_tablas_sb' = '1' (sin esa fila: todo igual que antes). Si algo falla: la foto de siempre. */
+    var _mtSw = { t: 0, v: false };
+    async function modTablasActivo(pool) {
+      if (Date.now() - _mtSw.t < 15e3) return _mtSw.v;
+      let v = _mtSw.v;
+      try {
+        const r = await pool.request().query("SELECT valor FROM dbo.CV_Estado WHERE clave = 'mod_tablas_sb'");
+        v = !!(r.recordset.length && String(r.recordset[0].valor).trim() === "1");
+      } catch (e) {
+      }
+      _mtSw = { t: Date.now(), v };
+      return v;
+    }
+    async function supDesdeTabla(pool, accion) {
+      const SUPm = require_sup_guardar();
+      if (!await SUPm.encendido(pool)) return null;
+      const T = await TH.leer(pool, accion === "getSupervisores" ? SUPm.K_SUP : SUPm.K_MOT);
+      if (!T) return null;
+      return accion === "getSupervisores" ? SUPm.getSupervisores(T) : SUPm.getMotivosCasos(T);
+    }
+    /* misma regla que _estAdmFilas_ del Apps Script: [supervisor, estado, total de trabajadores, mes, anio] de Fusiones_Buses */
+    async function fusDesdeTabla(pool) {
+      const T = await TH.leer(pool, "fus_buses");
+      if (!T) return null;
+      const tx = (v) => esDsd(v) ? v.$s : String(v || "");
+      const mesAnio = (v) => {
+        if (!v) return [0, 0];
+        const d = esDsd(v) ? v.$d ? new Date(v.$d) : null : new Date(v);
+        if (!d || isNaN(d.getTime())) return [0, 0];
+        const l = new Date(d.getTime() - 5 * 36e5);
+        return [l.getUTCMonth() + 1, l.getUTCFullYear()];
+      };
+      const out = [];
+      T.filas.forEach((r) => {
+        if (!r[0]) return;
+        const ma = mesAnio(r[1]);
+        const t = parseInt(esDsd(r[12]) ? r[12].$s : r[12] || 0);
+        out.push([tx(r[5]).trim(), tx(r[27]).toUpperCase(), isNaN(t) ? null : t, ma[0], ma[1]]);
+      });
+      return out;
+    }
+    function _mtCanon(x) {
+      if (Array.isArray(x)) return "[" + x.map(_mtCanon).join(",") + "]";
+      if (x && typeof x === "object") return "{" + Object.keys(x).filter((k) => k !== "fuente").sort().map((k) => JSON.stringify(k) + ":" + _mtCanon(x[k])).join(",") + "}";
+      return JSON.stringify(x === void 0 ? null : x);
+    }
+    /* solo lee: compara la foto de Google contra lo que sale de las tablas (solo conteos y nombres de campo) */
+    async function modTablasComparar(pool) {
+      const r = await pool.request().query("SELECT modulo, clave, datos FROM dbo.MOD_Datos WHERE (modulo = 'sup' AND clave = 'getSupervisores') OR (modulo = 'casosaux' AND clave = 'getMotivosCasos') OR (modulo = 'estadm' AND clave = 'filas')");
+      const G = {};
+      r.recordset.forEach((x) => {
+        G[x.modulo] = JSON.parse(x.datos);
+      });
+      const sS = await supDesdeTabla(pool, "getSupervisores"), sM = await supDesdeTabla(pool, "getMotivosCasos"), sF = await fusDesdeTabla(pool);
+      function lista(g, s) {
+        g = Array.isArray(g) ? g : [];
+        s = Array.isArray(s) ? s : [];
+        const campos = {};
+        let iguales = 0;
+        for (let i = 0; i < Math.max(g.length, s.length); i++) {
+          const a = g[i], b = s[i];
+          if (_mtCanon(a) === _mtCanon(b)) {
+            iguales++;
+            continue;
+          }
+          if (a && b && typeof a === "object" && !Array.isArray(a)) Object.keys(Object.assign({}, a, b)).forEach((k) => {
+            if (k !== "fuente" && _mtCanon(a[k]) !== _mtCanon(b[k])) campos[k] = (campos[k] || 0) + 1;
+          });
+          else if (Array.isArray(a) && Array.isArray(b)) a.forEach((v, k) => {
+            if (_mtCanon(v) !== _mtCanon(b[k])) campos["col" + k] = (campos["col" + k] || 0) + 1;
+          });
+        }
+        const ms = (arr) => arr.map(_mtCanon).sort().join("\n");
+        return { google: g.length, supabase: s.length, iguales_misma_posicion: iguales, mismo_contenido: ms(g) === ms(s), campos_distintos: campos, identico: _mtCanon(g) === _mtCanon(s) };
+      }
+      return { success: true, interruptor: await modTablasActivo(pool),
+        supervisores: sS ? lista((G.sup || {}).data, sS.data) : { error: "tabla de supervisores no disponible" },
+        motivos: sM ? lista((G.casosaux || {}).data, sM.data) : { error: "tabla de motivos no disponible" },
+        fusiones: sF ? lista((G.estadm || {}).fus, sF) : { error: "tabla de fusiones no disponible" } };
+    }
     var cache = {};
     async function datos(modulo, sd) {
       const pool = await getPool();
@@ -82018,6 +82101,15 @@ var require_mod = __commonJS({
       let ver = (v.recordset[0].v || "") + "#" + v.recordset[0].n;
       if (TABLAS[modulo]) ver += "#" + await TH.marcas(pool, TABLAS[modulo]);
       if (modulo === "horas") ver += "#p" + Math.floor(Date.now() / 6e5);
+      let fusTabla = false;
+      if (modulo === "estadm") {
+        try {
+          fusTabla = await modTablasActivo(pool);
+          ver += "#t" + (fusTabla ? await TH.marcas(pool, ["fus_buses"]) : "0");
+        } catch (eMt) {
+          fusTabla = false;
+        }
+      }
       const kSd = modulo + (sd ? "|" + sd.modo : "");
       if (sd) ver += "#s" + sd.firma;
       const c = cache[kSd];
@@ -82032,6 +82124,14 @@ var require_mod = __commonJS({
           D._tablas = await desdeTablas(pool, modulo, D, sd);
         } catch (e) {
           D._tablas = false;
+        }
+      }
+      if (fusTabla && D.filas && typeof D.filas === "object") {
+        try {
+          const fT = await fusDesdeTabla(pool);
+          if (fT) D.filas = Object.assign({}, D.filas, { fus: fT });
+        } catch (eF) {
+          console.warn("[mod] _MOD_TABLAS_SB_V1 fusiones: se usa la foto: " + eF.message);
         }
       }
       if ((M.CLAVES[modulo] || []).some((k) => D[k] === void 0)) return null;
@@ -82107,6 +82207,18 @@ var require_mod = __commonJS({
     };
     async function atender(context, req) {
       const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
+      if (modulo === "tablas" && accion === "comparar") {
+        if (!req._interno) {
+          context.res = { status: 403, body: { success: false, error: "Solo interno" } };
+          return;
+        }
+        try {
+          context.res = { status: 200, body: await modTablasComparar(await getPool()) };
+        } catch (eC) {
+          context.res = { status: 500, body: { success: false, error: eC.message } };
+        }
+        return;
+      }
       /* _CESES_V1 (29-nov-2026): modulo Finiquitos y suspensiones (solo consulta). Su acceso lo decide shared/mod-ces.js:
          solo jtimoteo y quien tenga encendida la casilla navCeses. El usuario es el del token verificado. */
       if (modulo === "ces") {
@@ -82193,6 +82305,28 @@ var require_mod = __commonJS({
           out2.fuente = "azure";
           context.res = { status: 200, body: out2 };
           return;
+        }
+        if (modulo === "sup" && accion === "getSupervisores" || modulo === "casosaux" && accion === "getMotivosCasos") {
+          try {
+            const poolT = await getPool();
+            if (await modTablasActivo(poolT)) {
+              const out3 = await supDesdeTabla(poolT, accion);
+              if (out3) {
+                if (accion === "getSupervisores" && Array.isArray(out3.data)) {
+                  try {
+                    await require_padron_personas().aplicar(out3.data);
+                    out3.padron = out3.data._padron || null;
+                  } catch (eP) {
+                  }
+                }
+                out3.fuente = "azure";
+                context.res = { status: 200, body: out3 };
+                return;
+              }
+            }
+          } catch (eT) {
+            context.log.warn("[mod] _MOD_TABLAS_SB_V1 " + modulo + ": se usa la foto: " + eT.message);
+          }
         }
         const m = await datos(modulo, sd);
         if (!m) {
