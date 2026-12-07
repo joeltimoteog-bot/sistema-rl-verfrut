@@ -1657,12 +1657,16 @@ function esc(s) {
   });
 }
 
-function post(cuerpo) {
+function postGoogle(cuerpo) {
   return fetch(API_H, { method: 'POST', body: JSON.stringify(cuerpo),
                         headers: { 'Content-Type': 'text/plain' } })
     .then(function (r) { return r.json(); })
     .catch(function () { return { success: false, error: 'Sin conexión con el servidor' }; });
 }
+/* _MON_HOR_SB_V1 (07-dic-2026): este bloque es cerrado y hor-azure.js no podia envolver su post: el panel de Horarios iba
+   directo a Google (cerrado desde el 07-dic). Ahora post pasa por window.post, que hor-azure.js envuelve (Supabase primero). */
+window.post = postGoogle;
+function post(cuerpo) { return (typeof window.post === 'function' ? window.post : postGoogle)(cuerpo); }
 
 function aviso(tipo, msg) {
   var el = $h('horAlerta'); if (!el) return;
