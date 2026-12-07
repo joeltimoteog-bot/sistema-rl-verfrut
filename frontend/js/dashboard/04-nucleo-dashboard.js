@@ -5434,11 +5434,7 @@ async function consultarDNI() {
         '<div class="empty" style="text-align:left">' +
         '<div style="font-size:15px;margin-bottom:6px">No se encontraron atenciones con esos filtros.</div>' +
         '<div style="font-size:12.5px;color:#475569;margin-bottom:12px">' +
-        'La busqueda se hizo en Supabase y respondio al instante. Los registros mas antiguos ' +
-        'podrian estar solo en la hoja de calculo.</div>' +
-        '<button class="btn" onclick="window._forzarHoja=true;consultarDNI();">' +
-        'Buscar tambien en la hoja de calculo</button>' +
-        '<div style="font-size:12px;color:#b45309;margin-top:8px">Esa busqueda puede demorar varios minutos.</div>' +
+        'La busqueda se hizo en Supabase, que tiene todo el historial (2024, 2025 y 2026).</div>' +   /* _DNI_SOLO_SB_V1 (07-dic-2026): ya no hay boton para buscar en la hoja de Google */
         '</div>';
       return;
     }

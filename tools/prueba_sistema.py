@@ -934,7 +934,7 @@ with sync_playwright() as pw:
     ok('Supervisor con Supabase caido: NO usa la hoja de Google (_AT_LISTA_SB_V1)', 'getAtencionesOptimizado' not in RED['google'], ','.join(sorted(set(RED['google']))))
     RED['google'].clear()
     r = pag.evaluate("""async () => { await Promise.race([_chequearHistorialDNI('12345678'), new Promise(z=>setTimeout(z,8000))]); return 'OK'; }""")
-    ok('Supervisor con Azure caido: historial DNI usa la hoja', 'consultaDNI' in RED['google'], ','.join(RED['google']))
+    ok('Supervisor con Supabase caido: historial DNI NO usa la hoja de Google (_DNI_SOLO_SB_V1)', 'consultaDNI' not in RED['google'], ','.join(RED['google']))
     ok('Supervisor con Azure caido: sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     AZ_CAIDO['si'] = False
     pag.close(); ctxS.close()
