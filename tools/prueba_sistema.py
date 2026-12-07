@@ -396,7 +396,8 @@ with sync_playwright() as pw:
         r = pag.evaluate(CARRERA, {'action': acc, 'dni': '12345678', 'nombre': 'PRUEBA', 'nro': 1, 'x': acc})
         ok('Dashboard guardar ' + acc, r['r'] == 'OK', f"{r['r']} {r['ms']} ms")
     for acc in ['getAtenciones', 'getCasos', 'getVisitas', 'cumplPendientes', 'getUsuarios']:
-        r = pag.evaluate(CARRERA, {'action': acc, 'usuario': 'jtimoteo', 'rol': 'administrador'})
+        # _LECTURAS_SB_V1: casos, visitas y usuarios se leen con apiGet (como en la pantalla): por apiPost irian a Google, que ya esta cerrado
+        r = pag.evaluate(CARRERA.replace('apiPost(b)', 'apiGet(b)') if acc in ('getCasos', 'getVisitas', 'getUsuarios') else CARRERA, {'action': acc, 'usuario': 'jtimoteo', 'rol': 'administrador'})
         ok('Dashboard leer ' + acc, r['r'] == 'OK', f"{r['r']} {r['ms']} ms")
     # ── Casos y Visitas desde Azure ──
     pre = [u for u in RED['gurl'] if 'getPreloadOptimizado' in u]
@@ -464,8 +465,8 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => { const d = await apiGet({action:'getCasos', empresa:'', motivo:'', usuario:'jtimoteo', rol:'administrador'}); return (d && d.fuente) + ':' + (d && d.data ? d.data.length : -1); }""")
     ok('Casos/Visitas: la lista de casos sale de Azure', r == 'azure:2' and 'getCasos' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CV['caido'] = True; RED['google'].clear()
-    r = pag.evaluate("""async () => { const d = await apiGet({action:'getVisitas', empresa:'', mes:''}); return d && d.success ? 'OK' : 'ERROR'; }""")
-    ok('Casos/Visitas: con Azure caido, las visitas salen de la hoja', r == 'OK' and 'getVisitas' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    r = pag.evaluate("""async () => { const d = await apiGet({action:'getVisitas', empresa:'', mes:''}); return d && d.success ? 'OK' : 'ERROR ' + (d && d.error); }""")
+    ok('Casos/Visitas: con Supabase caido las visitas NO salen de la hoja y se avisa (_LECTURAS_SB_V1)', r.startswith('ERROR El servidor no respond') and 'getVisitas' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CV['caido'] = False
     # ── Consultas simples desde Azure ──
     RED['google'].clear(); MODX['llamadas'].clear()
@@ -774,7 +775,7 @@ with sync_playwright() as pw:
     for modo in ('caido', '503'):
         CUMPL['modo'] = modo; RED['google'].clear()
         r = pag.evaluate(CARRERA, {'action': 'cumplPendientes', 'usuario': 'jtimoteo', 'rol': 'administrador'})
-        ok('Cumplimiento: con Azure ' + modo + ', se usa Google', r['r'] == 'OK' and 'cumplPendientes' in RED['google'], r['r'] + ' ' + str(r['ms']) + ' ms | google: ' + ','.join(RED['google']))
+        ok('Cumplimiento: con Supabase ' + modo + ', NO se usa Google y se avisa (_LECTURAS_SB_V1)', r['r'].startswith('ERROR El servidor no respond') and 'cumplPendientes' not in RED['google'], r['r'] + ' ' + str(r['ms']) + ' ms | google: ' + ','.join(RED['google']))
     CUMPL['modo'] = 'ok'
     CUMPLW['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'cumplJustificar', 'usuario': 'jtimoteo', 'nro': 1, 'justificacion': 'prueba de justificacion'})
@@ -790,7 +791,7 @@ with sync_playwright() as pw:
        r['r'] + ' | azure: ' + ','.join(ACC['llamadas']) + ' | copia hoja: ' + str(len(copia)))
     ACC['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'permisosListar', 'usuario': 'jtimoteo', 'rol': 'administrador'})
-    ok('Acceso: con Azure caido, los permisos salen de la hoja', r['r'] == 'OK' and 'permisosListar' in RED['google'], r['r'] + ' ' + str(r['ms']) + ' ms')
+    ok('Acceso: con Supabase caido los permisos NO salen de la hoja y se avisa (_LECTURAS_SB_V1)', r['r'].startswith('ERROR El servidor no respond') and 'permisosListar' not in RED['google'], r['r'] + ' ' + str(r['ms']) + ' ms')
     ACC['modo'] = '403'; RED['google'].clear(); RED['gurl'].clear()
     r = pag.evaluate(CARRERA, {'action': 'permisosGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'usuarioObjetivo': 'x', 'modulos': {'navAt': True}})
     g = [u for u in RED['gurl'] if 'permisosGuardar' in u]
@@ -1265,7 +1266,7 @@ with sync_playwright() as pw:
     ok('Evaluacion 360: apagado (503) -> NO va a Google (y no vuelve a preguntar a Supabase por 5 min)', E360G['llamadas'] == ['503'] and RED['google'].count('saveEvaluacion360') == 0, 'azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
     E360G['modo'] = 'ok'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiGet({action:'getEvaluaciones360', empresa:'AMBAS'}); return d && d.success; }""")
-    ok('Evaluacion 360: la lista sigue saliendo de Google', r is True and 'getEvaluaciones360' in RED['google'], ','.join(RED['google']))
+    ok('Evaluacion 360: la lista sale de Supabase y NO de Google (_LECTURAS_SB_V1)', r is True and 'getEvaluaciones360' in E360G['llamadas'] and 'getEvaluaciones360' not in RED['google'], 'azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

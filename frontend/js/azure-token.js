@@ -87,7 +87,11 @@
      horariosListar, getVisitas, permisosListar, cumplPendientes. */
   var SG_CERRADAS = { buscarTrabajador: 1, horasListar: 1, horasResumenIndividual: 1, horasResumenGeneral: 1, horasListarMotivos: 1,
     listarCapacitaciones: 1, estadisticasCapacitaciones: 1, exportarCapacitaciones: 1, getFusiones: 1, getSolicitudes: 1, getMotivosCasos: 1,
-    getSupervisores: 1, getEstadisticasAdmin: 1, getSolicitudesAcceso: 1, getResponsablesEnRango: 1 };
+    getSupervisores: 1, getEstadisticasAdmin: 1, getSolicitudesAcceso: 1, getResponsablesEnRango: 1,
+    /* _LECTURAS_SB_V1 (07-dic-2026): estas lecturas ya salen de Supabase en todas las paginas que las usan (dashboard, Gestion de usuarios,
+       Evaluacion 360, horas, monitor): sin respaldo en Google */
+    getUsuarios: 1, getCasos: 1, getVisitas: 1, getEvaluaciones360: 1, cumplPanel: 1, cumplPendientes: 1, horariosListar: 1,
+    permisosListar: 1, accesoHorarioListar: 1, accesoHorarioDeUsuario: 1 };
   var SG_MSG = 'El servidor no respondió. Revisa tu conexión e intenta de nuevo en unos segundos.';
   /* _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026, decision de Joel: "la base principal es Supabase y desde ahi debe manejarse todo"):
      estas ESCRITURAS ya se guardan primero en Supabase; si Supabase no responde ya NO se guardan por Google (la hoja ya no es la

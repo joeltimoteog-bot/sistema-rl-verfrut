@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=15"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=16"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
@@ -658,5 +658,6 @@ window.onload = function() {
 </script>
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
 <script src="../js/usr-editar.js?v=6"></script>   <!-- _USR_EDITAR_V1 (20-nov): editar nombre, rol y empresa en Gestion de Usuarios (solo jtimoteo) -->
+<script src="../js/lecturas-supabase.js?v=1"></script>  <!-- _LECTURAS_SB_V1 (07-dic-2026): usuarios, casos, visitas y E360 desde Supabase (sin Google) -->
 </body>
 </html>
