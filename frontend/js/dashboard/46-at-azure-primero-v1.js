@@ -41,12 +41,26 @@ function azure(b, clave, ms) {
   }, function (e) { clearTimeout(reloj); throw e; });
 }
 var enCurso = {}, apagadoHasta = 0;
+/* _AT_SOLO_SUPABASE_V1 (07-dic-2026, decision de Joel: "esperar en el equipo y reenviar a Supabase"): si Supabase no responde,
+   la atencion YA NO se guarda por Google: queda en este equipo (aviso de pendientes de _ATGUARDA_V1) y se reenvia sola a
+   Supabase. Volver al respaldo por Google en un navegador: localStorage.rl_at_respaldo_google = 'on' */
+function googleRespaldo() { try { return localStorage.getItem('rl_at_respaldo_google') === 'on'; } catch (e) { return false; } }
+/* reenvio de una atencion pendiente directo a Supabase (lo usa _ATGUARDA_V1). {_red:true} = reintentar despues */
+window._atGuardarSupabase = function (b, ms) {
+  try { if (!sessionStorage.getItem('rl_token')) return Promise.resolve({ _red: true, error: 'sin sesion' }); } catch (e) { return Promise.resolve({ _red: true }); }
+  var clave; try { clave = b.client_id || huella(b); } catch (e) { return Promise.resolve({ _red: true }); }
+  return azure(b, clave, ms || 20000).then(function (r) {
+    if (r && r.status === 200 && r.j && r.j.success && r.j.nro) return r.j;
+    if (r && r.status === 400 && r.j) return Object.assign({ success: false }, r.j);   /* el servidor rechazo el dato: no se reintenta */
+    return { _red: true, status: r && r.status, error: (r && r.j && r.j.error) || '' };
+  }, function () { return { _red: true }; });
+};
 var previo = window.apiPost;
 if (typeof previo !== 'function') return;
 window.apiPost = function (b) {
   var sinSesion = true;
   try { sinSesion = !sessionStorage.getItem('rl_token'); } catch (e) {}
-  if (!b || b.action !== 'saveAtencion' || sinSesion || Date.now() < apagadoHasta) return previo.apply(this, arguments);
+  if (!b || b.action !== 'saveAtencion' || sinSesion || (googleRespaldo() && Date.now() < apagadoHasta)) return previo.apply(this, arguments);   /* _AT_SOLO_SUPABASE_V1: sin respaldo por Google no se salta Supabase */
   var self = this, args = arguments, clave;
   try { clave = b.client_id || huella(b); } catch (e) { return previo.apply(self, args); }
   if (enCurso[clave]) return enCurso[clave];
@@ -73,9 +87,17 @@ window.apiPost = function (b) {
       try { var _ms = Date.now() - _t0; if (_ms > 2500 && window.rlSalud && window.rlSalud.registrar) window.rlSalud.registrar('guardado_lento', 'azure:atenciones/guardar', _ms, 'intentos ' + intento); } catch (e) {}
       return j;
     }
+    b.client_id = clave;
+    if (!googleRespaldo()) {   /* _AT_SOLO_SUPABASE_V1 */
+      if (r && r.status === 400 && r.j) return Object.assign({ success: false }, r.j);   /* dato rechazado: se muestra el motivo */
+      console.warn('[_AT_SOLO_SUPABASE_V1] Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' -> la atencion queda en este equipo y se reenvia sola a Supabase');
+      var bloqueo = r && r.status === 423;
+      try { if (window.rlAtPendientes && typeof rlAtPendientes.encolar === 'function') rlAtPendientes.encolar(b); } catch (e) {}   /* queda en el equipo (aviso ⏳) */
+      return { success: false, _redError: true, _enCola: true, enCurso: bloqueo, error: bloqueo ? ((r.j && r.j.error ? r.j.error + ' ' : '') + 'La atención quedó guardada en este equipo y se enviará sola cuando se reabra el registro (aviso ⏳ abajo a la izquierda). No la registres de nuevo.') :
+        'Sin conexión con el servidor. La atención quedó guardada en este equipo y se enviará sola apenas vuelva la conexión (aviso ⏳ abajo a la izquierda). No la registres de nuevo.' };
+    }
     if (r && r.status === 503) apagadoHasta = Date.now() + 5 * 60 * 1000;
     console.warn('[_AT_AZURE_PRIMERO_V1] Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' -> se guarda por Google (respaldo)');
-    b.client_id = clave;
     return previo.apply(self, args);
   })();
   enCurso[clave] = p;

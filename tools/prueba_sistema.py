@@ -677,14 +677,27 @@ with sync_playwright() as pw:
     AZG['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate("""async (b) => { const x = await Promise.all([apiPost(Object.assign({}, b)), apiPost(Object.assign({}, b))]); return x.map(d => d && d.nro).join(','); }""", dict(AT, nombre='DOBLE CLIC'))
     ok('Atencion nueva: doble clic -> 1 solo envio a Azure', AZG['llamadas'] == ['guardar'] and r == '777,777', r + ' | azure: ' + ','.join(AZG['llamadas']))
+    # _AT_SOLO_SUPABASE_V1 (07-dic-2026, decision de Joel): si Supabase no responde, la atencion queda en el equipo y se reenvia a Supabase (NO a Google)
+    pag.evaluate("() => { localStorage.removeItem('rl_at_pendientes'); }")
     AZG['modo'] = 'caido'; AZG['llamadas'].clear(); RED['google'].clear(); RED['gurl'].clear()
     r = pag.evaluate(CARRERA, dict(AT, nombre='AZURE CAIDO'))
-    g = [u for u in RED['gurl'] if '"saveAtencion"' in u]
-    ok('Atencion nueva: Azure caido -> 2 intentos y se guarda por Google con la misma huella', r['r'] == 'OK' and AZG['llamadas'].count('caido') == 2 and len(g) == 1 and '"client_id":"at-' in g[0], r['r'] + ' ' + str(r['ms']) + ' ms | azure: ' + ','.join(AZG['llamadas']))
+    pend = pag.evaluate("() => JSON.parse(localStorage.getItem('rl_at_pendientes') || '[]').map(x => x.id + '|' + x.nombre)")
+    ok('Atencion nueva: Supabase caido -> 2 intentos, NO va a Google y queda en el equipo con su huella (_AT_SOLO_SUPABASE_V1)', r['r'].startswith('ERROR') and 'quedó guardada en este equipo' in r['r'] and AZG['llamadas'].count('caido') == 2 and 'saveAtencion' not in RED['google'] and len(pend) == 1 and pend[0].startswith('at-') and pend[0].endswith('|AZURE CAIDO'), r['r'][:90] + ' ' + str(r['ms']) + ' ms | azure: ' + ','.join(AZG['llamadas']) + ' | google: ' + ','.join(RED['google']) + ' | pend: ' + str(pend))
     AZG['modo'] = '503'; AZG['llamadas'].clear(); RED['google'].clear()
-    r = pag.evaluate(CARRERA, dict(AT, nombre='APAGADO 1'))
-    r2 = pag.evaluate(CARRERA, dict(AT, nombre='APAGADO 2'))
-    ok('Atencion nueva: apagado (503) -> Google, y no vuelve a preguntar a Azure por 5 min', r['r'] == 'OK' and r2['r'] == 'OK' and AZG['llamadas'] == ['503'] and RED['google'].count('saveAtencion') == 2, 'azure: ' + ','.join(AZG['llamadas']) + ' | google saveAtencion x' + str(RED['google'].count('saveAtencion')))
+    r = pag.evaluate(CARRERA, dict(AT, nombre='APAGADO 1', dni='87650001'))   # otro DNI: el mismo DNI/documento/fecha ya en cola no se reenvia (_AT_BLOQ cola)
+    r2 = pag.evaluate(CARRERA, dict(AT, nombre='APAGADO 2', dni='87650002'))
+    pend = pag.evaluate("() => JSON.parse(localStorage.getItem('rl_at_pendientes') || '[]').length")
+    ok('Atencion nueva: apagado (503) -> NO va a Google, las dos quedan en el equipo', r['r'].startswith('ERROR') and r2['r'].startswith('ERROR') and 'saveAtencion' not in RED['google'] and pend == 3, 'azure: ' + ','.join(AZG['llamadas']) + ' | google: ' + ','.join(RED['google']) + ' | pendientes ' + str(pend))
+    # vuelve Supabase -> el reenvio sale solo a Supabase (no a Google) y vacia la cola
+    AZG['modo'] = 'ok'; AZG['llamadas'].clear(); RED['google'].clear(); RED['gurl'].clear()
+    pend = pag.evaluate("""async () => { for (let i = 0; i < 3; i++) { rlAtPendientes.reintentar(); await new Promise(z => setTimeout(z, 2600)); } return JSON.parse(localStorage.getItem('rl_at_pendientes') || '[]').length; }""")
+    ok('Atencion pendiente: al volver Supabase se reenvia a Supabase (las 3, con su huella) y NO por Google', pend == 0 and AZG['llamadas'] == ['guardar', 'guardar', 'guardar'] and all('"client_id":"at-' in c for c in AZG['cuerpos'][-3:]) and 'saveAtencion' not in RED['google'], 'quedan ' + str(pend) + ' | azure: ' + ','.join(AZG['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    # respaldo por Google solo si se activa a mano en el navegador
+    pag.evaluate("() => localStorage.setItem('rl_at_respaldo_google', 'on')")
+    AZG['modo'] = 'caido'; AZG['llamadas'].clear(); RED['google'].clear(); RED['gurl'].clear()
+    r = pag.evaluate(CARRERA, dict(AT, nombre='CON RESPALDO', dni='87650003'))
+    pag.evaluate("() => { localStorage.removeItem('rl_at_respaldo_google'); localStorage.removeItem('rl_at_pendientes'); }")
+    ok('Atencion nueva: con rl_at_respaldo_google=on (a mano) vuelve el respaldo por Google', r['r'] == 'OK' and RED['google'].count('saveAtencion') == 1, r['r'] + ' | google: ' + ','.join(RED['google']))
     AZG['modo'] = 'ok'
     # ── Editar atencion: primero en Azure (_EDIT_AZURE_PRIMERO_V1) ──
     ED = {'action': 'updateAtencion', 'nro': 4242, 'estado': 'FINALIZADO', 'hora_termino': '10:30', 'observaciones': 'ok', 'rol': 'administrador', 'usuario': 'jtimoteo'}
@@ -776,9 +789,9 @@ with sync_playwright() as pw:
     ACC['modo'] = 'ok'
     ok('Horario: si Google falla un instante, se reintenta y guarda', r['r'] == 'OK' and RED['google'].count('accesoHorarioGuardar') == 2, f"{r['r']} {r['ms']} ms, envios {RED['google'].count('accesoHorarioGuardar')}")
     # doble clic: 2 envios iguales al mismo tiempo -> 1 solo a la red
-    RED['google'].clear()
+    RED['google'].clear(); AZG['llamadas'].clear()   # _AT_SOLO_SUPABASE_V1: el guardado va a Supabase (antes, tras el 503, iba a Google)
     pag.evaluate("""async () => { const b = {action:'saveAtencion', dni:'11111111', nombre:'DOBLE'}; await Promise.all([apiPost(Object.assign({},b)), apiPost(Object.assign({},b))]); }""")
-    n = RED['google'].count('saveAtencion')
+    n = RED['google'].count('saveAtencion') + AZG['llamadas'].count('guardar')
     ok('Dashboard doble clic -> 1 solo guardado', n == 1, f'{n} envios')
     # busquedas de trabajador (Azure)
     r = pag.evaluate("""async () => { const t0=performance.now(); const x = await Promise.race([buscarTrabajadorPorDniAzure('12345678'), new Promise(z=>setTimeout(()=>z('COLGADO'),8000))]); return {x: x==='COLGADO'?'COLGADO':(x?'OK':'VACIO'), ms: Math.round(performance.now()-t0)}; }""")

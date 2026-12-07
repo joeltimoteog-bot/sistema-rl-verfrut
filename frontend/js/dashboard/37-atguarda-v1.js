@@ -101,7 +101,9 @@ function reintentar() {
   procesando = true;
   var item = mios[0];
   pintar('⏳ Enviando atención pendiente...');
-  postDirecto(item.body, 90000).then(function (r) {
+  /* _AT_SOLO_SUPABASE_V1 (07-dic-2026): la pendiente se reenvia a SUPABASE (antes a Google). Con localStorage.rl_at_respaldo_google = 'on', como antes */
+  var envio = (typeof window._atGuardarSupabase === 'function' && localStorage.getItem('rl_at_respaldo_google') !== 'on') ? window._atGuardarSupabase(item.body, 30000) : postDirecto(item.body, 90000);
+  envio.then(function (r) {
     if (r && r.success) {
       quitar(item.id);
       try { mostrarToast('✅ Se envió la atención pendiente de ' + (item.nombre || 'trabajador') + (r.nro ? ' (N° ' + r.nro + ')' : '')); } catch (e) {}
@@ -150,6 +152,7 @@ window.addEventListener('online', function () { setTimeout(reintentar, 2000); })
 setInterval(reintentar, 45000);
 setTimeout(reintentar, 8000);
 setTimeout(pintar, 3000);
-window.rlAtPendientes = { ver: function () { return leer(); }, fallidas: function () { return leer(FALLIDAS); }, reintentar: reintentar };
+window.rlAtPendientes = { encolar: encolar,   /* _AT_SOLO_SUPABASE_V1: lo usa 46 para dejar la atencion en el equipo */
+  ver: function () { return leer(); }, fallidas: function () { return leer(FALLIDAS); }, reintentar: reintentar };
 console.log('[_ATGUARDA_V1] activo');
 })();
