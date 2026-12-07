@@ -65880,6 +65880,7 @@ var require_auth_login = __commonJS({
         }
         AUD.registrar(pool, req, { usuario: u.usuario, rol: u.rol, empresa: u.empresa, sistema: "RRLL", resultado: "ok", sid: typeof _sid !== "undefined" ? _sid : null });
         let _sexo = ''; try { const rsx = await pool.request().input('u', sql.NVarChar(100), u.usuario).query('SELECT sexo FROM dbo.usuarios WHERE usuario = @u'); const v = String(((rsx.recordset || [])[0] || {}).sexo || '').trim().toUpperCase(); if (v === 'F' || v === 'M') _sexo = v; } catch (eSx) {}   /* _SEXO_AVATAR_V1: avatar del usuario; si falla, sin avatar */
+        const _rolJ = String(u.rol || '').trim().toLowerCase(); let _jefe = /^\s*administrador\s*$/i.test(_rolJ) || String(u.usuario || '').trim().toLowerCase() === 'jtimoteo'; if (!_jefe) { try { const rj = await pool.request().input('u', sql.NVarChar(100), u.usuario).query('SELECT avatar_jefe FROM dbo.usuarios WHERE usuario = @u'); _jefe = Number(((rj.recordset || [])[0] || {}).avatar_jefe || 0) === 1; } catch (eJ) {} }   /* _AVATAR_JEFE_V1 (06-dic-2026): avatar de jefatura = administradores, jtimoteo y quien Joel marque; si falla, avatar normal */
         context.res = {
           status: 200,
           body: {
@@ -65901,7 +65902,8 @@ var require_auth_login = __commonJS({
               sector: (u.sector || "").trim(),
               fundos,
               necesitaElegirFundo,
-              sexo: _sexo
+              sexo: _sexo,
+              avatar_jefe: _jefe   /* _AVATAR_JEFE_V1 */
             },
             elapsed_ms: elapsed
           }
@@ -66064,6 +66066,15 @@ var require_auth_sso = __commonJS({
             return "";
           }
         }
+        /* _AVATAR_JEFE_V1 (06-dic-2026): avatar de jefatura = administradores, jtimoteo y quien Joel marque (avatar_jefe = 1); si tarda o falla: false */
+        async function jefeDe(usr) {
+          try { const { pgDirecto } = require_db(); if (typeof pgDirecto !== "function") return false;
+            const u = String(usr || "").toLowerCase().trim(); if (u === "jtimoteo") return true;
+            const q = (s) => Promise.race([pgDirecto().query(s, [u]), new Promise((_, rj) => setTimeout(() => rj(new Error("timeout")), 3e3))]);
+            let r; try { r = await q("SELECT lower(coalesce(rol::text, '')) AS r, coalesce(avatar_jefe, 0)::int AS j FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1"); }
+            catch (e1) { r = await q("SELECT lower(coalesce(rol::text, '')) AS r, 0 AS j FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1"); }
+            const f = r.rows[0] || {}; return /^\s*administrador\s*$/i.test(String(f.r || "")) || Number(f.j) === 1; } catch (e) { return false; }
+        }
         if (accion === "verificar") {
           const sedeVerif = async (usr) => {
             try {
@@ -66090,7 +66101,7 @@ var require_auth_sso = __commonJS({
           }
           return out(200, {
             success: true,
-            user: { usuario: d.usuario, nombre: d.nombre || "", rol: d.rol || "", empresa: d.empresa || "", etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario), sexo: await sexoDe(d.usuario) },
+            user: { usuario: d.usuario, nombre: d.nombre || "", rol: d.rol || "", empresa: d.empresa || "", etiProg: !!d.etiProg, accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: await sedeVerif(d.usuario), sexo: await sexoDe(d.usuario), avatar_jefe: await jefeDe(d.usuario) },
             /* _ETI_PERMISO_V1 + _ACCESOS_CENTRAL_V1 */
             token
           });
@@ -66111,7 +66122,7 @@ var require_auth_sso = __commonJS({
           } catch (e) {
             sedeU = "";
           }
-          return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || "", accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || "", sexo: await sexoDe(d.usuario) } });
+          return out(200, { success: true, user: { usuario: String(d.usuario).toLowerCase(), rol: d.rol || "", accesos: await accesosDe(String(d.usuario).toLowerCase()), sede: sedeU || "", sexo: await sexoDe(d.usuario), avatar_jefe: await jefeDe(d.usuario) } });
         }
         return out(400, { success: false, error: "Accion no valida" });
       } catch (e) {
@@ -74033,6 +74044,9 @@ var require_usr_guardar = __commonJS({
           if (b.sexo !== undefined) { const sx = String(b.sexo || '').trim().toUpperCase();
             if (['F', 'M', ''].indexOf(sx) < 0) { await tx.rollback(); return no('Sexo no válido: F o M.'); }
             r.input('sx', sql.NVarChar(1), sx || null); sets.push('sexo = @sx'); }
+          /* _AVATAR_JEFE_V1 (06-dic-2026, decision de Joel): casilla "Avatar de jefatura" (1 / 0). Solo la marca el dueno del sistema. Solo vive en Supabase. */
+          if (b.avatar_jefe !== undefined) { if (propia || DUENOS.indexOf(op) < 0) { await tx.rollback(); return no('Solo el administrador del sistema marca el avatar de jefatura.'); }
+            r.input('aj', sql.Int, (b.avatar_jefe === true || b.avatar_jefe === 1 || String(b.avatar_jefe) === '1' || String(b.avatar_jefe).toLowerCase() === 'true') ? 1 : 0); sets.push('avatar_jefe = @aj'); }
           if (sets.length) await r.query(`UPDATE dbo.usuarios SET ${sets.join(", ")}, fecha_sync = GETDATE() WHERE id_sistema = @id`);
           resp = { success: true };
         } else if (accion === "saveSolicitudAcceso") {
@@ -81279,13 +81293,16 @@ async function usuariosTodos() {
   const o = await SD.olmos(await getPool());
   const base = "lower(btrim(usuario::text)) AS usuario, nombre::text AS nombre, rol::text AS rol, correo::text AS correo, sector::text AS sector, upper(coalesce(area, '')) AS area, (coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0) AS vigente";
   let r;
-  try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo FROM rl.usuarios"); }
-  catch (e) { r = await pg().query('SELECT ' + base + ", '' AS sexo FROM rl.usuarios"); }
+  try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo, coalesce(avatar_jefe, 0)::int AS aj FROM rl.usuarios"); }   /* _AVATAR_JEFE_V1 */
+  catch (e0) { try { r = await pg().query('SELECT ' + base + ", upper(coalesce(sexo::text, '')) AS sexo, 0 AS aj FROM rl.usuarios"); }
+  catch (e) { r = await pg().query('SELECT ' + base + ", '' AS sexo, 0 AS aj FROM rl.usuarios"); } }
   const info = {}; (o.todos || []).forEach(x => { info[x.usuario] = x; });
   return r.rows.filter(x => x.usuario).map(x => {
     const i = info[x.usuario] || {};
     return { usuario: x.usuario, nombre: String(x.nombre || x.usuario).trim(), rol: x.rol || '', correo: String(x.correo || '').trim(), sector: String(x.sector || '').trim(),
-      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA'), vigente: !!x.vigente, sexo: x.sexo === 'F' || x.sexo === 'M' ? x.sexo : '' };
+      area: x.area === 'BIENESTAR' ? 'BS' : 'RL', sede: i.alcance === 'GENERAL' ? 'AMBAS' : (i.olmos ? 'OLMOS' : 'PIURA'), vigente: !!x.vigente,
+      /* _AVATAR_JEFE_V1: 'FJ' / 'MJ' = avatar de jefatura (administradores, jtimoteo y quien Joel marque); solo lo usa el avatar */
+      sexo: x.sexo === 'F' || x.sexo === 'M' ? x.sexo + ((Number(x.aj) === 1 || /^\s*administrador\s*$/i.test(String(x.rol || '').trim().toLowerCase()) || x.usuario === 'jtimoteo') ? 'J' : '') : '' };
   });
 }
 async function usuariosActivos() { return (await usuariosTodos()).filter(x => x.vigente); }
@@ -81670,7 +81687,36 @@ function htmlCorreo(d, nombre, area) {
   h += '<p style="margin-top:16px;color:#5b6785;font-size:12px">El detalle de cada caso está en el Sistema RR.LL. › Seguimiento del equipo. Este correo solo trae conteos.</p></div>';
   return h;
 }
-async function atenderInterno(accion) {
+async function atenderInterno(accion, b) {
+  /* _AT_HOJA_SB_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): las atenciones del anio con TODAS las columnas, en el mismo
+     orden que la hoja "BB. DE REGISTROS <anio>", para que los reportes que aun corren en el Apps Script (resumen, consulta DNI,
+     reporte por correo...) lean Supabase y no la hoja. Solo con la clave interna (el Apps Script ya tenia estos datos en la hoja). */
+  if (accion === 'atencionesAnio') {
+    const anio = parseInt(b && b.anio, 10) || Number(hoyLima().slice(0, 4));
+    const d = (c) => "coalesce(to_char(" + c + ", 'YYYY-MM-DD'), '')", s = (c) => "coalesce(" + c + "::text, '')";
+    const cols = ['nro', d('fecha_atencion'), s('hora_inicio'), s('hora_termino'), 'coalesce(nro_semana, 0)', 'coalesce(mes, 0)', 'coalesce(anio, 0)',
+      s('dni'), s('nombre'), s('sexo'), d('fecha_inicio_periodo'), s('empresa'), s('fundo'), s('cargo'), s('ruta'), s('codigo'), s('fundo_actual'),
+      s('celular'), s('supervisor'), s('detalle_documento'), d('fecha_inicio_doc'), d('fecha_termino_doc'), 'dias_transcurridos', s('responsable_recepcion'),
+      s('observaciones'), s('estado'), "coalesce(to_char(coalesce(fecha_registro, fecha_creacion), 'YYYY-MM-DD\"T\"HH24:MI:SS'), '')", s('usuario_sistema'),
+      s('nro_licencia'), s('parentesco'), s('autorizado_por'), d('fecha_termino_periodo'), s('tipo_licencia')];
+    const r = await pg().query('SELECT ' + cols.map((c, i) => c + ' AS c' + i).join(', ') + ' FROM rl.atenciones WHERE coalesce(anio, extract(year from fecha_atencion)::int) = $1 ORDER BY nro, id', [anio]);
+    return { status: 200, body: { success: true, anio, columnas: cols.length, filas: r.rows.map(x => cols.map((c, i) => x['c' + i])), fuente: 'supabase' } };
+  }
+  /* _STATS_SUPABASE_V1 (07-dic-2026): filas compactas de las atenciones de un anio [fecha, mes, anio, empresa, estado, supervisor]
+     para que el Apps Script calcule /estadisticas desde Supabase (antes leia la hoja "BB. DE REGISTROS <anio>"). Sin DNI ni nombres
+     de trabajadores. Solo con la clave interna. */
+  if (accion === 'statsAtenciones') {
+    const anio = parseInt(b && b.anio, 10) || Number(hoyLima().slice(0, 4));
+    const r = await pg().query("SELECT to_char(fecha_atencion, 'YYYY-MM-DD') AS f, coalesce(mes, 0)::int AS m, coalesce(anio, 0)::int AS a, coalesce(empresa::text, '') AS e, coalesce(estado::text, '') AS s, coalesce(supervisor::text, '') AS p FROM rl.atenciones WHERE coalesce(anio, extract(year from fecha_atencion)::int) = $1", [anio]);
+    return { status: 200, body: { success: true, anio, filas: r.rows.map(x => [x.f || '', x.m, x.a, x.e, x.s, x.p]), fuente: 'supabase' } };
+  }
+  /* _CORREOS_MAPA_V1 (07-dic-2026): para los correos de casos del Apps Script (antes leia las hojas "Usuarios" y "BD_Supervisores").
+     Solo nombre, correo y si la cuenta esta vigente; sin DNI. Solo con la clave interna. */
+  if (accion === 'correosMapa') {
+    const u = (await pg().query("SELECT btrim(coalesce(nombre::text, '')) AS nombre, btrim(coalesce(correo::text, '')) AS correo, (coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0) AS vigente FROM rl.usuarios ORDER BY id_sistema")).rows;
+    let s = []; try { s = (await pg().query("SELECT btrim(coalesce(nombre::text, '')) AS nombre, btrim(coalesce(correo::text, '')) AS correo FROM rl.supervisores ORDER BY fila NULLS LAST, id_fila")).rows; } catch (e) { s = null; }
+    return { status: 200, body: { success: true, usuarios: u, supervisores: s, fuente: 'supabase' } };
+  }
   if (accion !== 'equipoCorreoResumen') return { status: 404, body: { success: false, error: 'Accion desconocida' } };
   if (apagado()) return { status: 503, body: { success: false, error: 'apagado' } };
   const lista = (await destinatarios(await usuariosActivos())).filter(x => x.recibe && x.tieneCorreo);
@@ -81954,7 +82000,7 @@ var require_mod = __commonJS({
   if (modulo === "equipo") {
     try {
       const MEq = require_mod_equipo();
-      const rE = (req._interno && accion === "equipoCorreoResumen") ? await MEq.atenderInterno(accion) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      const rE = (req._interno && (accion === "equipoCorreoResumen" || accion === "correosMapa" || accion === "statsAtenciones" || accion === "atencionesAnio")) ?   /* _CORREOS_MAPA_V1 + _STATS_SUPABASE_V1 */ await MEq.atenderInterno(accion, req.body || {}) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
       context.res = { status: rE.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(rE.body) };
     } catch (eE) {
       context.log.error("[mod/equipo] " + accion + ": " + eE.message);
@@ -83747,6 +83793,7 @@ var require_usuarios_lista = __commonJS({
           } catch (eR) {
           }
           const sex = {}; try { (await pool.request().query('SELECT usuario, sexo FROM dbo.usuarios')).recordset.forEach(x => { sex[String(x.usuario || '').trim().toLowerCase()] = String(x.sexo || '').trim().toUpperCase(); }); } catch (eSx) {}   /* _SEXO_AVATAR_V1: si la columna no existe, vacio */
+          const ajf = {}; try { (await pool.request().query('SELECT usuario, avatar_jefe FROM dbo.usuarios')).recordset.forEach(x => { ajf[String(x.usuario || '').trim().toLowerCase()] = Number(x.avatar_jefe || 0) === 1; }); } catch (eAj) {}   /* _AVATAR_JEFE_V1: casilla "Avatar de jefatura"; si la columna no existe, nadie marcado */
           const data = r.recordset.filter((u) => u.id_sistema && (incluirElim || !(u.eliminado === true || u.eliminado === 1))).map((u) => {
             const o = {};
             Object.keys(u).forEach((k) => {
@@ -83759,6 +83806,8 @@ var require_usuarios_lista = __commonJS({
             o.fundos = FUNDOS_SUPERVISOR[o.usuario] || [];
             o.alcance = String(u.usuario || "").trim().toLowerCase() === "jtimoteo" ? "GENERAL" : ["PROPIO", "SEDE", "GENERAL"].indexOf(alc[String(u.usuario || "").trim().toLowerCase()]) >= 0 ? alc[String(u.usuario || "").trim().toLowerCase()] : "PROPIO";
             o.area = are[String(u.usuario || "").trim().toLowerCase()] === "BIENESTAR" ? "BIENESTAR" : "RRLL";
+            o.avatar_jefe_marcado = !!ajf[String(u.usuario || "").trim().toLowerCase()];   /* _AVATAR_JEFE_V1: lo marcado a mano */
+            o.avatar_jefe = o.avatar_jefe_marcado || /^\s*administrador\s*$/i.test(o.rol) || String(u.usuario || "").trim().toLowerCase() === "jtimoteo";   /* _AVATAR_JEFE_V1: lo que se ve */
             o.sexo = ["F", "M"].indexOf(sex[String(u.usuario || "").trim().toLowerCase()]) >= 0 ? sex[String(u.usuario || "").trim().toLowerCase()] : "";
             const fechaIso = (v) => v instanceof Date ? v.toISOString() : v ? String(v) : "";
             o.eliminado = u.eliminado === true || u.eliminado === 1;
