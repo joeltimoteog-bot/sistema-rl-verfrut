@@ -450,6 +450,13 @@ function htmlCorreo(d, nombre, area) {
   return h;
 }
 async function atenderInterno(accion) {
+  /* _CORREOS_MAPA_V1 (07-dic-2026): para los correos de casos del Apps Script (antes leia las hojas "Usuarios" y "BD_Supervisores").
+     Solo nombre, correo y si la cuenta esta vigente; sin DNI. Solo con la clave interna. */
+  if (accion === 'correosMapa') {
+    const u = (await pg().query("SELECT btrim(coalesce(nombre::text, '')) AS nombre, btrim(coalesce(correo::text, '')) AS correo, (coalesce(activo, 1) = 1 AND coalesce(eliminado, 0) = 0) AS vigente FROM rl.usuarios ORDER BY id_sistema")).rows;
+    let s = []; try { s = (await pg().query("SELECT btrim(coalesce(nombre::text, '')) AS nombre, btrim(coalesce(correo::text, '')) AS correo FROM rl.supervisores ORDER BY fila NULLS LAST, id_fila")).rows; } catch (e) { s = null; }
+    return { status: 200, body: { success: true, usuarios: u, supervisores: s, fuente: 'supabase' } };
+  }
   if (accion !== 'equipoCorreoResumen') return { status: 404, body: { success: false, error: 'Accion desconocida' } };
   if (apagado()) return { status: 503, body: { success: false, error: 'apagado' } };
   const lista = (await destinatarios(await usuariosActivos())).filter(x => x.recibe && x.tieneCorreo);

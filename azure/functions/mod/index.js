@@ -221,7 +221,7 @@ async function atender(context, req) {
   if (modulo === "equipo") {
     try {
       const MEq = require("../shared/mod-equipo");
-      const rE = (req._interno && accion === "equipoCorreoResumen") ? await MEq.atenderInterno(accion) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
+      const rE = (req._interno && (accion === "equipoCorreoResumen" || accion === "correosMapa")) ?   /* _CORREOS_MAPA_V1 */ await MEq.atenderInterno(accion) : await MEq.atender(accion, req.body || {}, req._sedeU && req._sedeU.usuario);
       context.res = { status: rE.status, headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(rE.body) };
     } catch (eE) {
       context.log.error("[mod/equipo] " + accion + ": " + eE.message);
