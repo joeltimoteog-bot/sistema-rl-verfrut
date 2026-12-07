@@ -10630,7 +10630,62 @@ var require_acceso = __commonJS({
       return { status: 200, body: { success: true, tieneAcceso: false, motivo: "sin acceso por horario propio" } };
     }
     var accesoHorarioDeUsuarioSeguro = async (b, t) => ahReducir(await accesoHorarioDeUsuario(b), b, t);
-    var ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario: accesoHorarioDeUsuarioSeguro, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar };   /* _ACCESO_SESION_V1 */
+    /* _ACC_TEMP_SB_V1 (07-dic-2026, decision de Joel: "todo en Supabase"): ¿tiene el usuario un acceso temporal APROBADO y vigente?
+       Copia de verificarAccesoTemporal del Apps Script, pero leyendo la tabla de Supabase (dbo.Acceso_Solicitudes) en vez de la hoja
+       Solicitudes_Acceso (que solo recibe copia por la cola). Se consulta en la pantalla de ingreso, sin sesion, igual que Google.
+       Interruptor rl.cv_estado 'acc_temp_sb' = '1' (apagado: 503 y la pantalla pregunta a Google como antes). */
+    var _atSw = { t: 0, v: false };
+    async function accTempActivo(p) {
+      if (Date.now() - _atSw.t < 15e3) return _atSw.v;
+      let v = _atSw.v;
+      try {
+        const r = await p.request().query("SELECT valor FROM dbo.CV_Estado WHERE clave = 'acc_temp_sb'");
+        v = !!(r.recordset.length && String(r.recordset[0].valor).trim() === "1");
+      } catch (e) {
+      }
+      _atSw = { t: Date.now(), v };
+      return v;
+    }
+    async function accTempCalcular(p, usuario, ahora) {
+      const T = await require_tablas_hoja().leer(p, "acc_solicitudes");
+      if (!T) return null;
+      const esD = (v) => !!(v && typeof v === "object" && typeof v.$d === "string");
+      const S = (v) => esD(v) ? v.$s : String(v == null ? "" : v);
+      const u = String(usuario == null ? "" : usuario).trim();
+      for (let i = T.filas.length - 1; i >= 0; i--) {
+        const r = T.filas[i];
+        if (S(r[2]).trim() !== u) continue;
+        if (S(r[6]).toUpperCase().trim() !== "APROBADO") continue;
+        let exp = 0;
+        const e = r[11];
+        if (e) {
+          if (esD(e)) exp = e.$d ? Date.parse(e.$d) || 0 : 0;
+          else if (typeof e === "number") exp = e;
+          else exp = parseInt(e) || 0;
+        }
+        if (!exp) {
+          const fa = r[10], h = parseInt(S(r[5])) || 1;
+          if (esD(fa) && fa.$d) exp = (Date.parse(fa.$d) || 0) + h * 36e5;
+        }
+        if (!exp) continue;
+        if (ahora < exp) {
+          const l = new Date(exp - 5 * 36e5), p2 = (n) => (n < 10 ? "0" : "") + n;
+          return { success: true, tieneAcceso: true, hastaHora: p2(l.getUTCHours()) + ":" + p2(l.getUTCMinutes()),
+            hastaFecha: p2(l.getUTCDate()) + "/" + p2(l.getUTCMonth() + 1) + "/" + l.getUTCFullYear(), minutosRestantes: Math.floor((exp - ahora) / 6e4), expiraEn: exp };
+        }
+      }
+      return { success: true, tieneAcceso: false, motivo: "sin aprobaci\xF3n vigente" };
+    }
+    async function verificarAccesoTemporal(b) {
+      const p = await A.pool();
+      if (!await accTempActivo(p)) return { status: 503, body: { success: false, apagado: true, error: "Aun se consulta en Google" } };
+      const out = await accTempCalcular(p, b && b.usuario, Date.now());
+      if (!out) return { status: 503, body: { success: false, error: "Solicitudes de acceso aun no cargadas" } };
+      out.fuente = "azure";
+      return { status: 200, body: out };
+    }
+    var ACCIONES = { permisosListar, permisosGuardar, accesoHorarioDeUsuario: accesoHorarioDeUsuarioSeguro, accesoHorarioListar, accesoHorarioGuardar, accesoHorarioEliminar, verificarAccesoTemporal };
+    var _accTempInterno = async (u, ahora) => accTempCalcular(await A.pool(), u, ahora);   /* _ACCESO_SESION_V1 */
     module.exports = async function(context, req) {
       const accion = context.bindingData && context.bindingData.accion;
       const fn = ACCIONES[accion];
@@ -10642,10 +10697,15 @@ var require_acceso = __commonJS({
         const r = await fn(req.body || {}, token(req));
         context.res = { status: r.status, body: r.body };
       } catch (e) {
+        if (accion === "verificarAccesoTemporal") {   /* _ACC_TEMP_SB_V1: ante cualquier falla, 503 y la pantalla pregunta a Google */
+          context.res = { status: 503, body: { success: false, error: e.message } };
+          return;
+        }
         context.log.error("[acceso] " + accion + ": " + e.message);
         context.res = { status: 500, body: { success: false, error: [e.message, e.originalError && e.originalError.message].filter(Boolean).join(" | ") } };
       }
     };
+    module.exports.accTemp = _accTempInterno;   /* _ACC_TEMP_SB_V1: para el comparador interno */
   }
 });
 
@@ -82438,6 +82498,7 @@ var require_mod = __commonJS({
             bodyI = { success: true, interruptor: await CDB.histActivo(poolI), filas: T ? T.filas.length : null };
           } else if (accion === "histLeer") bodyI = { success: true, data: await CU.histLeer(poolI, bI, bI.rol, bI.usuario) };
           else if (accion === "histEscalados") bodyI = { success: true, claves: await CU.histEscaladosHoy(poolI) };
+          else if (accion === "accTemp") bodyI = { success: true, lista: await Promise.all((Array.isArray(bI.usuarios) ? bI.usuarios : []).slice(0, 200).map(async (u) => ({ usuario: u, r: await require_acceso().accTemp(u, Number(bI.ahora) || Date.now()) }))) };   /* _ACC_TEMP_SB_V1 */
           else if (accion === "lectLeer") bodyI = { success: true, interruptor: await CDB.lectActivo(poolI), justif: await CU.justifLeer(poolI), config: await CU.configListar(poolI) };   /* _CUMPL_LECT_SB_V1 */
           else if (accion === "histAnotar") {
             if (!await CDB.histActivo(poolI)) bodyI = { success: false, error: "El historial aun no esta en Supabase" };

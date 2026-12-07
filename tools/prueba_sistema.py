@@ -75,6 +75,7 @@ def resp_google(a):
     if a == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'GOOGLE'}]}   # _CUMPL_HIST_SB_V1
     if a == 'cumplJustificaciones': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'GOOGLE'}]}   # _CUMPL_LECT_SB_V1
     if a == 'cumplAusencia': return {'success': True, 'id': 'AUS-g', 'ausencias': AUS_LISTA}
+    if a == 'verificarAccesoTemporal': return {'success': True, 'tieneAcceso': False, 'motivo': 'GOOGLE'}   # _ACC_TEMP_SB_V1
     # escrituras y lecturas genericas
     return {'success': True, 'ok': True, 'nro': 9999, 'data': [], 'hoja': 'TEST', 'fecha_registro': '2026-09-24'}
 
@@ -206,6 +207,8 @@ def resp_azure(url, post=''):
             return {'success': True, 'permisos': {'navAt': True}, 'vacio': False, 'usuario': 'x', 'fuente': 'azure'}
         if acc == 'accesoHorarioListar':
             return {'success': True, 'horarios': [], 'total': 0, 'fuente': 'azure'}
+        if acc == 'verificarAccesoTemporal':   # _ACC_TEMP_SB_V1
+            return {'success': True, 'tieneAcceso': True, 'hastaHora': '18:30', 'hastaFecha': '07/12/2026', 'minutosRestantes': 90, 'expiraEn': 1796684400000, 'fuente': 'azure'}
         if acc == 'accesoHorarioGuardar':
             return {'success': True, 'horario': '05:30 a 17:00', 'cruzaMedianoche': False, 'aviso': 'ok', 'fuente': 'azure'}
         return {'success': True, 'fuente': 'azure'}
@@ -1308,6 +1311,14 @@ with sync_playwright() as pw:
     pag.wait_for_timeout(800)
     ok('Login: con Azure caido, pedir acceso va por Google', 'saveSolicitudAcceso' in RED['google'], ','.join(RED['google']))
     USRG['modo'] = 'ok'
+    # _ACC_TEMP_SB_V1 (07-dic-2026): el acceso temporal aprobado se consulta primero en Supabase; caido -> Google como siempre
+    ACC['llamadas'].clear(); RED['google'].clear()
+    r = pag.evaluate("""async () => { const d = await verificarAccesoTemporal('ptamayo'); return (d && d.fuente) + ':' + (d && d.tieneAcceso) + ':' + (d && d.hastaHora); }""")
+    ok('Login: el acceso temporal aprobado se consulta en Supabase (_ACC_TEMP_SB_V1)', r == 'azure:true:18:30' and 'verificarAccesoTemporal' in ACC['llamadas'] and 'verificarAccesoTemporal' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    ACC['modo'] = 'caido'; RED['google'].clear()
+    r = pag.evaluate("""async () => { const d = await verificarAccesoTemporal('ptamayo'); return (d && d.tieneAcceso) + ':' + (d && d.motivo); }""")
+    ok('Login: con Supabase caido, el acceso temporal se consulta en Google como siempre', r == 'false:GOOGLE' and 'verificarAccesoTemporal' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    ACC['modo'] = 'ok'
     ok('Login (index) sin errores de JavaScript en la solicitud de acceso', not errores, '; '.join(errores[:3]))
     pag.close()
     # ── _AUSENCIAS_V1: Gestion Usuarios → Ausencia / Reemplazo ──

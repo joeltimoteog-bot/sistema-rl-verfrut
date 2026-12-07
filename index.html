@@ -690,6 +690,17 @@ function verificarHorarioLogin(user) {
 }
 
 async function verificarAccesoTemporal(usuario) {
+  /* _ACC_TEMP_SB_V1 (07-dic-2026): primero Supabase (tabla de solicitudes de acceso); si responde 503 (interruptor
+     acc_temp_sb apagado) o no responde en 6 s, se pregunta a Google como siempre. */
+  try {
+    const _c = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const _t = setTimeout(function () { try { _c && _c.abort(); } catch (e) {} }, 6000);
+    const _o = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario: usuario }) };
+    if (_c) _o.signal = _c.signal;
+    const _r = await fetch('https://rl-fn-verfrut.azurewebsites.net/api/acceso/verificarAccesoTemporal', _o);
+    clearTimeout(_t);
+    if (_r.status === 200) { const _d = await _r.json().catch(function () { return null; }); if (_d && _d.success) return _d; }
+  } catch (eSb) {}
   try {
     const r = await fetch(API, {
       method: 'POST',
