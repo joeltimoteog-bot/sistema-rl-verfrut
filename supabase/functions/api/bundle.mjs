@@ -82511,6 +82511,10 @@ var require_mod = __commonJS({
           } else if (accion === "histLeer") bodyI = { success: true, data: await CU.histLeer(poolI, bI, bI.rol, bI.usuario) };
           else if (accion === "histEscalados") bodyI = { success: true, claves: await CU.histEscaladosHoy(poolI) };
           else if (accion === "accTemp") bodyI = { success: true, lista: await Promise.all((Array.isArray(bI.usuarios) ? bI.usuarios : []).slice(0, 200).map(async (u) => ({ usuario: u, r: await require_acceso().accTemp(u, Number(bI.ahora) || Date.now()) }))) };   /* _ACC_TEMP_SB_V1 */
+          else if (accion === "respLicencias") {   /* _LIC_SB_V1 (07-dic-2026): la alerta diaria de licencias lee los responsables de Supabase */
+            const rL = await poolI.request().query("SELECT dni, nombre, zona_recorrido, n_licencia, f_revalidacion, n_licencia_carro, f_revalidacion_carro, empresa FROM dbo.Mant_Responsables");
+            bodyI = { success: true, filas: rL.recordset.map((x) => [x.dni, x.nombre, x.zona_recorrido, x.n_licencia, x.f_revalidacion, x.n_licencia_carro, x.f_revalidacion_carro, x.empresa].map((v) => v == null ? "" : String(v))) };
+          }
           else if (accion === "lectLeer") bodyI = { success: true, interruptor: await CDB.lectActivo(poolI), justif: await CU.justifLeer(poolI), config: await CU.configListar(poolI) };   /* _CUMPL_LECT_SB_V1 */
           else if (accion === "histAnotar") {
             if (!await CDB.histActivo(poolI)) bodyI = { success: false, error: "El historial aun no esta en Supabase" };
