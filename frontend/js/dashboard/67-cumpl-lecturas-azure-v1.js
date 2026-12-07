@@ -47,8 +47,10 @@
   if (typeof previoP !== 'function') return;
   window._rlCumplHistOk = true;
   var BASE = (typeof AZURE_FN_BASE !== 'undefined' ? AZURE_FN_BASE : 'https://rl-fn-verfrut.azurewebsites.net/api') + '/';
+  /* _CUMPL_LECT_SB_V1 (07-dic-2026): + pestanas Justificaciones y Configuracion (interruptor cumpl_lect_sb; 503 -> camino de siempre) */
+  var ACC_POST = { cumplHistorial: 1, cumplJustificaciones: 1, cumplConfigListar: 1 };
   window.apiPost = function (b) {
-    if (!b || b.action !== 'cumplHistorial') return previoP.apply(this, arguments);
+    if (!b || !ACC_POST[b.action]) return previoP.apply(this, arguments);
     var self = this, args = arguments;
     return (async function () {
       var cuerpo = {}; Object.keys(b).forEach(function (k) { if (k !== 'action') cuerpo[k] = b[k]; });
@@ -58,12 +60,13 @@
       try {
         var op = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk }, body: JSON.stringify(cuerpo) };
         if (ctrl) op.signal = ctrl.signal;
-        var r = await fetch(BASE + 'cumpl/cumplHistorial', op);
+        var r = await fetch(BASE + 'cumpl/' + b.action, op);
         var j = await r.json().catch(function () { return null; });
         clearTimeout(reloj);
         if (r.status === 200 && j && j.success) return j;
-        if (r.status !== 503) console.warn('[_CUMPL_HIST_SB_V1] cumplHistorial: Supabase HTTP ' + r.status + ' -> camino de siempre');
-      } catch (e) { clearTimeout(reloj); console.warn('[_CUMPL_HIST_SB_V1] cumplHistorial: Supabase sin respuesta -> camino de siempre'); }
+        if (r.status === 200 && j && j.success === false && j.error) return j;   /* respuesta valida del servidor (p. ej. sin permiso) */
+        if (r.status !== 503) console.warn('[_CUMPL_HIST_SB_V1] ' + b.action + ': Supabase HTTP ' + r.status + ' -> camino de siempre');
+      } catch (e) { clearTimeout(reloj); console.warn('[_CUMPL_HIST_SB_V1] ' + b.action + ': Supabase sin respuesta -> camino de siempre'); }
       return previoP.apply(self, args);
     })();
   };

@@ -69207,7 +69207,20 @@ var require_cumpl_db = __commonJS({
         return false;
       }
     }
-    module.exports = { asegurarTablas, CLAVES, leerCon, compararBase, baseActiva, histActivo, anotarHistorial };
+    /* _CUMPL_LECT_SB_V1 (07-dic-2026): pestanas Justificaciones y Configuracion desde Supabase. Interruptor 'cumpl_lect_sb' = '1'. */
+    var _lectSw = { t: 0, v: false };
+    async function lectActivo(pool) {
+      if (Date.now() - _lectSw.t < 15e3) return _lectSw.v;
+      let v = _lectSw.v;
+      try {
+        const r = await pool.request().query("SELECT valor FROM dbo.CV_Estado WHERE clave = 'cumpl_lect_sb'");
+        v = !!(r.recordset.length && String(r.recordset[0].valor).trim() === "1");
+      } catch (e) {
+      }
+      _lectSw = { t: Date.now(), v };
+      return v;
+    }
+    module.exports = { asegurarTablas, CLAVES, leerCon, compararBase, baseActiva, histActivo, anotarHistorial, lectActivo };
   }
 });
 
@@ -72448,6 +72461,31 @@ var require_cumpl = __commonJS({
       }
       return out;
     }
+    /* _CUMPL_LECT_SB_V1: misma respuesta que cumplJustificaciones (todas las filas, la mas reciente primero) */
+    var JUST_CAB = ["fecha", "hora", "usuario", "nombre", "caso", "actividad", "fecha_limite", "dias_retraso", "justificacion", "fecha_regularizacion"];
+    var valL = (v) => esDH(v) ? v.$d ? _t.ymd(_t.parse(new Date(v.$d))) : "" : v === null || v === void 0 ? "" : v;
+    async function justifLeer(pool) {
+      const T = await TH.leer(pool, "cumpl_justif");
+      if (!T) return null;
+      return T.filas.map((r) => {
+        const o = {};
+        JUST_CAB.forEach((k, j) => {
+          o[k] = valL(r[j]);
+        });
+        return o;
+      }).reverse();
+    }
+    /* misma respuesta que cumplConfigListar: config (raw) y filas sin 'ausencias' ni 'plazos_historial' */
+    async function configListar(pool) {
+      const T = await TH.leer(pool, "cumpl_config");
+      if (!T) return null;
+      const w = await CUW.paraMotor(pool);
+      const sv = (v) => String(v === null || v === void 0 || v === "" || v === 0 || v === false ? "" : esDH(v) ? v.$s : v);
+      const filas = T.filas.map((r) => ({ clave: sv(r[0]), valor: valL(r[1]), descripcion: sv(r[2]),
+        actualizado: esDH(r[3]) && r[3].$d ? _t.ymd(_t.parse(new Date(r[3].$d))) : "", por: sv(r[4]) }))
+        .filter((f) => f.clave && f.clave !== "ausencias" && f.clave !== "plazos_historial");
+      return { success: true, config: w && w.config ? w.config.raw : {}, filas };
+    }
     /* casos ESCALADO ya anotados hoy (para no escalar dos veces el mismo dia) */
     async function histEscaladosHoy(pool) {
       const T = await TH.leer(pool, "cumpl_historial");
@@ -72464,6 +72502,35 @@ var require_cumpl = __commonJS({
       if (_etiU) req.body = Object.assign({}, req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}, { usuario: _etiU });
       else if (require_auth().exigirSesionLectura(context, req) === null) return;
       const accion = context.bindingData && context.bindingData.accion;
+      if (accion === "cumplJustificaciones" || accion === "cumplConfigListar") {   /* _CUMPL_LECT_SB_V1 */
+        try {
+          const poolL = await getPool();
+          if (!await cumplDb.lectActivo(poolL)) {
+            context.res = { status: 503, body: { success: false, error: "Aun se lee de Google" } };
+            return;
+          }
+          const tL = token(req);
+          if (accion === "cumplJustificaciones" && HIST_ADMIN.indexOf(String(tL && tL.rol || "").trim().toLowerCase()) < 0) {
+            context.res = { status: 200, body: { success: false, error: "Solo administradores y coordinadores." } };
+            return;
+          }
+          let bodyL;
+          if (accion === "cumplJustificaciones") {
+            const d = await justifLeer(poolL);
+            bodyL = d ? { success: true, data: d } : null;
+          } else bodyL = await configListar(poolL);
+          if (!bodyL) {
+            context.res = { status: 503, body: { success: false, error: "Tabla aun no cargada" } };
+            return;
+          }
+          bodyL.fuente = "azure";
+          context.res = { status: 200, body: bodyL };
+        } catch (eL) {
+          context.log.error("[cumpl] " + accion + ": " + eL.message);
+          context.res = { status: 500, body: { success: false, error: eL.message } };
+        }
+        return;
+      }
       if (accion === "cumplHistorial") {
         try {
           const poolH = await getPool();
@@ -72541,6 +72608,8 @@ var require_cumpl = __commonJS({
     module.exports.historialCvOp = historialCvOp;   /* _CUMPL_HIST_SB_V1 */
     module.exports.histLeer = histLeer;
     module.exports.histEscaladosHoy = histEscaladosHoy;
+    module.exports.justifLeer = justifLeer;   /* _CUMPL_LECT_SB_V1 */
+    module.exports.configListar = configListar;
   }
 });
 
@@ -82369,6 +82438,7 @@ var require_mod = __commonJS({
             bodyI = { success: true, interruptor: await CDB.histActivo(poolI), filas: T ? T.filas.length : null };
           } else if (accion === "histLeer") bodyI = { success: true, data: await CU.histLeer(poolI, bI, bI.rol, bI.usuario) };
           else if (accion === "histEscalados") bodyI = { success: true, claves: await CU.histEscaladosHoy(poolI) };
+          else if (accion === "lectLeer") bodyI = { success: true, interruptor: await CDB.lectActivo(poolI), justif: await CU.justifLeer(poolI), config: await CU.configListar(poolI) };   /* _CUMPL_LECT_SB_V1 */
           else if (accion === "histAnotar") {
             if (!await CDB.histActivo(poolI)) bodyI = { success: false, error: "El historial aun no esta en Supabase" };
             else {

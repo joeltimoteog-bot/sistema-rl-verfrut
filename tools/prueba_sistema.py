@@ -73,6 +73,7 @@ def resp_google(a):
     if a == 'accesoHorarioDeUsuario': return {'success': True, 'dentro': True, 'tieneHorario': False}
     if a == 'cumplAusencias': return {'success': True, 'hoy': '2026-09-27', 'ausencias': AUS_LISTA}
     if a == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'GOOGLE'}]}   # _CUMPL_HIST_SB_V1
+    if a == 'cumplJustificaciones': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'GOOGLE'}]}   # _CUMPL_LECT_SB_V1
     if a == 'cumplAusencia': return {'success': True, 'id': 'AUS-g', 'ausencias': AUS_LISTA}
     # escrituras y lecturas genericas
     return {'success': True, 'ok': True, 'nro': 9999, 'data': [], 'hoja': 'TEST', 'fecha_registro': '2026-09-24'}
@@ -129,6 +130,8 @@ def resp_azure(url, post=''):
         CUMPL['llamadas'].append(acc)
         if acc == 'cumplAusencias': return {'success': True, 'hoy': '2026-09-27', 'ausencias': AUS_LISTA, 'fuente': 'azure'}
         if acc == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'SUPABASE'}], 'fuente': 'azure'}   # _CUMPL_HIST_SB_V1
+        if acc == 'cumplJustificaciones': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'SUPABASE'}], 'fuente': 'azure'}   # _CUMPL_LECT_SB_V1
+        if acc == 'cumplConfigListar': return dict(resp_google('cumplConfigListar'), fuente='azure')
         if acc == 'cumplPanel' and CUMPL.get('aus'):
             idx = {'porcentaje': 100, 'nivel': 'EXCELENTE'}
             return {'success': True, 'hoy': '2026-09-28', 'fuente': 'azure', 'config': {}, 'supervisores': [
@@ -786,6 +789,14 @@ with sync_playwright() as pw:
     CUMPL['modo'] = '503'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiPost({action:'cumplHistorial', usuario:'jtimoteo', rol:'administrador', limite:400}); return (d && d.success) + ':' + (d && d.data && d.data[0] && d.data[0].actividad); }""")
     ok('Cumplimiento: con el historial aun en Google (503), el Historial sigue por el camino de siempre', r == 'true:GOOGLE' and 'cumplHistorial' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    CUMPL['modo'] = 'ok'
+    # _CUMPL_LECT_SB_V1 (07-dic-2026): pestanas Justificaciones y Configuracion desde Supabase; con 503 por el camino de siempre
+    RED['google'].clear(); CUMPL['llamadas'].clear()
+    r = pag.evaluate("""async () => { const a = await apiPost({action:'cumplJustificaciones', usuario:'jtimoteo', rol:'administrador'}); const c = await apiPost({action:'cumplConfigListar', usuario:'jtimoteo', rol:'administrador'}); return (a && a.fuente) + ':' + (a && a.data && a.data[0] && a.data[0].actividad) + '|' + (c && c.fuente) + ':' + (c && Array.isArray(c.filas)); }""")
+    ok('Cumplimiento: Justificaciones y Configuracion salen de Supabase (_CUMPL_LECT_SB_V1)', r == 'azure:SUPABASE|azure:true' and 'cumplJustificaciones' not in RED['google'] and 'cumplConfigListar' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    CUMPL['modo'] = '503'; RED['google'].clear()
+    r = pag.evaluate("""async () => { const a = await apiPost({action:'cumplJustificaciones', usuario:'jtimoteo', rol:'administrador'}); const c = await apiPost({action:'cumplConfigListar', usuario:'jtimoteo', rol:'administrador'}); return (a && a.data && a.data[0] && a.data[0].actividad) + '|' + (c && c.success); }""")
+    ok('Cumplimiento: con 503, Justificaciones y Configuracion siguen por el camino de siempre', r == 'GOOGLE|True'.replace('True', 'true') and 'cumplJustificaciones' in RED['google'] and 'cumplConfigListar' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CUMPL['modo'] = 'ok'
     CUMPLW['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'cumplJustificar', 'usuario': 'jtimoteo', 'nro': 1, 'justificacion': 'prueba de justificacion'})
