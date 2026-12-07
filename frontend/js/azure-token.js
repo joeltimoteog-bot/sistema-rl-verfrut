@@ -91,7 +91,8 @@
     /* _LECTURAS_SB_V1 (07-dic-2026): estas lecturas ya salen de Supabase en todas las paginas que las usan (dashboard, Gestion de usuarios,
        Evaluacion 360, horas, monitor): sin respaldo en Google */
     getUsuarios: 1, getCasos: 1, getVisitas: 1, getEvaluaciones360: 1, cumplPanel: 1, cumplPendientes: 1, horariosListar: 1,
-    permisosListar: 1, accesoHorarioListar: 1, accesoHorarioDeUsuario: 1 };
+    permisosListar: 1, accesoHorarioListar: 1, accesoHorarioDeUsuario: 1,
+    getAtencionesOptimizado: 1 };   /* _AT_LISTA_SB_V1 (07-dic-2026): la lista de atenciones va directo a Supabase (at-lista-supabase.js) */
   var SG_MSG = 'El servidor no respondió. Revisa tu conexión e intenta de nuevo en unos segundos.';
   /* _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026, decision de Joel: "la base principal es Supabase y desde ahi debe manejarse todo"):
      estas ESCRITURAS ya se guardan primero en Supabase; si Supabase no responde ya NO se guardan por Google (la hoja ya no es la

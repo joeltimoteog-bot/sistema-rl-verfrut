@@ -904,6 +904,8 @@ with sync_playwright() as pw:
     pre = [u for u in RED['gurl'] if 'getPreloadOptimizado' in u]
     ok('Supervisor: la carga al entrar sale de Azure (no pide getPreloadOptimizado a Google)', not pre and 'sup/getSupervisores' in MODX['llamadas'], str(len(pre)) + ' pedidos a Google | mod: ' + ','.join(sorted(set(MODX['llamadas']))))
     ok('Supervisor: no lee atenciones de la hoja al entrar', 'getAtencionesOptimizado' not in RED['google'], ','.join(sorted(set(RED['google']))))
+    r = pag.evaluate("""async () => { const d = await apiGet({action:'getAtencionesOptimizado', usuario:'sprueba', nombre:'SUP PRUEBA', rol:'supervisor', empresa:''}); return (d && d.fuente) + ':' + (d && d.success) + ':' + (Array.isArray(d && d.data)); }""")
+    ok('Supervisor: la lista de atenciones (getAtencionesOptimizado) sale directo de Supabase, no del Apps Script (_AT_LISTA_SB_V1)', r == 'SUPABASE:true:true' and 'getAtencionesOptimizado' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     n = pag.evaluate("(typeof CACHE!=='undefined' && Array.isArray(CACHE.atenciones)) ? CACHE.atenciones.length : -1")
     ok('Supervisor: atenciones cargadas desde Azure al entrar', n >= 1, str(n) + ' registros')
     r = pag.evaluate("""async () => { await _sincronizarPapelera(); const x = await window._azAtencionesSup(30, true);
@@ -929,7 +931,7 @@ with sync_playwright() as pw:
     pag = ctxS.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append(str(e)[:300]))
     pag.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pag.wait_for_timeout(6000)
-    ok('Supervisor con Azure caido: usa la hoja de respaldo', 'getAtencionesOptimizado' in RED['google'], ','.join(sorted(set(RED['google']))))
+    ok('Supervisor con Supabase caido: NO usa la hoja de Google (_AT_LISTA_SB_V1)', 'getAtencionesOptimizado' not in RED['google'], ','.join(sorted(set(RED['google']))))
     RED['google'].clear()
     r = pag.evaluate("""async () => { await Promise.race([_chequearHistorialDNI('12345678'), new Promise(z=>setTimeout(z,8000))]); return 'OK'; }""")
     ok('Supervisor con Azure caido: historial DNI usa la hoja', 'consultaDNI' in RED['google'], ','.join(RED['google']))
