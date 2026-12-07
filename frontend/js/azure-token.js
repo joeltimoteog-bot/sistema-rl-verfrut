@@ -89,6 +89,24 @@
     listarCapacitaciones: 1, estadisticasCapacitaciones: 1, exportarCapacitaciones: 1, getFusiones: 1, getSolicitudes: 1, getMotivosCasos: 1,
     getSupervisores: 1, getEstadisticasAdmin: 1, getSolicitudesAcceso: 1, getResponsablesEnRango: 1 };
   var SG_MSG = 'El servidor no respondió. Revisa tu conexión e intenta de nuevo en unos segundos.';
+  /* _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026, decision de Joel: "la base principal es Supabase y desde ahi debe manejarse todo"):
+     estas ESCRITURAS ya se guardan primero en Supabase; si Supabase no responde ya NO se guardan por Google (la hoja ya no es la
+     base): la pantalla avisa que NO se guardo y se intenta de nuevo. Las copias a la hoja que manda la pantalla despues de guardar en
+     Supabase (marca _desdeAzure) siguen pasando. Las atenciones (guardar/editar) tienen su propia cola en el equipo (_AT_SOLO_SUPABASE_V1).
+     Apagar: localStorage.rl_sin_google = 'off' (el mismo interruptor del cierre de lecturas). */
+  var SG_ESCRITURAS = {};
+  ['saveCaso', 'updateCaso', 'eliminarCaso', 'saveVisita', 'updateVisita', 'eliminarVisita', 'saveFusion', 'updateFusion', 'resolverSolicitud',
+   'cumplJustificar', 'cumplConfigGuardar', 'cumplRestriccionLevantar', 'cumplAusencia', 'saveUsuario', 'updateUsuario', 'resolverAccesoTemporal',
+   'aprobarAccesoTemporal', 'permisosGuardar', 'accesoHorarioGuardar', 'accesoHorarioEliminar', 'deleteAtencion',
+   'invAgregarReceta', 'invEliminarReceta', 'invAgregarResponsable', 'invEliminarResponsable', 'invGuardarMeta', 'invRegistrarIngreso', 'invEditarIngreso',
+   'invEliminarIngreso', 'invRegistrarArmado', 'invEditarArmado', 'invEliminarArmado', 'invRegistrarEntrega', 'invEditarEntrega', 'invEliminarEntrega',
+   'invAgregarProducto', 'invEditarProducto', 'invEliminarProducto', 'invAgregarSector', 'invEditarSector', 'invEliminarSector',
+   'savePreaviso', 'updatePreavisoDesenlace', 'registrarApelacionPreaviso', 'saveInformeIntegral', 'updateInformeIntegral',
+   'addAlmuerzo', 'updateAlmuerzo', 'registrarEnvioAlmuerzos', 'saveSupervisor', 'addMotivoCaso', 'horariosGuardar', 'horariosEliminar',
+   'guardarSolicitudMantenimiento', 'programarMantenimiento', 'actualizarEstadoMantenimiento', 'saveEvaluacion360', 'deleteEvaluacion360',
+   'guardarCapacitacion', 'duplicarCapacitacion', 'eliminarCapacitacion', 'editarCapacitacion'].forEach(function (a) { SG_ESCRITURAS[a] = 1; });
+  var SG_MSG_W = 'El servidor no respondió y NO se guardó. Revisa tu conexión e intenta de nuevo en unos segundos.';
+  function sgCopiaHoja(url, init) { try { return /_desdeAzure/.test(String(url)) || (init && typeof init.body === 'string' && /"_desdeAzure"\s*:/.test(init.body)); } catch (e) { return false; } }
   function sgMedir(accion, cerrada) {
     try {
       if (!accion || localStorage.getItem('rl_mide_google') === 'off') return;
@@ -105,11 +123,12 @@
     try {
       if (url.indexOf(GAS_RRLL) < 0) return null;
       var a = accionGas(url, init), cerrar = false;
-      try { cerrar = !!SG_CERRADAS[a] && !MODO_GOOGLE && localStorage.getItem('rl_sin_google') !== 'off'; } catch (e) { cerrar = false; }
+      var esW = !!SG_ESCRITURAS[a] && !sgCopiaHoja(url, init);   /* _SIN_GOOGLE_ESCRITURAS_V1 */
+      try { cerrar = (!!SG_CERRADAS[a] || esW) && !MODO_GOOGLE && localStorage.getItem('rl_sin_google') !== 'off'; } catch (e) { cerrar = false; }
       sgMedir(a, cerrar);
       if (!cerrar) return null;
       try { console.warn('[_SIN_GOOGLE_V1] ' + a + ': el respaldo en Google esta cerrado (todo va con Supabase)'); } catch (e) {}
-      var cuerpo = JSON.stringify({ success: false, sin_respaldo: true, error: SG_MSG, message: SG_MSG });
+      var cuerpo = JSON.stringify({ success: false, sin_respaldo: true, ok: false, error: esW ? SG_MSG_W : SG_MSG, message: esW ? SG_MSG_W : SG_MSG });
       try { return new Response(cuerpo, { status: 200, headers: { 'Content-Type': 'application/json' } }); } catch (e) { return null; }
     } catch (e) { return null; }
   }

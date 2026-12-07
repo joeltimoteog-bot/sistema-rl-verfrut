@@ -493,7 +493,7 @@ with sync_playwright() as pw:
     ok('Fusion editada: va a Azure y NO por Google', r == 'azure:true' and 'updateFusion' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     pag.wait_for_timeout(500); FUSG['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'saveFusion', 'x': 1})
-    ok('Fusiones: con Azure caido, guardar va por Google', r['r'] == 'OK' and 'saveFusion' in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
+    ok('Fusiones: con Supabase caido NO se guarda por Google y avisa que no se guardo (_SIN_GOOGLE_ESCRITURAS_V1)', 'NO se guard' in r['r'] and 'saveFusion' not in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
     FUSG['modo'] = 'ok'
     # ── Solicitudes: aprobar/rechazar primero en Azure (_SOL_AZURE_V1) ──
     pag.wait_for_timeout(500); SOLG['llamadas'].clear(); SOLG['auth'].clear(); RED['google'].clear()
@@ -502,7 +502,7 @@ with sync_playwright() as pw:
     ok('Solicitud: va con el token y Google copia a la hoja en 2do plano', SOLG['auth'] and SOLG['auth'][0].startswith('Bearer ') and 'cvAplicarDesdeAzure' in RED['google'], str(SOLG['auth'][:1]) + ' | ' + ','.join(RED['google']))
     pag.wait_for_timeout(500); SOLG['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'resolverSolicitud', 'fila': 4, 'estado': 'RECHAZADA'})
-    ok('Solicitudes: con Azure caido, resolver va por Google', r['r'] == 'OK' and 'resolverSolicitud' in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
+    ok('Solicitudes: con Supabase caido NO se resuelve por Google y avisa', 'NO se guard' in r['r'] and 'resolverSolicitud' not in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
     SOLG['modo'] = 'ok'
     # ── Cumplimiento: escrituras primero en Azure (_CUMPL_W_V1) y justificacion al cerrar fuera de plazo (_CUMPL_JUST_FIX_V1) ──
     pag.wait_for_timeout(500); CUMPLW['llamadas'].clear(); RED['google'].clear()
@@ -524,7 +524,7 @@ with sync_playwright() as pw:
     ok('... y si cancela la justificacion, el caso NO se cierra', CVG['llamadas'] == [] and 'Debes registrar el motivo' in (r or ''), (r or '') + ' | casos: ' + ','.join(CVG['llamadas']))
     CUMPLW['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'cumplRestriccionLevantar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'objetivo': 'ptamayo'})
-    ok('Cumplimiento: con Azure caido, se guarda por Google', r['r'] == 'OK' and 'cumplRestriccionLevantar' in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
+    ok('Cumplimiento: con Supabase caido NO se guarda por Google y avisa', 'NO se guard' in r['r'] and 'cumplRestriccionLevantar' not in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
     CUMPLW['modo'] = 'ok'
     # ── Usuarios y accesos temporales primero en Azure (_USR_AZURE_V1) ──
     pag.wait_for_timeout(500); USRG['llamadas'].clear(); RED['google'].clear()
@@ -536,7 +536,7 @@ with sync_playwright() as pw:
     ok('... y la contraseña viaja solo a Azure (con el token)', any('Clave123' in c for c in USRG['cuerpos']) and not any('Clave123' in g for g in RED['gurl']), 'ok')
     pag.wait_for_timeout(500); USRG['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'updateUsuario', 'usuario': 'ptamayo', 'activo': True})
-    ok('Usuarios: con Azure caido, va por Google', r['r'] == 'OK' and 'updateUsuario' in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
+    ok('Usuarios: con Supabase caido NO va por Google y avisa', 'NO se guard' in r['r'] and 'updateUsuario' not in RED['google'], r['r'] + ' | google: ' + ','.join(RED['google']))
     USRG['modo'] = 'ok'
     # ── _CALENDARIO_V1: un solo calendario laboral (L-V por defecto, feriados) para casos, visitas y cumplimiento ──
     r = pag.evaluate("""() => { const y = d => { const x = sumarDiasHabiles(new Date(d + 'T00:00:00'), 5); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
@@ -632,8 +632,8 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => { const x = await Promise.all([apiPost({action:'saveVisita', empresa:'RAPEL', asunto:'x'}), apiPost({action:'eliminarVisita', nro:9, usuario:'jtimoteo'}), apiPost({action:'eliminarCaso', nro:9, usuario:'jtimoteo', motivo:'motivo de prueba largo'})]); return x.map(d => (d && d.fuente) + ':' + (d && d.success)).join(','); }""")
     ok('Visita nueva y eliminar visita/caso van a Azure', r == 'azure:true,azure:true,azure:true' and not any(a in RED['google'] for a in ['saveVisita', 'eliminarVisita', 'eliminarCaso']), r + ' | google: ' + ','.join(RED['google']))
     CVG['modo'] = 'caido'; RED['google'].clear()
-    r = pag.evaluate("""async () => { const d = await apiPost({action:'saveVisita', empresa:'RAPEL', asunto:'respaldo'}); return d && d.success ? 'OK' : 'ERROR'; }""")
-    ok('Visita: con Azure caido, se guarda por Google', r == 'OK' and 'saveVisita' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'saveVisita', empresa:'RAPEL', asunto:'respaldo'}); return d && d.success ? 'OK' : 'ERROR ' + (d && d.error); }""")
+    ok('Visita: con Supabase caido NO se guarda por Google y avisa (_SIN_GOOGLE_ESCRITURAS_V1)', 'NO se guard' in r and 'saveVisita' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CVG['modo'] = 'ok'
     # ── Nueva Atencion: primero en Azure ──
     RED['trf'] = []
@@ -794,13 +794,13 @@ with sync_playwright() as pw:
     ACC['modo'] = '403'; RED['google'].clear(); RED['gurl'].clear()
     r = pag.evaluate(CARRERA, {'action': 'permisosGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'usuarioObjetivo': 'x', 'modulos': {'navAt': True}})
     g = [u for u in RED['gurl'] if 'permisosGuardar' in u]
-    ok('Acceso: sin sesion firmada, el guardado va a la hoja (y Google lo sube a Azure)', r['r'] == 'OK' and g and '_desdeAzure' not in g[0], r['r'] + ' | hoja: ' + str(len(g)))
+    ok('Acceso: si Supabase rechaza la sesion (403), el guardado NO va a la hoja y avisa', 'NO se guard' in r['r'] and not g, r['r'] + ' | hoja: ' + str(len(g)))
     ACC['modo'] = 'ok'
-    # Google responde 404 una vez al guardar un horario -> se reintenta solo y guarda
+    # _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026): con Supabase caido el horario ya NO se guarda por Google
     G404['n'] = 1; RED['google'].clear(); ACC['modo'] = 'caido'   # ruta de respaldo (Google)
     r = pag.evaluate(CARRERA.replace('8000', '15000'), {'action': 'accesoHorarioGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'horario': {'usuario': 'almartinez'}})
     ACC['modo'] = 'ok'
-    ok('Horario: si Google falla un instante, se reintenta y guarda', r['r'] == 'OK' and RED['google'].count('accesoHorarioGuardar') == 2, f"{r['r']} {r['ms']} ms, envios {RED['google'].count('accesoHorarioGuardar')}")
+    ok('Horario: con Supabase caido NO se guarda por Google y avisa', 'NO se guard' in r['r'] and RED['google'].count('accesoHorarioGuardar') == 0, f"{r['r']} {r['ms']} ms, envios {RED['google'].count('accesoHorarioGuardar')}")
     # doble clic: 2 envios iguales al mismo tiempo -> 1 solo a la red
     RED['google'].clear(); AZG['llamadas'].clear()   # _AT_SOLO_SUPABASE_V1: el guardado va a Supabase (antes, tras el 503, iba a Google)
     pag.evaluate("""async () => { const b = {action:'saveAtencion', dni:'11111111', nombre:'DOBLE'}; await Promise.all([apiPost(Object.assign({},b)), apiPost(Object.assign({},b))]); }""")
@@ -1156,8 +1156,8 @@ with sync_playwright() as pw:
     ok('Capacitacion nueva: se guarda en Azure (una sola vez con doble clic) y NO pasa por Google', r == 'azure:CAP-AZ-1,azure:CAP-AZ-1' and CAPG['llamadas'] == ['guardarCapacitacion'] and 'guardarCapacitacion' not in RED['google'], r + ' | azure: ' + ','.join(CAPG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     ok('Capacitacion nueva: va con el token del login y Google copia a la hoja en 2do plano', CAPG['auth'] and CAPG['auth'][0].startswith('Bearer ') and 'cvAplicarDesdeAzure' in RED['google'], str(CAPG['auth'][:1]) + ' | ' + ','.join(RED['google']))
     CAPG['modo'] = 'caido'; RED['google'].clear()
-    r = pag.evaluate("""async () => { const d = await apiPost({action:'duplicarCapacitacion', idCapacitacion:'CAP-1', tituloNuevo:'Otro titulo'}); return d && d.success ? 'OK' : 'ERROR'; }""")
-    ok('Duplicar capacitacion: con Azure caido, se hace por Google', r == 'OK' and 'duplicarCapacitacion' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'duplicarCapacitacion', idCapacitacion:'CAP-1', tituloNuevo:'Otro titulo'}); return d && d.success ? 'OK' : 'ERROR ' + (d && (d.error || d.message)); }""")
+    ok('Duplicar capacitacion: con Supabase caido NO se hace por Google y avisa', 'NO se guard' in r and 'duplicarCapacitacion' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CAPG['modo'] = 'ok'
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
@@ -1224,10 +1224,10 @@ with sync_playwright() as pw:
     ok('Mantenimiento: el indicador muestra ✗ con el motivo cuando la respuesta es {ok:false}', any(x.startswith('NO No se pudo') and 'SOL-999' in x for x in v), str(v))
     MANTG['modo'] = 'caido'; RED['google'].clear(); MANTG['llamadas'].clear()
     r = pag.evaluate(MPOST, {'action': 'guardarSolicitudMantenimiento', 'dni': '1', 'x': 'caido'})
-    ok('Mantenimiento: con Azure caido, se guarda por Google', r.get('ok') is True and 'guardarSolicitudMantenimiento' in RED['google'] and MANTG['llamadas'].count('caido') == 2, json.dumps(r) + ' | azure: ' + ','.join(MANTG['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    ok('Mantenimiento: con Supabase caido (2 intentos) NO se guarda por Google y avisa', r.get('ok') is not True and 'NO se guard' in json.dumps(r, ensure_ascii=False) and 'guardarSolicitudMantenimiento' not in RED['google'] and MANTG['llamadas'].count('caido') == 2, json.dumps(r) + ' | azure: ' + ','.join(MANTG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     MANTG['modo'] = '503'; RED['google'].clear(); MANTG['llamadas'].clear()
     pag.evaluate(MPOST, {'action': 'programarMantenimiento', 'id': 'SOL-002', 'x': 1}); pag.evaluate(MPOST, {'action': 'programarMantenimiento', 'id': 'SOL-003', 'x': 2})
-    ok('Mantenimiento: apagado (503) -> Google, y no vuelve a preguntar a Azure por 5 min', MANTG['llamadas'] == ['503'] and RED['google'].count('programarMantenimiento') == 2, 'azure: ' + ','.join(MANTG['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    ok('Mantenimiento: apagado (503) -> NO va a Google (y no vuelve a preguntar a Supabase por 5 min)', MANTG['llamadas'] == ['503'] and RED['google'].count('programarMantenimiento') == 0, 'azure: ' + ','.join(MANTG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     MANTG['modo'] = 'ok'; RED['google'].clear()
     r = pag.evaluate("""async () => { const r = await fetch(API + '?' + new URLSearchParams({action:'listarSolicitudesMantenimiento'})); const d = await r.json(); return d && d.ok; }""")
     ok('Mantenimiento: las consultas (listar) siguen por Google', r is True and 'listarSolicitudesMantenimiento' in RED['google'], ','.join(RED['google']))
@@ -1259,10 +1259,10 @@ with sync_playwright() as pw:
     ok('Evaluacion 360: si Azure dice que no (sin permiso), ese es el mensaje y NO se reintenta por Google', r == 'false:Sin permisos: solo administradores pueden eliminar evaluaciones' and 'deleteEvaluacion360' not in RED['google'] and 'cvAplicarDesdeAzure' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     E360G['modo'] = 'caido'; RED['google'].clear(); E360G['llamadas'].clear()
     r = pag.evaluate(CARRERA, {'action': 'saveEvaluacion360', 'supervisor': 'X', 'x': 'caido'})
-    ok('Evaluacion 360: con Azure caido, se guarda por Google', r['r'] == 'OK' and 'saveEvaluacion360' in RED['google'] and E360G['llamadas'].count('caido') == 2, r['r'] + ' | azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    ok('Evaluacion 360: con Supabase caido (2 intentos) NO se guarda por Google y avisa', 'NO se guard' in r['r'] and 'saveEvaluacion360' not in RED['google'] and E360G['llamadas'].count('caido') == 2, r['r'] + ' | azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
     E360G['modo'] = '503'; RED['google'].clear(); E360G['llamadas'].clear()
     pag.evaluate(CARRERA, {'action': 'saveEvaluacion360', 'supervisor': 'Y', 'x': 1}); pag.evaluate(CARRERA, {'action': 'saveEvaluacion360', 'supervisor': 'Z', 'x': 2})
-    ok('Evaluacion 360: apagado (503) -> Google, y no vuelve a preguntar a Azure por 5 min', E360G['llamadas'] == ['503'] and RED['google'].count('saveEvaluacion360') == 2, 'azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    ok('Evaluacion 360: apagado (503) -> NO va a Google (y no vuelve a preguntar a Supabase por 5 min)', E360G['llamadas'] == ['503'] and RED['google'].count('saveEvaluacion360') == 0, 'azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
     E360G['modo'] = 'ok'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiGet({action:'getEvaluaciones360', empresa:'AMBAS'}); return d && d.success; }""")
     ok('Evaluacion 360: la lista sigue saliendo de Google', r is True and 'getEvaluaciones360' in RED['google'], ','.join(RED['google']))
@@ -1312,10 +1312,10 @@ with sync_playwright() as pw:
     ok('Usuarios: si Azure dice que no (se cruza), se muestra el motivo y NO se reintenta por Google', 'se cruza' in (r or '') and 'cumplAusencia' not in RED['google'], str(r))
     CUMPLW.pop('rechazo', None); CUMPLW['modo'] = 'caido'; RED['google'].clear()
     pag.evaluate("async () => { _ausAbrir('ptamayo'); sv('aus_tipo','LICENCIA'); sv('aus_reemp','nuevo'); sv('aus_desde','2026-11-01'); await _ausGuardarForm(); }"); pag.wait_for_timeout(1500)
-    ok('Usuarios: con Azure caido, la ausencia se guarda por Google', 'cumplAusencia' in RED['google'], ','.join(RED['google']))
+    ok('Usuarios: con Supabase caido la ausencia NO se guarda por Google (_SIN_GOOGLE_ESCRITURAS_V1)', 'cumplAusencia' not in RED['google'], ','.join(RED['google']))
     CUMPLW['modo'] = 'ok'
     trf = [json.loads(x) for x in RED.get('trf', []) if x]
-    ok('Monitor en vivo: en Gestion Usuarios se ve "Entró a Gestión usuarios" y el registro de ausencia (Azure SQL)', any(t.get('accion') in ('Entró a Gestión usuarios', 'Abrió Gestión usuarios') for t in trf) and any(t.get('accion') == 'Registró ausencia / reemplazo' and t.get('destino') in ('Supabase', 'Azure SQL') for t in trf) and any(t.get('accion') == 'Registró ausencia / reemplazo' and t.get('destino') == 'Google Sheets' for t in trf), ', '.join(sorted(set(t.get('accion', '') + '@' + t.get('destino', '') for t in trf)))[:400])
+    ok('Monitor en vivo: en Gestion Usuarios se ve "Entró a Gestión usuarios" y el registro de ausencia (Azure SQL)', any(t.get('accion') in ('Entró a Gestión usuarios', 'Abrió Gestión usuarios') for t in trf) and any(t.get('accion') == 'Registró ausencia / reemplazo' and t.get('destino') in ('Supabase', 'Azure SQL') for t in trf), ', '.join(sorted(set(t.get('accion', '') + '@' + t.get('destino', '') for t in trf)))[:400])
     ok('Gestion Usuarios sin errores de JavaScript', not errores, '; '.join(errores[:3]))
     pag.close()
     for nombre, ruta in [('Calculo Remunerativo', 'frontend/pages/calculo-remunerativo.html'), ('Login (index)', 'index.html')]:
