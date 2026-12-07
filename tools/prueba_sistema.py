@@ -72,6 +72,7 @@ def resp_google(a):
         {'usuario': 'baja', 'nombre': 'Usuario Dado De Baja', 'rol': 'supervisor', 'empresa': 'RAPEL', 'activo': False}]}
     if a == 'accesoHorarioDeUsuario': return {'success': True, 'dentro': True, 'tieneHorario': False}
     if a == 'cumplAusencias': return {'success': True, 'hoy': '2026-09-27', 'ausencias': AUS_LISTA}
+    if a == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'GOOGLE'}]}   # _CUMPL_HIST_SB_V1
     if a == 'cumplAusencia': return {'success': True, 'id': 'AUS-g', 'ausencias': AUS_LISTA}
     # escrituras y lecturas genericas
     return {'success': True, 'ok': True, 'nro': 9999, 'data': [], 'hoja': 'TEST', 'fecha_registro': '2026-09-24'}
@@ -127,6 +128,7 @@ def resp_azure(url, post=''):
         acc = url.split('/api/cumpl/')[1].split('?')[0]
         CUMPL['llamadas'].append(acc)
         if acc == 'cumplAusencias': return {'success': True, 'hoy': '2026-09-27', 'ausencias': AUS_LISTA, 'fuente': 'azure'}
+        if acc == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'SUPABASE'}], 'fuente': 'azure'}   # _CUMPL_HIST_SB_V1
         if acc == 'cumplPanel' and CUMPL.get('aus'):
             idx = {'porcentaje': 100, 'nivel': 'EXCELENTE'}
             return {'success': True, 'hoy': '2026-09-28', 'fuente': 'azure', 'config': {}, 'supervisores': [
@@ -776,6 +778,14 @@ with sync_playwright() as pw:
         CUMPL['modo'] = modo; RED['google'].clear()
         r = pag.evaluate(CARRERA, {'action': 'cumplPendientes', 'usuario': 'jtimoteo', 'rol': 'administrador'})
         ok('Cumplimiento: con Supabase ' + modo + ', NO se usa Google y se avisa (_LECTURAS_SB_V1)', r['r'].startswith('ERROR El servidor no respond') and 'cumplPendientes' not in RED['google'], r['r'] + ' ' + str(r['ms']) + ' ms | google: ' + ','.join(RED['google']))
+    CUMPL['modo'] = 'ok'
+    # _CUMPL_HIST_SB_V1 (07-dic-2026): la pestana Historial lee de Supabase; si Supabase dice 503 (historial aun en Google) sigue por Google
+    RED['google'].clear(); CUMPL['llamadas'].clear()
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'cumplHistorial', usuario:'jtimoteo', rol:'administrador', limite:400}); return (d && d.fuente) + ':' + (d && d.data && d.data[0] && d.data[0].actividad); }""")
+    ok('Cumplimiento: el Historial sale de Supabase (_CUMPL_HIST_SB_V1)', r == 'azure:SUPABASE' and 'cumplHistorial' in CUMPL['llamadas'] and 'cumplHistorial' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    CUMPL['modo'] = '503'; RED['google'].clear()
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'cumplHistorial', usuario:'jtimoteo', rol:'administrador', limite:400}); return (d && d.success) + ':' + (d && d.data && d.data[0] && d.data[0].actividad); }""")
+    ok('Cumplimiento: con el historial aun en Google (503), el Historial sigue por el camino de siempre', r == 'true:GOOGLE' and 'cumplHistorial' in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CUMPL['modo'] = 'ok'
     CUMPLW['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'cumplJustificar', 'usuario': 'jtimoteo', 'nro': 1, 'justificacion': 'prueba de justificacion'})

@@ -11999,7 +11999,7 @@ var require_cv_guardar = __commonJS({
       }
       const tx = new sql.Transaction(pool);
       await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-      let resp, nro = null, cuerpoHoja = Object.assign({}, d);
+      let resp, nro = null, cuerpoHoja = Object.assign({}, d), _histAntes = null;
       try {
         const c = await tx.request().input("t", sql.NVarChar(20), tipo).query(`
       SELECT (SELECT ultimo FROM dbo.CV_Contador WITH (UPDLOCK, HOLDLOCK) WHERE tipo = @t) AS ultimo,
@@ -12031,6 +12031,7 @@ var require_cv_guardar = __commonJS({
           nro = parseInt(d.nro, 10);
           const f = await tx.request().input("n", sql.NVarChar(40), String(d.nro)).query(`SELECT TOP 1 * FROM ${T} WHERE CAST(nro AS NVARCHAR(40)) = @n ORDER BY fila`);
           const fila = f.recordset[0];
+          _histAntes = fila || null;
           if (!fila) {
             await tx.rollback();
             if (accion === "eliminarCaso" || accion === "eliminarVisita") {
@@ -12098,6 +12099,13 @@ var require_cv_guardar = __commonJS({
           if (p.recordset.length && p.recordset[0].respuesta) return { status: 200, body: Object.assign(JSON.parse(p.recordset[0].respuesta), { duplicadoEvitado: true }) };
         }
         throw e;
+      }
+      if (!prueba && (accion === "saveCaso" || accion === "updateCaso" || accion === "saveVisita")) {
+        try {
+          await require_cumpl().historialCvOp(pool, accion, cuerpoHoja, nro, _histAntes);
+        } catch (eH) {
+          console.warn("[cv-guardar] _CUMPL_HIST_SB_V1 historial: " + eH.message);
+        }
       }
       return { status: 200, body: resp };
     }
@@ -69160,7 +69168,46 @@ var require_cumpl_db = __commonJS({
       return { success: true, interruptor: await baseActiva(), casos: lista(G.casos, S.casos, "nro"), usuarios: lista(G.usuarios, S.usuarios, "usuario"),
         sups: { google: (G.sups || []).length, supabase: S.sups.length, identico: _canon(G.sups || []) === _canon(S.sups) } };
     }
-    module.exports = { asegurarTablas, CLAVES, leerCon, compararBase, baseActiva };
+    /* _CUMPL_HIST_SB_V1 (07-dic-2026): el HISTORIAL del cumplimiento lo escribe el servidor en dbo.Cumpl_Historial (antes lo escribia
+       Google en la hoja CUMPL_HISTORIAL y modSyncProgramado la subia entera). Interruptor rl.cv_estado 'cumpl_hist_sb' = '1'. */
+    var _histSw = { t: 0, v: false };
+    async function histActivo(pool) {
+      if (Date.now() - _histSw.t < 15e3) return _histSw.v;
+      let v = _histSw.v;
+      try {
+        const r = await pool.request().query("SELECT valor FROM dbo.CV_Estado WHERE clave = 'cumpl_hist_sb'");
+        v = !!(r.recordset.length && String(r.recordset[0].valor).trim() === "1");
+      } catch (e) {
+      }
+      _histSw = { t: Date.now(), v };
+      return v;
+    }
+    /* agrega filas (mismas 14 columnas de la hoja) en su propia transaccion; si falla, no rompe el guardado que la origino */
+    async function anotarHistorial(pool, filas, forzar) {
+      try {
+        if (!filas || !filas.length) return false;
+        if (!forzar && !await histActivo(pool)) return false;
+        const { sql } = require_db(), CAP = require_cap_guardar();
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+          await CAP.agregarFilas(tx, "cumpl_historial", filas.map((f) => f.map(CAP.comoHoja)));
+          await CAP.tocarMarcas(tx, ["cumpl_historial"]);
+          await tx.commit();
+          return true;
+        } catch (e) {
+          try {
+            await tx.rollback();
+          } catch (e2) {
+          }
+          throw e;
+        }
+      } catch (e) {
+        console.warn("[cumpl-db] _CUMPL_HIST_SB_V1 no se anoto el historial: " + e.message);
+        return false;
+      }
+    }
+    module.exports = { asegurarTablas, CLAVES, leerCon, compararBase, baseActiva, histActivo, anotarHistorial };
   }
 });
 
@@ -70458,7 +70505,10 @@ var require_cumpl_guardar = __commonJS({
           resp.prueba = true;
           resp._op = cuerpo;
           resp._celdas = celdasPrueba;
-        } else await tx.commit();
+        } else {
+          await tx.commit();
+          if (cuerpo.historial && cuerpo.historial.length) await require_cumpl_db().anotarHistorial(pool, cuerpo.historial);   /* _CUMPL_HIST_SB_V1 */
+        }
         return { status: 200, body: resp };
       } catch (e) {
         try {
@@ -70472,7 +70522,7 @@ var require_cumpl_guardar = __commonJS({
         throw e;
       }
     }
-    module.exports = { ejecutar, encendido, paraMotor, configDe, restriccDe, usuarioPor, ymdParse, ACCIONES, CLAVES };
+    module.exports = { ejecutar, encendido, paraMotor, configDe, restriccDe, usuarioPor, ymdParse, ACCIONES, CLAVES, filaLog };
   }
 });
 
@@ -72332,11 +72382,107 @@ var require_cumpl = __commonJS({
         return null;
       }
     }
+    /* _CUMPL_HIST_SB_V1 (07-dic-2026) */
+    var HIST_CAB = ["fecha", "hora", "usuario", "actividad", "caso", "estado_anterior", "estado_nuevo", "documentos", "fecha_limite", "fecha_cumplimiento", "dias_retraso", "justificacion", "modificado_por", "detalle"];
+    var HIST_ADMIN = ["administrador", "administrador 01", "administrador 02", "coordinador", "jefa_rl"];
+    var usrH = (u) => String(u || "").trim().toLowerCase();
+    var esDH = (v) => !!(v && typeof v === "object" && typeof v.$d === "string");
+    async function historialCvOp(pool, accion, b, nro, antes) {
+      if (!await cumplDb.histActivo(pool)) return false;
+      b = b || {};
+      const ms = Date.now();
+      let fila = null;
+      if (accion === "saveCaso") {
+        fila = CUW.filaLog(ms, usrH(b.registrado_por || b.usuario), "Registro del caso", String(nro || b.nro || ""), "", "REGISTRADO",
+          (b.enlace_informe ? "Informe " : "") + (b.enlace_reporte ? "Reporte" : ""), String(b.fecha_limite || ""), "", "", "", usrH(b.registrado_por || b.usuario), "Motivo: " + (b.motivo || ""));
+      } else if (accion === "saveVisita") {
+        fila = CUW.filaLog(ms, usrH(b.usuario_registro || b.usuario || b.supervisor), "Informe de visitas de campo", "", "", "REGISTRADO", "Informe de visitas", "",
+          _t.ymd(_t.hoyLima()), "", "", usrH(b.usuario_registro || b.usuario), "Periodo " + (b.fecha_inicio || "") + " a " + (b.fecha_fin || ""));
+      } else if (accion === "updateCaso" && antes) {
+        const CONC = ["CERRADO", "CONCLUIDO", "RESUELTO", "FINALIZADO"];
+        const egAntes = String(antes.estado_gestion || "").toUpperCase();
+        const nuevoEst = b.estado_gestion !== void 0 ? String(b.estado_gestion).toUpperCase() : egAntes;
+        const concluye = CONC.some((s) => nuevoEst.indexOf(s) >= 0), yaEstaba = CONC.some((s) => egAntes.indexOf(s) >= 0);
+        const docs = [];
+        if (b.enlace_informe && !String(antes.enlace_informe || "").trim()) docs.push("Informe");
+        if (b.enlace_reporte && !String(antes.enlace_reporte || "").trim()) docs.push("Reporte/Descargo");
+        if (!(concluye && !yaEstaba) && !docs.length && nuevoEst === egAntes) return false;
+        const c = await datos();
+        if (!c) throw new Error("cumplimiento sin datos");
+        const K = crearMotor(c.D)._kpi;
+        const hoy = _t.hoyLima(), lim = _t.parse(antes.fecha_limite);
+        const retH = (l) => l ? hoy > l ? Math.max(1, K.habilesEntre(l, hoy)) : 0 : "";
+        const u = usrH(b.usuario);
+        if (concluye && !yaEstaba) {
+          const base = _t.parse(antes.fecha_reporte) || _t.parse(antes.fecha_reg);
+          const limC = base ? K.sumarHabiles(base, K.cfg.plazo_cierre) : lim, retC = retH(limC);
+          fila = CUW.filaLog(ms, u, "Cierre del caso", String(b.nro), egAntes || "EN PROCESO", nuevoEst, docs.join(", "), _t.ymd(limC), _t.ymd(hoy), retC,
+            String(b.motivo_retraso || ""), u, retC > 0 ? "Cerrado fuera de plazo" : "Cerrado en plazo");
+        } else if (docs.length) {
+          fila = CUW.filaLog(ms, u, "Carga de documentos", String(b.nro), egAntes, nuevoEst, docs.join(", "), _t.ymd(lim), _t.ymd(hoy), retH(lim), "", u, "Documentos cargados");
+        } else {
+          fila = CUW.filaLog(ms, u, "Cambio de estado", String(b.nro), egAntes, nuevoEst, "", _t.ymd(lim), "", "", "", u, "");
+        }
+      }
+      if (!fila) return false;
+      return cumplDb.anotarHistorial(pool, [fila]);
+    }
+    /* misma respuesta que cumplHistorial del Apps Script: ultimas N filas, la mas reciente primero; quien no es administrador ve solo las suyas */
+    async function histLeer(pool, b, rol, usuario) {
+      const T = await TH.leer(pool, "cumpl_historial");
+      if (!T) return null;
+      b = b || {};
+      const n = T.filas.length, lim = Math.min(n, parseInt(b.limite, 10) || 400);
+      const filas = T.filas.slice(n - lim);
+      const esAdmin = HIST_ADMIN.indexOf(String(rol || "").trim().toLowerCase()) >= 0, quien = usrH(usuario), nroF = b.nro ? String(b.nro) : "";
+      const val = (v) => esDH(v) ? v.$d ? _t.ymd(_t.parse(new Date(v.$d))) : "" : v === null || v === void 0 ? "" : v;
+      const out = [];
+      for (let i = filas.length - 1; i >= 0; i--) {
+        const o = {};
+        HIST_CAB.forEach((k, j) => {
+          o[k] = val(filas[i][j]);
+        });
+        if (!esAdmin && usrH(o.usuario) !== quien) continue;
+        if (nroF && String(o.caso) !== nroF) continue;
+        out.push(o);
+      }
+      return out;
+    }
+    /* casos ESCALADO ya anotados hoy (para no escalar dos veces el mismo dia) */
+    async function histEscaladosHoy(pool) {
+      const T = await TH.leer(pool, "cumpl_historial");
+      if (!T) return null;
+      const hoyS = _t.ymd(_t.hoyLima()), out = {};
+      T.filas.slice(-600).forEach((r) => {
+        const f = esDH(r[0]) ? r[0].$d ? _t.ymd(_t.parse(new Date(r[0].$d))) : "" : String(r[0] || "").slice(0, 10);
+        if (f === hoyS && String(r[3] || "") === "ESCALADO") out[String(r[4] == null ? "" : r[4])] = true;
+      });
+      return Object.keys(out);
+    }
     module.exports = async function(context, req) {
       const _etiU = context.bindingData && context.bindingData.accion === "getCumplimiento" ? etiSesionCumpl(req) : null;
       if (_etiU) req.body = Object.assign({}, req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}, { usuario: _etiU });
       else if (require_auth().exigirSesionLectura(context, req) === null) return;
       const accion = context.bindingData && context.bindingData.accion;
+      if (accion === "cumplHistorial") {
+        try {
+          const poolH = await getPool();
+          if (!await cumplDb.histActivo(poolH)) {
+            context.res = { status: 503, body: { success: false, error: "Historial aun no esta en Supabase" } };
+            return;
+          }
+          const tH = token(req), dataH = await histLeer(poolH, req.body || {}, tH && tH.rol, tH && tH.usuario);
+          if (!dataH) {
+            context.res = { status: 503, body: { success: false, error: "Historial aun no cargado" } };
+            return;
+          }
+          context.res = { status: 200, body: { success: true, data: dataH, fuente: "azure" } };
+        } catch (eH) {
+          context.log.error("[cumpl] cumplHistorial: " + eH.message);
+          context.res = { status: 500, body: { success: false, error: eH.message } };
+        }
+        return;
+      }
       if (["cumplPendientes", "cumplPanel", "getCumplimiento", "cumplAusencias", "getCumplimientoCasos"].indexOf(accion) < 0) {
         context.res = { status: 404, body: { success: false, error: "Accion desconocida: " + accion } };
         return;
@@ -72392,6 +72538,9 @@ var require_cumpl = __commonJS({
         context.res = { status: 500, body: { success: false, error: err.message } };
       }
     };
+    module.exports.historialCvOp = historialCvOp;   /* _CUMPL_HIST_SB_V1 */
+    module.exports.histLeer = histLeer;
+    module.exports.histEscaladosHoy = histEscaladosHoy;
   }
 });
 
@@ -82207,6 +82356,32 @@ var require_mod = __commonJS({
     };
     async function atender(context, req) {
       const modulo = context.bindingData.modulo, accion = context.bindingData.accion;
+      if (modulo === "tablas" && accion !== "comparar") {
+        if (!req._interno) {
+          context.res = { status: 403, body: { success: false, error: "Solo interno" } };
+          return;
+        }
+        try {
+          const poolI = await getPool(), CU = require_cumpl(), CDB = require_cumpl_db(), bI = req.body || {};
+          let bodyI;
+          if (accion === "histEstado") {
+            const T = await TH.leer(poolI, "cumpl_historial");
+            bodyI = { success: true, interruptor: await CDB.histActivo(poolI), filas: T ? T.filas.length : null };
+          } else if (accion === "histLeer") bodyI = { success: true, data: await CU.histLeer(poolI, bI, bI.rol, bI.usuario) };
+          else if (accion === "histEscalados") bodyI = { success: true, claves: await CU.histEscaladosHoy(poolI) };
+          else if (accion === "histAnotar") {
+            if (!await CDB.histActivo(poolI)) bodyI = { success: false, error: "El historial aun no esta en Supabase" };
+            else {
+              const filasI = (Array.isArray(bI.filas) ? bI.filas : []).filter((f) => Array.isArray(f) && f.length === 14).map((f) => f.map((x) => x === null || x === void 0 ? "" : x));
+              bodyI = { success: await CDB.anotarHistorial(poolI, filasI), anotadas: filasI.length };
+            }
+          } else bodyI = null;
+          context.res = bodyI ? { status: 200, body: bodyI } : { status: 404, body: { success: false, error: "Accion desconocida" } };
+        } catch (eI) {
+          context.res = { status: 500, body: { success: false, error: eI.message } };
+        }
+        return;
+      }
       if (modulo === "tablas" && accion === "comparar") {
         if (!req._interno) {
           context.res = { status: 403, body: { success: false, error: "Solo interno" } };
