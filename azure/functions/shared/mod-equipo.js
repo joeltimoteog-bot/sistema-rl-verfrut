@@ -449,7 +449,15 @@ function htmlCorreo(d, nombre, area) {
   h += '<p style="margin-top:16px;color:#5b6785;font-size:12px">El detalle de cada caso está en el Sistema RR.LL. › Seguimiento del equipo. Este correo solo trae conteos.</p></div>';
   return h;
 }
-async function atenderInterno(accion) {
+async function atenderInterno(accion, b) {
+  /* _STATS_SUPABASE_V1 (07-dic-2026): filas compactas de las atenciones de un anio [fecha, mes, anio, empresa, estado, supervisor]
+     para que el Apps Script calcule /estadisticas desde Supabase (antes leia la hoja "BB. DE REGISTROS <anio>"). Sin DNI ni nombres
+     de trabajadores. Solo con la clave interna. */
+  if (accion === 'statsAtenciones') {
+    const anio = parseInt(b && b.anio, 10) || Number(hoyLima().slice(0, 4));
+    const r = await pg().query("SELECT to_char(fecha_atencion, 'YYYY-MM-DD') AS f, coalesce(mes, 0)::int AS m, coalesce(anio, 0)::int AS a, coalesce(empresa::text, '') AS e, coalesce(estado::text, '') AS s, coalesce(supervisor::text, '') AS p FROM rl.atenciones WHERE coalesce(anio, extract(year from fecha_atencion)::int) = $1", [anio]);
+    return { status: 200, body: { success: true, anio, filas: r.rows.map(x => [x.f || '', x.m, x.a, x.e, x.s, x.p]), fuente: 'supabase' } };
+  }
   /* _CORREOS_MAPA_V1 (07-dic-2026): para los correos de casos del Apps Script (antes leia las hojas "Usuarios" y "BD_Supervisores").
      Solo nombre, correo y si la cuenta esta vigente; sin DNI. Solo con la clave interna. */
   if (accion === 'correosMapa') {
