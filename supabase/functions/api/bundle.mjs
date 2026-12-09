@@ -77604,6 +77604,76 @@ var require_eti = __commonJS({
       const r = await pool().query("SELECT id, tipo, registros FROM eti.rangos_calculo()");
       return { success: true, avance: r.rows.map((x) => ({ id: x.id, tipo: x.tipo, registros: Number(x.registros) || 0 })) };
     }
+    /* _ETI_SES_RRLL_V1 (09-dic-2026): sesiones de Capacitaciones ETI registradas por ESCANEO en el modulo Capacitaciones del
+       Sistema RR.LL. (rl.cap_cabeceras, tema ETI), con el sector de la programacion del supervisor (misma regla de eti.rangos_calculo:
+       logins del supervisor + reemplazos; dentro del rango, o despues hasta 60 dias). Solo para el informe (Joel, Lucia, administradores). */
+    async function sesionesRRLL(b, u) {
+      if (!editorInforme(u)) throw Object.assign(new Error("Solo para quien emite el informe"), { status: 403 });
+      const f = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null;
+      const desde = f(b.desde), hasta = f(b.hasta);
+      if (!desde || !hasta) throw Object.assign(new Error("Faltan las fechas desde/hasta"), { status: 400 });
+      let cob = [];
+      try {
+        const rc = await pool().query("SELECT datos->>'json' AS j FROM eti.config_eti WHERE id = 'coberturas'");
+        const j = rc.rows[0] && JSON.parse(rc.rows[0].j || "[]");
+        if (Array.isArray(j)) cob = j;
+      } catch (e) {
+        cob = [];
+      }
+      const r = await pool().query(`
+    WITH p AS (
+      SELECT pe.id, pe.datos,
+        ARRAY(SELECT DISTINCT eti._rg_fecha(v) FROM jsonb_array_elements_text(
+                CASE WHEN jsonb_typeof(pe.datos->'fechas') = 'array' AND jsonb_array_length(pe.datos->'fechas') > 0 THEN pe.datos->'fechas'
+                     ELSE jsonb_build_array(pe.datos->>'fechaProgramada', coalesce(pe.datos->>'fechaFin', pe.datos->>'fechaProgramada')) END) v
+              WHERE eti._rg_fecha(v) IS NOT NULL ORDER BY 1) AS fechas
+      FROM eti.programaciones_eti pe
+      WHERE upper(btrim(coalesce(pe.datos->>'tema', ''))) IN ('CAPACITACIONES ETI', 'REFORZAMIENTO')
+    ), p2 AS (
+      SELECT p.*, p.fechas[1] AS ini, p.fechas[array_length(p.fechas, 1)] AS fin FROM p WHERE array_length(p.fechas, 1) > 0
+    ), per AS (
+      SELECT p2.id, array_agg(DISTINCT l) FILTER (WHERE l IS NOT NULL AND l <> '') AS logins
+      FROM p2
+      LEFT JOIN LATERAL (
+        SELECT lower(btrim(us.datos->>'usuario')) AS l FROM eti.usuarios_eti us
+         WHERE eti._rg_nn(us.datos->>'supervisorNombre') = eti._rg_nn(p2.datos->>'supervisor')
+        UNION
+        SELECT lower(btrim(c->>'reemplazo')) FROM jsonb_array_elements($3::jsonb) c
+         WHERE (eti._rg_nn(c->>'titular_nombre') = eti._rg_nn(p2.datos->>'supervisor')
+                OR lower(btrim(c->>'titular')) IN (SELECT lower(btrim(u2.datos->>'usuario')) FROM eti.usuarios_eti u2
+                                                   WHERE eti._rg_nn(u2.datos->>'supervisorNombre') = eti._rg_nn(p2.datos->>'supervisor')))
+           AND eti._rg_fecha(c->>'desde') <= p2.fin
+           AND (coalesce(c->>'hasta', '') = '' OR eti._rg_fecha(c->>'hasta') >= p2.ini)
+      ) x ON true
+      GROUP BY p2.id
+    ), s AS (
+      SELECT c.id_fila, c.fecha::date AS d, c.tema::text AS tema, coalesce(c.hombres, 0) AS h, coalesce(c.mujeres, 0) AS m,
+             coalesce(c.total_asistentes, 0) AS total, lower(btrim(c.creada_por::text)) AS login, c.creada_por_nombre::text AS nombre
+      FROM rl.cap_cabeceras c
+      WHERE eti._rg_tema_eti(c.tema::text) AND c.fecha::date BETWEEN $1::date AND $2::date
+    )
+    SELECT s.id_fila, to_char(s.d, 'YYYY-MM-DD') AS fecha, s.tema, s.h, s.m, s.total, s.nombre,
+           g.id AS prog_id, g.datos->>'sector' AS sector, g.datos->>'empresa' AS empresa, g.datos->>'supervisor' AS supervisor, g.datos->>'tema' AS prog_tema, g.en_rango
+    FROM s
+    LEFT JOIN LATERAL (
+      SELECT p2.id, p2.datos, p2.ini, p2.fin, (s.d BETWEEN p2.ini AND p2.fin) AS en_rango
+      FROM p2 JOIN per ON per.id = p2.id
+      WHERE per.logins IS NOT NULL AND s.login = ANY (per.logins)
+        AND (s.d BETWEEN p2.ini AND p2.fin OR (s.d > p2.fin AND s.d <= p2.fin + 60))
+      ORDER BY (s.d BETWEEN p2.ini AND p2.fin) DESC, p2.fin DESC
+      LIMIT 1
+    ) g ON true
+    WHERE g.id IS NOT NULL   -- solo los escaneos que pertenecen a una programacion ETI (misma regla del cumplimiento)
+      AND NOT EXISTS (       -- si la programacion ya tiene su registro en Capacitaciones ETI (consolidado), ese manda: no se duplica
+        SELECT 1 FROM eti.capacitaciones rc
+         WHERE coalesce(rc.datos->>'eliminado', '') <> 'true' AND coalesce(rc.datos->>'anulado', '') <> 'true'
+           AND eti._rg_nn(rc.datos->>'sector') = eti._rg_nn(g.datos->>'sector')
+           AND eti._rg_fecha(rc.datos->>'fechaEjecucion') BETWEEN g.ini AND g.fin + 60)
+    ORDER BY s.d, s.id_fila`, [desde, hasta, JSON.stringify(cob)]);
+      return { success: true, sesiones: r.rows.map((x) => ({ id: "rl-" + x.id_fila, fecha: x.fecha, tema: x.prog_tema || x.tema || "", temaRRLL: x.tema || "", varones: Number(x.h) || 0, mujeres: Number(x.m) || 0,
+        total: Number(x.total) || (Number(x.h) || 0) + (Number(x.m) || 0), sector: x.sector || "", empresa: x.empresa || "", supervisor: x.supervisor || x.nombre || "",
+        programacion: x.prog_id || null, enRango: x.en_rango === true })) };
+    }
     async function contar(b, u) {
       if (!esAdmin(u)) throw Object.assign(new Error("Solo el administrador"), { status: 403 });
       const out = {};
@@ -77627,6 +77697,7 @@ var require_eti = __commonJS({
         else if (accion === "contar") r = await contar(b, u);
         else if (accion === "encuesta") r = await encuesta(b);
         else if (accion === "avance") r = await avance(b, u);
+        else if (accion === "sesionesRRLL") r = await sesionesRRLL(b, u);   /* _ETI_SES_RRLL_V1 */
         else {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
