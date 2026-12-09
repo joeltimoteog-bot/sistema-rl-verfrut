@@ -390,7 +390,7 @@ with sync_playwright() as pw:
     nav = pw.chromium.launch()
     ctx = nav.new_context(service_workers='block')
     ctx.add_init_script(SIN_ESCAPE); ctx.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(USUARIO)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/AKfycbxZP3UGad-XwRl7sCYmTxeex57b1hEfmqslhe5x0IOzzvpbEbM4VYFR2d52b_YMB1lyyA/exec");'
-                        'try{localStorage.setItem("rl_nov_2026-09-23_jtimoteo","1")}catch(e){}')
+                        'try{localStorage.setItem("rl_nov_2026-09-23_jtimoteo","1");localStorage.setItem("rl_equipo_tipo_jtimoteo","empresa")}catch(e){}')
     ctx.route('**/*', enrutar)
 
     # ───────── DASHBOARD ─────────
@@ -427,6 +427,11 @@ with sync_playwright() as pw:
     ok('Compromiso: al aceptar se guarda en el servidor (version vigente + navegador) y la ventana se cierra', 'aceptar' in COMP['llamadas'] and ('"version":"' + VCOMP + '"') in cu and 'navegador' in cu and pag.evaluate("(v) => !document.getElementById('segOv') && !!sessionStorage.getItem('rl_comp_ok_' + v + '_jtimoteo')", VCOMP), ','.join(COMP['llamadas']) + ' | ' + cu[:120])
     pag.evaluate("() => { document.getElementById('navMiCuenta').click(); }"); pag.wait_for_timeout(500)
     pag.evaluate("() => { const b = document.getElementById('mcLista'); if (b) b.click(); }"); pag.wait_for_timeout(700)
+    # _EQUIPO_PERSONAL_V1 (09-dic-2026): equipo nuevo -> pregunta empresa/personal; empresa cierra y queda guardado
+    pag.evaluate("() => { localStorage.removeItem('rl_equipo_tipo_jtimoteo'); window.rlEquipo && window.rlEquipo.revisar(); }"); pag.wait_for_timeout(500)
+    eq1 = pag.evaluate("() => { const o = document.getElementById('eqpOv'); return !!o && /Desde qué equipo/.test(o.textContent); }")
+    pag.evaluate("() => { const b = document.getElementById('eqpCont'); if (b) b.click(); }"); pag.wait_for_timeout(400)
+    ok('Equipo nuevo: pregunta empresa / personal y, al elegir empresa, se cierra y queda guardado (_EQUIPO_PERSONAL_V1)', eq1 and pag.evaluate("() => !document.getElementById('eqpOv') && localStorage.getItem('rl_equipo_tipo_jtimoteo') === 'empresa'"))
     ok('Mi cuenta (admin): datos de sesion, compromiso aceptado y lista de aceptaciones (1 de 2)', pag.evaluate("() => { const t = document.getElementById('mcBody').textContent; return /jtimoteo/.test(t) && /Aceptado el/.test(t) && /1 de 2 (usuarios activos|aceptaron)/.test(t); }"))
     pag.evaluate("() => { document.getElementById('mcOv').classList.remove('on'); }")
     PRE = {'action': 'getPreloadOptimizado', 'usuario': 'jtimoteo', 'nombre': 'JOEL', 'rol': 'administrador', 'empresa': '', 'cvAzure': '1'}
@@ -918,7 +923,7 @@ with sync_playwright() as pw:
     ctxS = nav.new_context(service_workers='block')
     SUP = {'usuario': 'sprueba', 'nombre': 'SUPERVISOR PRUEBA', 'rol': 'supervisor', 'sector': '', 'empresa': 'RAPEL'}
     ctxS.add_init_script(SIN_ESCAPE); ctxS.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(SUP)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/AKfycbxZP3UGad-XwRl7sCYmTxeex57b1hEfmqslhe5x0IOzzvpbEbM4VYFR2d52b_YMB1lyyA/exec");'
-                         'try{localStorage.setItem("rl_nov_2026-09-23_sprueba","1")}catch(e){}')
+                         'try{localStorage.setItem("rl_nov_2026-09-23_sprueba","1");localStorage.setItem("rl_equipo_tipo_sprueba","empresa")}catch(e){}')
     ctxS.route('**/*', enrutar)
     RED['google'].clear(); RED['gurl'].clear(); RED['azure'].clear(); MODX['llamadas'].clear()
     pag = ctxS.new_page(); errores = []
@@ -949,7 +954,7 @@ with sync_playwright() as pw:
     # Azure caido: el supervisor igual ve sus atenciones (respaldo: la hoja). Sesion limpia.
     ctxS = nav.new_context(service_workers='block')
     ctxS.add_init_script(SIN_ESCAPE); ctxS.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(SUP)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/AKfycbxZP3UGad-XwRl7sCYmTxeex57b1hEfmqslhe5x0IOzzvpbEbM4VYFR2d52b_YMB1lyyA/exec");'
-                         'try{localStorage.setItem("rl_nov_2026-09-23_sprueba","1")}catch(e){}')
+                         'try{localStorage.setItem("rl_nov_2026-09-23_sprueba","1");localStorage.setItem("rl_equipo_tipo_sprueba","empresa")}catch(e){}')
     ctxS.route('**/*', enrutar)
     AZ_CAIDO['si'] = True; RED['google'].clear()
     pag = ctxS.new_page(); errores = []
@@ -971,7 +976,7 @@ with sync_playwright() as pw:
         U = {'usuario': usuario, 'nombre': usuario.upper(), 'rol': 'supervisor', 'sector': '', 'empresa': EMP_SES.get(usuario, 'VERFRUT')}
         c.add_init_script(SIN_ESCAPE)
         c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/AKfycbxZP3UGad-XwRl7sCYmTxeex57b1hEfmqslhe5x0IOzzvpbEbM4VYFR2d52b_YMB1lyyA/exec");'
-                          + 'try{localStorage.setItem("rl_nov_2026-09-23_' + usuario + '","1")}catch(e){}'
+                          + 'try{localStorage.setItem("rl_nov_2026-09-23_' + usuario + '","1");localStorage.setItem("rl_equipo_tipo_' + usuario + '","empresa")}catch(e){}'
                           + ('try{localStorage.setItem("rl_perm_' + usuario + '", ' + json.dumps(json.dumps(ls_perm)) + ')}catch(e){}' if ls_perm is not None else ''))
         c.route('**/*', enrutar)
         pg = c.new_page(); errs = []
