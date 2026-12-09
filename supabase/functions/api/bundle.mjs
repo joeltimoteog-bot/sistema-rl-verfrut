@@ -11110,6 +11110,17 @@ var require_actividad = __commonJS({
           );
           return out(200, { success: true });
         }
+        if (accion === "equipoDeclarar") {   /* _EQUIPO_PERSONAL_V1 (09-dic-2026): declaracion de equipo empresa / personal */
+          const tipo = ["empresa", "personal"].indexOf(String(b.tipo || "")) >= 0 ? String(b.tipo) : null;
+          const evento = ["declaro", "recordatorio", "corrigio"].indexOf(String(b.evento || "")) >= 0 ? String(b.evento) : null;
+          if (!tipo || !evento) return out(400, { success: false, error: "Datos incompletos" });
+          const ua = String((req.headers || {})["user-agent"] || "");
+          await require_db().pgDirecto().query(
+            "INSERT INTO rl.equipo_declaraciones (usuario, tipo, evento, acepto, dispositivo, equipo_id) VALUES ($1, $2, $3, $4, $5, $6)",
+            [low(t.usuario), tipo, evento, tipo === "personal" ? b.acepto === true : null, require_login_audit().dispositivo(ua), String(b.equipo_id || "").replace(/[^a-z0-9-]/gi, "").slice(0, 40) || null]
+          );
+          return out(200, { success: true });
+        }
         if (accion === "resumen") return out(200, await resumen(pool, t, b));
         if (accion === "horas") return out(200, await horas(pool, t, b));
         if (accion === "exportacion") return out(200, await exportacion(pool, t, b));
