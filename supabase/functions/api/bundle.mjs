@@ -11097,6 +11097,19 @@ var require_actividad = __commonJS({
           await asegurar(pool);
           return out(200, await ingreso(pool, t, b));
         }
+        if (accion === "tiempoIngreso") {   /* _TIEMPO_INGRESO_V1 (09-dic-2026): cuanto tardo el ingreso (solo tiempos) */
+          const ms = (v) => {
+            const x = Math.round(Number(v));
+            return v !== null && v !== "" && isFinite(x) && x >= 0 && x < 36e5 ? x : null;
+          };
+          const via = ["supabase", "reintento", "google"].indexOf(String(b.via || "")) >= 0 ? String(b.via) : null;
+          const ua = String((req.headers || {})["user-agent"] || "");
+          await require_db().pgDirecto().query(
+            "INSERT INTO rl.ingreso_tiempos (usuario, credenciales_ms, via, ingreso_ms, panel_ms, equipo_nuevo, dispositivo, conexion, pagina) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            [low(t.usuario), ms(b.credenciales_ms), via, ms(b.ingreso_ms), ms(b.panel_ms), b.equipo_nuevo === true, require_login_audit().dispositivo(ua), String(b.conexion || "").slice(0, 20) || null, String(b.pagina || "").slice(0, 40) || null]
+          );
+          return out(200, { success: true });
+        }
         if (accion === "resumen") return out(200, await resumen(pool, t, b));
         if (accion === "horas") return out(200, await horas(pool, t, b));
         if (accion === "exportacion") return out(200, await exportacion(pool, t, b));

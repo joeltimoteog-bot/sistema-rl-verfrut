@@ -855,26 +855,27 @@ async function doLogin(){
        responde, o no conoce al usuario (p.ej. recien creado y aun no
        sincronizado), se valida contra la hoja Usuarios de Google. */
     const _conReloj=(url,op,ms)=>{const c=(typeof AbortController!=='undefined')?new AbortController():null;const t=setTimeout(()=>{try{c&&c.abort();}catch(e){}},ms);if(c)op.signal=c.signal;return fetch(url,op).finally(()=>clearTimeout(t));};
-    let d=null;
+    let d=null, _via='supabase';   /* _TIEMPO_INGRESO_V1: por donde se valido la clave */
     try{
       const r=await _conReloj(AZURE_LOGIN_URL,{method:'POST',body:JSON.stringify({usuario:u,password:p}),headers:{'Content-Type':'application/json'}},12000);
       d=await r.json();
     }catch(eAz){ console.warn('[login] Supabase no respondio:', eAz&&eAz.name);
       /* _LOGIN_REINTENTO_V1 (17-nov-2026): un corte de red de 1-2 s dejaba la sesion SIN llave todo el dia (todo por Google, lento).
          Antes de usar el respaldo se reintenta Supabase una vez. */
-      try{ await new Promise(z=>setTimeout(z,1500)); const r2=await _conReloj(AZURE_LOGIN_URL,{method:'POST',body:JSON.stringify({usuario:u,password:p}),headers:{'Content-Type':'application/json'}},10000); d=await r2.json(); if(d&&d.success) console.log('[login] Supabase respondio al reintento'); }catch(eAz2){ console.warn('[login] reintento Supabase:', eAz2&&eAz2.name); }
+      try{ _via='reintento'; await new Promise(z=>setTimeout(z,1500)); const r2=await _conReloj(AZURE_LOGIN_URL,{method:'POST',body:JSON.stringify({usuario:u,password:p}),headers:{'Content-Type':'application/json'}},10000); d=await r2.json(); if(d&&d.success) console.log('[login] Supabase respondio al reintento'); }catch(eAz2){ console.warn('[login] reintento Supabase:', eAz2&&eAz2.name); }
     }
     /* _LOGIN_INTENTOS_V1 (18-oct): si Azure RECHAZO la clave (o bloqueo por intentos), no se prueba por Google */
     if((!d||!d.success) && !(d&&d.rechazado)){
       try{
         const rg=await _conReloj(API,{method:'POST',body:JSON.stringify({action:'login',usuario:u,password:p}),headers:{'Content-Type':'text/plain'}},25000);
         const dg=await rg.json();
-        if(dg&&dg.success&&dg.user){ console.log('[login] ingreso validado por Google (respaldo)'); d=dg; }
+        if(dg&&dg.success&&dg.user){ console.log('[login] ingreso validado por Google (respaldo)'); d=dg; _via='google'; }
         else if(!d) d=dg||{success:false};
       }catch(eG){ console.warn('[login] respaldo Google fallo:', eG&&eG.name); if(!d) throw eG; }
     }
     console.timeEnd('[login] 1-credenciales');
     console.log('[login] credenciales: '+Math.round(performance.now()-_tLogin0)+'ms');
+    const _tCred=Math.round(performance.now()-_tLogin0);   /* _TIEMPO_INGRESO_V1 */
     if(d.success){
       // Guardar sesión en localStorage (válida 8 horas)
       try { localStorage.setItem('rl_session', JSON.stringify({user: d.user, token: d.token || null, timestamp: Date.now()})); } catch(e){}
@@ -909,6 +910,9 @@ async function doLogin(){
          (solo media tiempos) y el dashboard ya carga todo desde Supabase. Una consulta menos a Google por cada ingreso. */
       setLoading(false);
       console.log('[login] 3-navegacion: '+Math.round(performance.now()-_tLogin0)+'ms desde inicio');
+      /* _TIEMPO_INGRESO_V1 (09-dic-2026): el panel envia estos tiempos a Supabase una sola vez (solo tiempos). Apagar: localStorage.rl_tiempo_ingreso='off' */
+      try{ let _nuevo=false; try{ _nuevo=!localStorage.getItem('rl_equipo_visto'); localStorage.setItem('rl_equipo_visto', String(Date.now())); }catch(eV){}
+           sessionStorage.setItem('rl_t_ing', JSON.stringify({cred:_tCred, via:_via, ing:Math.round(performance.now()-_tLogin0), nuevo:_nuevo})); }catch(eT){}
       if(puedeElegirSistema(rol)){          /* _ROLES_ELEGIR_V1 */
         // Helper: bienvenida → pantalla de módulos (con visibilidad por rol)
         const irAPantallaModulo = () => {

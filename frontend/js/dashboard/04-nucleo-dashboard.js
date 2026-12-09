@@ -3767,6 +3767,7 @@ async function preloadData() {
   const _aniosData = [...new Set((CACHE.atenciones||[]).map(a=>String(a.fecha_atencion||'').substring(0,4)).filter(y=>y.length===4))].sort();
   console.timeEnd('[preload] TOTAL');
   console.log('[preload] TOTAL: '+Math.round(performance.now()-_tPL0)+'ms | rol:'+USER.rol+' | empresa:'+(esAdmin?'TODAS':(USER.empresa||'—'))+' | atenciones:'+(CACHE.atenciones||[]).length+' | visitas:'+(CACHE.visitas||[]).length+' | casos:'+(CACHE.casos||[]).length+' | años:'+(_aniosData.join(',')||'(sin datos)'));
+  try { window._rlPreloadMs = Math.round(performance.now()); window.dispatchEvent(new CustomEvent('rl-preload-listo', { detail: { ms: window._rlPreloadMs } })); } catch (eTI) {}   /* _TIEMPO_INGRESO_V1 */
 
   // Construir índice local de trabajadores para búsquedas instantáneas
   console.time('[preload] _construirIndiceTrabs');
