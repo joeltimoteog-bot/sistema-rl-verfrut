@@ -72681,7 +72681,7 @@ var require_cumpl = __commonJS({
         }
         return;
       }
-      if (["cumplPendientes", "cumplPanel", "getCumplimiento", "cumplAusencias", "getCumplimientoCasos"].indexOf(accion) < 0) {
+      if (["cumplPendientes", "cumplPanel", "getCumplimiento", "cumplAusencias", "getCumplimientoCasos", "cumplCompararCanjes"].indexOf(accion) < 0) {
         context.res = { status: 404, body: { success: false, error: "Accion desconocida: " + accion } };
         return;
       }
@@ -72700,6 +72700,40 @@ var require_cumpl = __commonJS({
             return;
           }
           context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), ausencias: ausParse(c.D.config && c.D.config.raw && c.D.config.raw.ausencias), fuente: "azure" } };
+          return;
+        }
+        if (accion === "cumplCompararCanjes") {   /* _CUMPL_CANJES_COMPARAR_V1 (10-dic-2026, Joel: "dejar todo bien calculado")
+          SOLO COMPARA, no cambia nada: calcula el cumplimiento de HOY dos veces, con el calendario actual y con los canjes de
+          📅 Feriados (canjeados = se trabaja -> cuenta como habil; descansos = no cuenta), y devuelve que cambia. Solo jtimoteo. */
+          if (!t || String(t.usuario || "").trim().toLowerCase() !== "jtimoteo") {
+            context.res = { status: 403, body: { success: false, error: "Sin permiso" } };
+            return;
+          }
+          const r0 = await require_db().pgDirecto().query("SELECT datos FROM eti.config_eti WHERE id = 'feriados_rl'");
+          let fr = r0.rows && r0.rows[0] ? r0.rows[0].datos : {};
+          if (typeof fr === "string") { try { fr = JSON.parse(fr); } catch (e) { fr = {}; } }
+          fr = fr || {};
+          const isoL = (v) => (Array.isArray(v) ? v.join(",") : String(v == null ? "" : v)).match(/\d{4}-\d\d-\d\d/g) || [];
+          const trab = isoL(fr.canjeados), desc = isoL(fr.descansos);
+          const cfg0 = c.D.config || {}, K0 = c.D.constantes || {};
+          const ferA = isoL(cfg0.feriados);
+          const ferB = ferA.filter((d) => trab.indexOf(d) < 0).concat(desc.filter((d) => ferA.indexOf(d) < 0)).sort();
+          const D2 = Object.assign({}, c.D, { config: Object.assign({}, cfg0, { feriados: ferB.join(",") }), constantes: Object.assign({}, K0, { feriados: (K0.feriados || []).filter((d) => trab.indexOf(String(d).slice(0, 10)) < 0) }) });
+          const rolT = (t && t.rol) || "administrador";
+          const correr = (D) => { const M = crearMotor(D); return { panel: M.cumplPanel({ rol: rolT }), pendientes: M.getCumplimiento({ usuario: "jtimoteo" }, c.recientes) }; };
+          const A = correr(c.D), B = correr(D2);
+          crearMotor(c.D);   /* deja el estado del modulo como estaba */
+          const clave = (x, i) => x && typeof x === "object" ? (x.usuario || x.nombre || x.nombre_mostrar || x.supervisor || (x.nro != null ? "nro " + x.nro : "") || String(i)) : String(i);
+          const plano = (o, pre, out) => {
+            if (o && typeof o === "object") {
+              if (Array.isArray(o)) o.forEach((x, i) => plano(x, pre + "[" + clave(x, i) + "]", out));
+              else Object.keys(o).forEach((k) => plano(o[k], pre ? pre + "." + k : k, out));
+            } else out[pre] = o;
+            return out;
+          };
+          const pa = plano(A, "", {}), pb = plano(B, "", {}), dif = [];
+          Object.keys(Object.assign({}, pa, pb)).sort().forEach((k) => { if (JSON.stringify(pa[k]) !== JSON.stringify(pb[k])) dif.push({ campo: k, actual: pa[k] === undefined ? null : pa[k], conCanjes: pb[k] === undefined ? null : pb[k] }); });
+          context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), canjes: { trabaja: trab, descansa: desc }, feriadosQueSalen: ferA.filter((d) => ferB.indexOf(d) < 0), feriadosQueEntran: ferB.filter((d) => ferA.indexOf(d) < 0), total: dif.length, diferencias: dif.slice(0, 400) } };
           return;
         }
         const m = crearMotor(c.D);

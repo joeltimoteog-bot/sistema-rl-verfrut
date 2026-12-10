@@ -78,9 +78,31 @@
     }).join('') : '<div class="fs-n">Aún no hay reglas de canje por sede o sector.</div>';
     h += editando ? formHTML() : '<button class="btnGhost" id="fsNueva" style="margin-top:6px">＋ Nueva regla de canje</button>';
     h += '<div class="fs-t" style="color:#7dd3fc">👀 ¿Quién trabaja ese día?</div><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="date" id="fsDia" value="' + esc(verDia) + '" style="background:rgba(148,163,184,.10);border:1px solid var(--line);color:inherit;border-radius:8px;padding:6px 8px"><span class="fs-n" id="fsDiaTxt" style="margin:0"></span></div><div id="fsQuien"><div class="fs-n">⏳ Cargando sectores…</div></div>';
+    if (soyJoel()) h += '<div class="fs-t" style="color:#fbbf24">🔍 Cumplimiento con estos canjes</div><div class="fs-n">Solo compara (no cambia nada): calcula el cumplimiento de hoy con el calendario actual y con los canjes de esta pantalla, y muestra qué cambiaría. Usa lo ya guardado (💾).</div>' +
+      '<button class="btnGhost" id="fsComp" style="margin-top:6px">🔍 Comparar cumplimiento</button><div id="fsCompRes"></div>';
     c.innerHTML = h;
     enlazar();
     quien();
+  }
+  /* _CUMPL_CANJES_COMPARAR_V1 (10-dic-2026): comparacion de cumplimiento con / sin canjes (solo Joel; el servidor tambien lo exige) */
+  function soyJoel() { try { var u = JSON.parse(sessionStorage.getItem('user') || 'null'); return !!u && String(u.usuario || '').toLowerCase() === 'jtimoteo'; } catch (e) { return false; } }
+  function comparar() {
+    var box = $('fsCompRes'); if (!box) return;
+    var tk = ''; try { tk = sessionStorage.getItem('rl_token') || ''; } catch (e) {}
+    box.innerHTML = '<div class="fs-n">⏳ Calculando dos veces…</div>';
+    fetch('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/cumpl/cumplCompararCanjes?forceFunctionRegion=sa-east-1', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: '{}' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.success) throw new Error((j && j.error) || ('HTTP ' + r.status)); return j; }); })
+      .then(function (j) {
+        var dias = function (a) { return (a || []).length ? a.map(fmt).join(', ') : '—'; };
+        var h = '<div class="fs-n" style="margin-top:6px">Hoy ' + esc(fmt(j.hoy)) + ' · Se trabaja por canje: <b>' + esc(dias(j.canjes && j.canjes.trabaja)) + '</b> · Se descansa por canje: <b>' + esc(dias(j.canjes && j.canjes.descansa)) + '</b><br>' +
+          'Días que dejarían de contar como feriado en los plazos: <b>' + esc(dias(j.feriadosQueSalen)) + '</b> · Días que pasarían a no contar: <b>' + esc(dias(j.feriadosQueEntran)) + '</b></div>';
+        if (!j.total) h += '<div class="fs-n" style="color:#4ade80">✅ Hoy el cumplimiento sale igual con o sin canjes: ningún supervisor cambia.</div>';
+        else h += '<div class="fs-n" style="color:#fbbf24">⚠️ Cambian ' + j.total + ' dato(s)' + (j.total > (j.diferencias || []).length ? ' (se muestran ' + j.diferencias.length + ')' : '') + ':</div>' +
+          '<div style="overflow-x:auto;max-height:320px"><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:4px">Dato</th><th style="text-align:left;padding:4px">Hoy</th><th style="text-align:left;padding:4px">Con canjes</th></tr></thead><tbody>' +
+          (j.diferencias || []).map(function (d) { return '<tr style="border-top:1px solid rgba(148,163,184,.25)"><td style="padding:4px">' + esc(d.campo) + '</td><td style="padding:4px">' + esc(JSON.stringify(d.actual)) + '</td><td style="padding:4px">' + esc(JSON.stringify(d.conCanjes)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        box.innerHTML = h;
+      })
+      .catch(function (e) { box.innerHTML = '<div class="fs-err" style="display:block">No se pudo comparar: ' + esc(e.message) + '</div>'; });
   }
   function proximoDia() {
     var h = hoyIso(), a = +h.slice(0, 4), L = F().feriadosDelAnio(a).concat(F().feriadosDelAnio(a + 1));
@@ -110,6 +132,7 @@
   }
   function enlazar() {
     var on = function (id, ev, fn) { var x = $(id); if (x) x.addEventListener(ev, fn); };
+    on('fsComp', 'click', comparar);
     on('fsNueva', 'click', function () { editando = { i: -1, nombre: '', sede: 'PIURA', alc: 'sede', sectores: [], excluir: [], dias: {} }; pintar(CFG); });
     on('fsCancel', 'click', function () { editando = null; pintar(CFG); });
     on('fsSede', 'change', function () { leerForm(); editando.sede = this.value; editando.sectores = []; editando.excluir = []; pintar(CFG); });
