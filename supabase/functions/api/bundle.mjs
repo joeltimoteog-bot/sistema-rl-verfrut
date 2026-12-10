@@ -70216,6 +70216,7 @@ var require_cumpl_motor = __commonJS({
         });
         const casosPendientes = [];
         (casosRecientes || []).forEach((c) => {
+          if (concluido(c)) return;   /* _ALERTA_CASO_CERRADO_V1 (10-dic-2026): un caso cerrado o concluido ya no sale en el aviso de pendientes */
           const sinInforme = !String(c.enlace_informe || "").trim() && !String(c.fecha_envio_informe || "").trim();
           const sinReporte = !String(c.enlace_reporte || "").trim();
           if (sinInforme && sinReporte) {
