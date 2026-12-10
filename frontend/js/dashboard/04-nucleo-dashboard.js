@@ -1949,6 +1949,8 @@ window.onload = async () => {
     if (CACHE.stats && Object.keys(CACHE.stats).length > 0) {
       cargarStats();
     }
+    /* _TIEMPO_INGRESO_V2 (10-dic-2026): con datos guardados el panel queda listo aqui (antes el tiempo del panel salia vacio) */
+    try { window._rlPreloadMs = Math.round(performance.now()); window.dispatchEvent(new CustomEvent('rl-preload-listo', { detail: { ms: window._rlPreloadMs, cache: true } })); } catch (eTI) {}
     // Actualizar silenciosamente en background; si Firebase es fresco, no sobreescribir DOM
     refrescarEnBackground().then(fbFresco => {
       if (!fbFresco) cargarStats();

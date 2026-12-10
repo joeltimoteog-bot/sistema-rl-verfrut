@@ -11090,7 +11090,17 @@ var require_actividad = __commonJS({
         context.res = { status, headers: { "Content-Type": "application/json" }, body };
       };
       try {
-        const t = token(req);
+        let t = token(req);
+        /* _VIVO_SB_V2 (10-dic-2026): latido y trafico tambien desde Evaluaciones ETI y Capacitaciones ETI (sesion "eti-sesion") */
+        if (!t && (accion === "latido" || accion === "trafico")) {
+          try {
+            const h = String(req.headers && (req.headers.authorization || req.headers.Authorization) || "");
+            const p = h.startsWith("Bearer ") && process.env.JWT_SECRET ? require_jsonwebtoken().verify(h.slice(7).trim(), process.env.JWT_SECRET, { audience: "eti-sesion" }) : null;
+            if (p && p.usuario) t = { usuario: p.usuario, rol: p.rol || "", eti: true };
+          } catch (eE) {
+            t = null;
+          }
+        }
         if (!t) return out(401, { success: false, error: "Sin sesion valida" });
         const pool = await getPool(), b = req.body || {};
         if (accion === "ingreso") {
