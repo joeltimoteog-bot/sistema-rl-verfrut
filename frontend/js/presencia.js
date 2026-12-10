@@ -50,6 +50,7 @@
         var d = j && j.success && j.existe && j.datos;
         if (!d || !Array.isArray(d.canjeados) || !Array.isArray(d.descansos)) return false;
         try { localStorage.setItem('rl_feriados_cfg', JSON.stringify({ ts: Date.now(), canjeados: d.canjeados.map(String), descansos: d.descansos.map(String), fuente: 'supabase' })); } catch (e) {}
+        try { localStorage.setItem('rl_feriados_reglas', JSON.stringify({ ts: Date.now(), reglas: Array.isArray(d.reglas) ? d.reglas : [] })); } catch (e) {}   /* _FERIADOS_SECTOR_V1 */
         return true;
       }).catch(function () { return false; });
   };
@@ -68,7 +69,10 @@
     }
     ferRefrescar();
     setInterval(ferRefrescar, 10 * 60 * 1000);
+    /* _FERIADOS_SECTOR_V1 (09-dic-2026): la regla por sede y sector vive en feriados-sector-v1.js (se carga aqui si la pagina no la trae) */
+    try { if (!window.RLFeriados && !document.getElementById('rlFerSectorJs')) { var sF = document.createElement('script'); sF.id = 'rlFerSectorJs'; sF.src = '/sistema-rl-verfrut/frontend/js/feriados-sector-v1.js?v=1'; (document.head || document.documentElement).appendChild(sF); } } catch (eF) {}
     function hoyNoLaborable() {
+      try { if (window.RLFeriados) return !!window.RLFeriados.estado(new Date(), window.RLFeriados.usuarioSesion()).no; } catch (eS) {}
       try {
         var a = new Date(), md = ('0' + (a.getMonth() + 1)).slice(-2) + '-' + ('0' + a.getDate()).slice(-2), iso = a.getFullYear() + '-' + md;
         var c = JSON.parse(localStorage.getItem('rl_feriados_cfg') || 'null') || {};

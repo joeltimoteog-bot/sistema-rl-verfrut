@@ -3,6 +3,7 @@
 <head>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=19"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
+<script src="/sistema-rl-verfrut/frontend/js/feriados-sector-v1.js?v=1"></script> <!-- _FERIADOS_SECTOR_V1 (09-dic): feriados y canjes por sede y sector (login) -->
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -629,6 +630,7 @@ const rlFeriadosSupabase = function(){ try { if (localStorage.getItem('rl_feriad
         var d = j && j.success && j.existe && j.datos;
         if (!d || !Array.isArray(d.canjeados) || !Array.isArray(d.descansos)) return false;
         try { localStorage.setItem('rl_feriados_cfg', JSON.stringify({ ts: Date.now(), canjeados: d.canjeados.map(String), descansos: d.descansos.map(String), fuente: 'supabase' })); } catch (e) {}
+        try { localStorage.setItem('rl_feriados_reglas', JSON.stringify({ ts: Date.now(), reglas: Array.isArray(d.reglas) ? d.reglas : [] })); } catch (e) {}   /* _FERIADOS_SECTOR_V1 */
         return true;
       }).catch(function () { return false; });
   };
@@ -648,7 +650,11 @@ function rlFeriadosFirestore() {
   } catch(e) { return Promise.resolve(); }
 }
 rlFeriadosRefrescar();
-function rlHoyNoLaborable(d) {   // -> {no:true, nombre} si hoy no se trabaja
+function rlHoyNoLaborable(d, user) {   // -> {no:true, nombre} si hoy no se trabaja
+  /* _FERIADOS_SECTOR_V1 (09-dic-2026): con las reglas por sede y sector (frontend/js/feriados-sector-v1.js) */
+  try {
+    if (window.RLFeriados) { const e = window.RLFeriados.estado(d, user || window._rlFerUser || window.RLFeriados.usuarioSesion()); return { no: !!e.no, nombre: e.nombre }; }
+  } catch(eS) {}
   try {
     const md  = ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
     const iso = d.getFullYear() + '-' + md;
@@ -676,7 +682,8 @@ function verificarHorarioLogin(user) {
   const esAlta = mes > 6 || (mes === 6 && dia >= 27);
 
   /* _FERIADOS_LOGIN_V2: feriado no canjeado o descanso por canje = no laborable */
-  const fer = rlHoyNoLaborable(ahora);
+  try { window._rlFerUser = user; } catch(eU) {}
+  const fer = rlHoyNoLaborable(ahora, user);
   if (fer.no) { try { window._rlHoyNoLab = fer.nombre; } catch(e) {} return { permitido: false, temporada: esAlta ? 'alta' : 'baja', feriado: fer.nombre }; }
 
   /* _LUNVIE_V1 (26-set-2026): pedido de Joel — TODO usuario ingresa solo de

@@ -11110,6 +11110,12 @@ var require_actividad = __commonJS({
           );
           return out(200, { success: true });
         }
+        if (accion === "sectoresCalendario") {   /* _FERIADOS_SECTOR_V1 (09-dic-2026): sectores y cuantos usuarios activos tiene cada sector (sin nombres) */
+          const pg = require_db().pgDirecto();
+          const sec = await pg.query("SELECT codigo::text AS codigo, nombre::text AS nombre, COALESCE(empresa::text, '') AS empresa, COALESCE(tipo::text, '') AS tipo, COALESCE(alias::text, '') AS alias FROM rl.sectores WHERE COALESCE(activo::text, '1') NOT IN ('0', 'false', 'f') ORDER BY orden NULLS LAST, nombre");
+          const usu = await pg.query("SELECT COALESCE(sector::text, '') AS sector, UPPER(COALESCE(empresa::text, '')) AS empresa, COUNT(*)::int AS n FROM rl.usuarios WHERE activo::text IN ('1', 'true', 't') AND COALESCE(eliminado::text, '') IN ('', '0', 'false', 'f') GROUP BY 1, 2");
+          return out(200, { success: true, sectores: sec.rows, usuarios: usu.rows });
+        }
         if (accion === "equipoDeclarar") {   /* _EQUIPO_PERSONAL_V1 (09-dic-2026): declaracion de equipo empresa / personal */
           const tipo = ["empresa", "personal"].indexOf(String(b.tipo || "")) >= 0 ? String(b.tipo) : null;
           const evento = ["declaro", "recordatorio", "corrigio"].indexOf(String(b.evento || "")) >= 0 ? String(b.evento) : null;
