@@ -262,6 +262,7 @@
       creado: previo ? previo.creado : new Date().toISOString(), ts: previo ? previo.ts : Date.now(), actualizado: new Date().toISOString(),
       version: ver, historial: previo ? (previo.historial || []).concat([{ en: new Date().toISOString(), por: u.usuario || '', version: ver, docxAnterior: previo.docx || '', cambios: previo._cambios || [] }]).slice(-30) : []
     });
+    _infCache = null;
     await post('eti/escribir', { ops: [{ col: 'informes_cap', id: id, op: 'set', datos: reg, merge: false, origen: previo ? 'informe-correccion' : 'informe' }] });
     return reg;
   }
@@ -310,10 +311,63 @@
       L.map(function (r, i) {
         return '<tr><td>' + esc(fF(String(r.creado || '').slice(0, 10))) + '</td><td>' + esc((r.fechas || [r.fecha]).map(fF).join(', ')) + '</td><td>' + esc(r.emp) + '</td><td>' + esc(String(r.tema || '').slice(0, 60)) + '</td><td>' + esc(r.sector) + '</td>' +
           '<td>' + esc(r.n) + ' (' + esc(r.h) + '/' + esc(r.m) + ')</td><td>' + (r.fotos || []).length + '</td><td>v' + (r.version || 1) + '</td><td>' + esc(r.nomUsuario || r.usuario) + '</td><td style="white-space:nowrap">' +
-          '<a class="ci-b" style="min-height:34px;padding:0 10px" href="' + esc(r.docx) + '" target="_blank" rel="noopener">⬇️</a> <a class="ci-b" style="min-height:34px;padding:0 10px" href="' + esc(correoHref(r)) + '" aria-label="Correo">✉️</a>' +
+          '<button class="ci-b p" style="min-height:34px;padding:0 10px" data-v="' + i + '">📄 Ver</button> <a class="ci-b" style="min-height:34px;padding:0 10px" href="' + esc(r.docx) + '" target="_blank" rel="noopener" aria-label="Descargar Word">⬇️</a> <a class="ci-b" style="min-height:34px;padding:0 10px" href="' + esc(correoHref(r)) + '" aria-label="Correo">✉️</a>' +
           (esEditor() ? ' <button class="ci-b p" style="min-height:34px;padding:0 10px" data-i="' + i + '">✏️ Corregir</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     Array.prototype.forEach.call(m.querySelectorAll('button[data-i]'), function (b) { b.onclick = function () { m.remove(); corregir(L[+b.getAttribute('data-i')]); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('button[data-v]'), function (b) { b.onclick = function () { verInforme(L[+b.getAttribute('data-v')]); }; });  /* _CAP_VER_INFORME_V1 */
+  }
+  /* _CAP_VER_INFORME_V1 (10-dic-2026, decision de Joel): ver un informe YA EMITIDO (de cualquier usuario, segun lo que cada uno
+     puede ver: el suyo; Joel, Lucia y administradores todos) sin abrir el formulario de emitir otro.
+     El boton 📝 de Registros y "Emitir informe" primero buscan si ese tema ya tiene informe: si lo tiene, ofrecen 📄 Ver o 📝 Emitir otro.
+     No cambia como se emite, corrige ni guarda. Apagar en un navegador: localStorage.rl_cap_ver_informe = 'off'. */
+  var _infCache = null, _infTs = 0;
+  function verApagado() { try { return localStorage.getItem('rl_cap_ver_informe') === 'off'; } catch (e) { return false; } }
+  async function informesVisibles() {
+    if (_infCache && Date.now() - _infTs < 60000) return _infCache;
+    var u = usuario() || {}, c = { col: 'informes_cap', limite: 3000 }; if (!esEditor()) c.filtros = [['usuario', '==', u.usuario]];
+    _infCache = ((await post('eti/consultar', c)).docs || []).map(function (d) { return d.datos; }).filter(Boolean).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    _infTs = Date.now(); return _infCache;
+  }
+  function emitidosDe(c, L) {
+    var t = normTema(c.tema), r = esRapel(c.emp), id = String(c.idCap || '');
+    return (L || []).filter(function (x) {
+      var ids = ((x.cap || {}).idCaps || []).concat([(x.cap || {}).idCapacitacion]).map(String);
+      if (id && ids.indexOf(id) >= 0) return true;
+      return normTema(x.tema) === t && esRapel(x.emp) === r && (x.fechas || [x.fecha]).indexOf(c.fecha) >= 0;
+    });
+  }
+  function verInforme(r) {
+    var dato = function (k, v) { return '<div><small style="color:#5B6B82">' + k + '</small><br><b>' + esc(v == null || v === '' ? '—' : v) + '</b></div>'; };
+    var lista = function (t, a) { a = a || []; return a.length ? '<div style="margin-top:.7rem"><b>' + t + '</b><ul style="margin:.3rem 0 0 1.1rem;padding:0">' + a.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : ''; };
+    var fotos = (r.fotos || []).map(function (f, i) { return '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="Abrir foto ' + (i + 1) + '"><img src="' + esc(f.url) + '" alt="Foto ' + (i + 1) + ' del informe" loading="lazy" style="width:100%;height:130px;object-fit:cover;border-radius:8px;border:1px solid #d6deeb"></a>'; }).join('');
+    var m = modal('<div class="ci-hd"><div><b>📄 Informe emitido · INF-SC-GH-03</b><small>' + esc(r.tema) + ' · versión ' + (r.version || 1) + '</small></div><button class="ci-b" id="ci-vx" aria-label="Cerrar">✕</button></div>' +
+      '<div class="ci-bd"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;font-size:.86rem">' +
+      dato('Empresa', r.emp) + dato('Fecha(s)', (r.fechas || [r.fecha]).map(fF).join(', ')) + dato('Sector', r.sector) + dato('Responsable', r.resp) +
+      dato('Total (H/M)', r.n + ' (' + r.h + '/' + r.m + ')') + dato('Duración', r.dur) + dato('Emitido por', r.nomUsuario || r.usuario) + dato('Emitido el', fF(String(r.creado || '').slice(0, 10))) + '</div>' +
+      (r.objetivo ? '<div style="margin-top:.7rem"><b>Objetivo</b><p style="margin:.3rem 0 0">' + esc(r.objetivo) + '</p></div>' : '') +
+      lista('Temas desarrollados', r.temas) + lista('Conclusiones', r.conclusiones) +
+      '<div style="margin-top:.8rem"><b>Fotos (' + (r.fotos || []).length + ')</b><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.5rem;margin-top:.4rem">' + (fotos || '<span style="color:#5B6B82">Sin fotos</span>') + '</div></div></div>' +
+      '<div class="ci-ft"><a class="ci-b p" href="' + esc(r.docx) + '" target="_blank" rel="noopener">⬇️ Descargar Word</a><a class="ci-b" href="' + esc(correoHref(r)) + '">✉️ Correo</a>' +
+      (esEditor() ? '<button class="ci-b" id="ci-vc">✏️ Corregir</button>' : '') + '<button class="ci-b" id="ci-vcerrar">Cerrar</button></div>', true);
+    var cerrar = function () { m.remove(); };
+    m.querySelector('#ci-vx').onclick = cerrar; m.querySelector('#ci-vcerrar').onclick = cerrar;
+    var bc = m.querySelector('#ci-vc'); if (bc) bc.onclick = function () { m.remove(); corregir(r); };
+  }
+  async function verOEmitir(c) {
+    if (verApagado()) { emitir(c); return; }
+    var E = [];
+    try { E = emitidosDe(c, await informesVisibles()); } catch (e) { console.warn('[_CAP_VER_INFORME_V1]', e); }
+    if (!E.length) { emitir(c); return; }
+    var m = modal('<div class="ci-hd"><div><b>📄 Este tema ya tiene informe emitido</b><small>' + esc(c.tema) + ' · ' + esc(fF(c.fecha)) + '</small></div><button class="ci-b" id="ci-ox" aria-label="Cerrar">✕</button></div>' +
+      '<div class="ci-bd"><div style="overflow-x:auto"><table class="ci-tab"><thead><tr><th>Fecha(s)</th><th>Sector</th><th>Total</th><th>Emitido por</th><th>Versión</th><th></th></tr></thead><tbody>' +
+      E.map(function (r, i) { return '<tr><td>' + esc((r.fechas || [r.fecha]).map(fF).join(', ')) + '</td><td>' + esc(r.sector) + '</td><td>' + esc(r.n) + '</td><td>' + esc(r.nomUsuario || r.usuario) + '</td><td>v' + (r.version || 1) + '</td><td><button class="ci-b p" style="min-height:34px;padding:0 10px" data-o="' + i + '">📄 Ver</button></td></tr>'; }).join('') +
+      '</tbody></table></div><p style="font-size:.84rem;color:#5B6B82;margin:.6rem 0 0">Si es otro grupo u otras fechas del mismo tema, puedes emitir un informe nuevo.</p></div>' +
+      '<div class="ci-ft"><button class="ci-b" id="ci-onuevo">📝 Emitir otro informe</button><button class="ci-b" id="ci-oc">Cerrar</button></div>', true);
+    var cerrar = function () { m.remove(); };
+    m.querySelector('#ci-ox').onclick = cerrar; m.querySelector('#ci-oc').onclick = cerrar;
+    m.querySelector('#ci-onuevo').onclick = function () { m.remove(); emitir(c); };
+    Array.prototype.forEach.call(m.querySelectorAll('button[data-o]'), function (b) { b.onclick = function () { verInforme(E[+b.getAttribute('data-o')]); }; });
   }
   async function corregir(r) {
     if (!esEditor()) { avisar('Solo Joel Timoteo, Lucía Castillo y los administradores pueden corregir informes', 'e'); return; }
@@ -335,7 +389,7 @@
       if (b.parentNode.querySelector('.ci-row-btn')) return;
       var i = +((b.getAttribute('onclick') || '').match(/\((\d+)\)/) || [])[1];
       var n = document.createElement('button'); n.type = 'button'; n.className = 'btn btn-sm creg-reu ci-row-btn'; n.title = 'Informe INF-SC-GH-03 de este tema: total del día, fechas programadas o general (con fotos)'; n.textContent = '📝';
-      n.onclick = function () { var r = (window._capRegistros || [])[i]; if (!r) { avisar('No encuentro esa capacitación. Actualiza la lista.', 'e'); return; } emitir(desdeRegistro(r)); };
+      n.onclick = function () { var r = (window._capRegistros || [])[i]; if (!r) { avisar('No encuentro esa capacitación. Actualiza la lista.', 'e'); return; } verOEmitir(desdeRegistro(r)); };
       b.parentNode.insertBefore(n, b);
     });
     if (!$('ci-panel-btn')) {
@@ -378,7 +432,7 @@
         '<div style="overflow-x:auto"><table class="ci-tab"><thead><tr><th>Última fecha</th><th>Tema</th><th>Empresa</th><th>Fechas</th><th>Asistentes</th><th></th></tr></thead><tbody>' +
         V.map(function (x, i) { return '<tr><td>' + esc(fF(x.f)) + '</td><td>' + esc(String(x.r.tema || '').slice(0, 80)) + '</td><td>' + (esRapel(x.r.empresa) ? 'RAPEL' : 'VERFRUT') + '</td><td>' + Object.keys(x.fechas).length + '</td><td>' + (x.n || '—') + '</td>' +
           '<td><button class="ci-b p" style="min-height:34px;padding:0 10px;white-space:nowrap" data-k="' + i + '">📝 Emitir informe</button></td></tr>'; }).join('') + '</tbody></table></div>';
-      Array.prototype.forEach.call($('ci-temas').querySelectorAll('button[data-k]'), function (b) { b.onclick = function () { m.remove(); emitir(desdeRegistro(V[+b.getAttribute('data-k')].r)); }; });
+      Array.prototype.forEach.call($('ci-temas').querySelectorAll('button[data-k]'), function (b) { b.onclick = function () { m.remove(); verOEmitir(desdeRegistro(V[+b.getAttribute('data-k')].r)); }; });
     }
     pinta('');
     m.querySelector('#ci-bus').oninput = function () { pinta(this.value); };
@@ -409,7 +463,7 @@
     window.guardarYGenerar._ci = true;
   }
 
-  window.capInformeUI = { emitir: emitir, panel: panel, centro: centro, corregir: corregir, desdeRegistro: desdeRegistro, version: 3 };
+  window.capInformeUI = { emitir: emitir, panel: panel, centro: centro, corregir: corregir, desdeRegistro: desdeRegistro, ver: verInforme, verOEmitir: verOEmitir, version: 4 };
   function iniciar() { try { pestana(); } catch (e) {} try { botonesFilas(); engancharGuardado(); } catch (e) {} }
   setInterval(iniciar, 1200); setTimeout(iniciar, 300);
   try { console.log('[_CAP_INFORME_V1] listo'); } catch (e) {}
