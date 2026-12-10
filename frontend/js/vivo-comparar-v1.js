@@ -25,6 +25,9 @@
       fetch(FB + '/trafico.json?orderBy=%22$key%22&startAt=%22' + hora + '%22', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; })
     ]);
   }
+  /* _VIVO_SB_V3 (10-dic-2026): Supabase guarda una fila por usuario y sistema; a la persona se la cuenta una vez
+     y se muestran sus pantallas de cada sistema (RR.LL., Evaluaciones ETI, Capacitaciones ETI). */
+  function personas(lista) { var u = {}; (lista || []).forEach(function (p) { u[String(p.usuario || '').toLowerCase()] = 1; }); return Object.keys(u).length; }
   function enLineaSb(j) { var a = j.ahora || Date.now(); return (j.presencia || []).filter(function (p) { return p.online && a - p.ultimo < EN_LINEA_MS; }); }
   function enLineaFb(pres) {
     var a = Date.now(); return Object.keys(pres || {}).map(function (k) { return pres[k]; }).filter(function (p) { return p && typeof p === 'object' && p.usuario && p.online && a - (+p.ultimo_ping || 0) < EN_LINEA_MS; });
@@ -41,7 +44,7 @@
   }
   function tick() {
     if (document.hidden) return;
-    pedirSb().then(function (j) { ultimo = j; err = ''; var p = pill(); if (p) $('vivoSbN').textContent = enLineaSb(j).length; if ($('vivoCmp')) pintar(); })
+    pedirSb().then(function (j) { ultimo = j; err = ''; var p = pill(); if (p) $('vivoSbN').textContent = personas(enLineaSb(j)); if ($('vivoCmp')) pintar(); })
       .catch(function (e) { err = e.message; var p = pill(); if (p) $('vivoSbN').textContent = '—'; if ($('vivoCmp')) pintar(); });
   }
   function abrir() {
@@ -62,14 +65,14 @@
     if (!ultimo || !fbUlt) { b.innerHTML = '⏳ Cargando…'; return; }
     var sb = enLineaSb(ultimo), fb = enLineaFb(fbUlt[0]);
     var nom = function (p) { return String(p.usuario || '').toLowerCase(); };
-    var S = {}, F = {}; sb.forEach(function (p) { S[nom(p)] = p; }); fb.forEach(function (p) { F[nom(p)] = p; });
+    var S = {}, F = {}, P = {}; sb.forEach(function (p) { S[nom(p)] = p; (P[nom(p)] = P[nom(p)] || []).push((p.sistema && p.sistema !== 'RR.LL' ? p.sistema + ': ' : '') + (p.modulo || p.pagina || '')); }); fb.forEach(function (p) { F[nom(p)] = p; });
     var todos = Object.keys(Object.assign({}, S, F)).sort();
     var evFb = fbUlt[1] ? Object.keys(fbUlt[1]).length : 0, evSb = (ultimo.eventos || []).length;
     b.innerHTML = '<p style="margin:0 0 8px;color:var(--mut)">"En línea" = activo en los últimos 3 minutos. Supabase recibe un latido cada 2 min o al cambiar de pantalla, así que puede tardar hasta 2 min en mostrar un cambio. Las páginas abiertas antes de publicar no envían a Supabase hasta que se recarguen.</p>' +
       '<table style="width:100%;border-collapse:collapse"><tr style="color:var(--mut);text-align:left"><th style="padding:5px">Usuario</th><th>Firebase</th><th>Supabase</th><th>Pantalla (Supabase)</th></tr>' +
       (todos.length ? todos.map(function (u) {
         var f = !!F[u], s = !!S[u], dif = f !== s;
-        return '<tr style="border-top:1px solid var(--line);' + (dif ? 'background:rgba(250,204,21,.10)' : '') + '"><td style="padding:5px">' + esc((S[u] || F[u]).nombre || u) + '</td><td>' + (f ? '✅' : '—') + '</td><td>' + (s ? '✅' : '—') + '</td><td style="color:var(--mut)">' + esc(S[u] ? (S[u].modulo || S[u].pagina) : '') + '</td></tr>';
+        return '<tr style="border-top:1px solid var(--line);' + (dif ? 'background:rgba(250,204,21,.10)' : '') + '"><td style="padding:5px">' + esc((S[u] || F[u]).nombre || u) + '</td><td>' + (f ? '✅' : '—') + '</td><td>' + (s ? '✅' : '—') + '</td><td style="color:var(--mut)">' + esc(P[u] ? P[u].join(' · ') : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="4" style="padding:8px;color:var(--mut)">Nadie en línea en este momento.</td></tr>') + '</table>' +
       '<p style="margin:12px 0 0"><b>Acciones en la última hora:</b> Firebase ' + evFb + ' · Supabase ' + evSb + '</p>' +
       (err ? '<p style="color:#f87171">Último error de Supabase: ' + esc(err) + '</p>' : '');

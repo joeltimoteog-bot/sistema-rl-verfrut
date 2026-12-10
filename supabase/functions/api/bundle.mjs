@@ -11125,10 +11125,12 @@ var require_actividad = __commonJS({
            vivo: lo que ve el Monitor (solo administracion). */
         if (accion === "latido") {
           const tx = (v, n) => String(v == null ? "" : v).slice(0, n);
-          await require_db().pgDirecto().query(
-            "INSERT INTO rl.presencia_vivo (usuario, nombre, rol, empresa, sistema, modulo, pagina, online, ultimo, desde) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) ON CONFLICT (usuario) DO UPDATE SET nombre = EXCLUDED.nombre, rol = EXCLUDED.rol, empresa = EXCLUDED.empresa, sistema = EXCLUDED.sistema, modulo = EXCLUDED.modulo, pagina = EXCLUDED.pagina, online = EXCLUDED.online, ultimo = now(), desde = CASE WHEN rl.presencia_vivo.ultimo < now() - interval '10 minutes' THEN now() ELSE rl.presencia_vivo.desde END",
-            [low(t.usuario), tx(b.nombre, 120) || low(t.usuario), tx(t.rol || b.rol, 40), tx(b.empresa, 40), tx(b.sistema || "RR.LL", 40), tx(b.modulo, 120), tx(b.pagina, 80), b.online !== false]
-          );
+          /* _VIVO_SB_V3 (10-dic-2026): una fila por usuario Y SISTEMA (antes el latido del RR.LL. pisaba el de Evaluaciones /
+             Capacitaciones ETI). Si la tabla aun tiene la llave antigua (solo usuario), se guarda como antes. */
+          const vals = [low(t.usuario), tx(b.nombre, 120) || low(t.usuario), tx(t.rol || b.rol, 40), tx(b.empresa, 40), tx(b.sistema || "RR.LL", 40), tx(b.modulo, 120), tx(b.pagina, 80), b.online !== false];
+          const ins = (llave) => "INSERT INTO rl.presencia_vivo (usuario, nombre, rol, empresa, sistema, modulo, pagina, online, ultimo, desde) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) ON CONFLICT (" + llave + ") DO UPDATE SET nombre = EXCLUDED.nombre, rol = EXCLUDED.rol, empresa = EXCLUDED.empresa, sistema = EXCLUDED.sistema, modulo = EXCLUDED.modulo, pagina = EXCLUDED.pagina, online = EXCLUDED.online, ultimo = now(), desde = CASE WHEN rl.presencia_vivo.ultimo < now() - interval '10 minutes' THEN now() ELSE rl.presencia_vivo.desde END";
+          try { await require_db().pgDirecto().query(ins("usuario, sistema"), vals); }
+          catch (e) { if (String(e && e.code) !== "42P10") throw e; await require_db().pgDirecto().query(ins("usuario"), vals); }
           return out(200, { success: true });
         }
         if (accion === "trafico") {
