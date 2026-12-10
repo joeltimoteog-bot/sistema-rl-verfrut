@@ -700,7 +700,17 @@
     return fetch(PEND_FS + col + '?pageSize=300&key=' + PEND_FS_KEY)
       .then(function (r) { return r.json(); }).then(_fsDocs);
   }
-  function _fsGet(col) { return _etiSb(col).catch(function () { return _fsGetFirestore(col); }); }
+  /* _ETI_SOLO_SUPABASE_V1 (10-dic-2026, Joel: "dejar todo bien calculado"): los pendientes ETI ya NO se leen de la copia antigua de
+     Firestore cuando Supabase falla (esa copia no se actualiza y mostraba como VENCIDAS programaciones ya cerradas).
+     Si Supabase no responde se reintenta Supabase UNA vez a los 1,5 s; sin respuesta, no se muestran pendientes ETI.
+     Forzar Firestore como antes (sin publicar nada): localStorage.rl_eti_fuente = 'firestore' y recargar. */
+  function _fsGet(col) {
+    var forzar = false; try { forzar = localStorage.getItem('rl_eti_fuente') === 'firestore'; } catch (e) {}
+    if (forzar) return _fsGetFirestore(col);
+    return _etiSb(col).catch(function () {
+      return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return _etiSb(col); });
+    });
+  }
   function _pHoyISO() {
     var d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
