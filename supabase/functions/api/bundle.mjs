@@ -11152,6 +11152,16 @@ var require_actividad = __commonJS({
           if (Math.random() < 0.01) pg.query("DELETE FROM rl.trafico_eventos WHERE ts < now() - interval '90 days'").catch(() => {});
           return out(200, { success: true, ahora: Date.now(), presencia: pres.rows.map((r) => Object.assign(r, { ultimo: +r.ultimo, desde: +r.desde })), eventos: ev.rows.map((r) => Object.assign(r, { id: +r.id, ts: +r.ts })) });
         }
+        if (accion === "asistente") {   /* _ASISTENTE_CONSULTAS_V1 (10-dic-2026): solo administracion y alcance general; solo lectura */
+          const S = require_sede();
+          let permitido = await veTodos(pool, t);
+          if (!permitido) { try { permitido = (await S.alcanceDe(pool, low(t.usuario))).alcance === "GENERAL"; } catch (e) { permitido = false; } }
+          if (!permitido) return out(403, { success: false, error: "El asistente de consultas es solo para administración y usuarios con alcance general." });
+          const q = String(b.q || "").slice(0, 300);
+          let usuariosOlmos = [];
+          try { usuariosOlmos = (await S.olmos(pool)).usuarios || []; } catch (e) { usuariosOlmos = []; }
+          return out(200, await _asistenteConsultas(require_db().pgDirecto(), q, await S.modoReal(pool, t), S.EMPRESAS_OLMOS, usuariosOlmos));
+        }
         if (accion === "sectoresCalendario") {   /* _FERIADOS_SECTOR_V1 (09-dic-2026): sectores y cuantos usuarios activos tiene cada sector (sin nombres) */
           const pg = require_db().pgDirecto();
           const sec = await pg.query("SELECT codigo::text AS codigo, nombre::text AS nombre, COALESCE(empresa::text, '') AS empresa, COALESCE(tipo::text, '') AS tipo, COALESCE(alias::text, '') AS alias FROM rl.sectores WHERE COALESCE(activo::text, '1') NOT IN ('0', 'false', 'f') ORDER BY orden NULLS LAST, nombre");
@@ -11517,6 +11527,108 @@ var require_cv_db = __commonJS({
 });
 
 // shared/sede.js
+/* _ASISTENTE_CONSULTAS_V1 (10-dic-2026, maqueta aprobada por Joel): asistente de consultas SIN IA (palabras clave y
+   plantillas fijas, datos reales de Supabase). Solo administracion y alcance general (lo exige actividad/asistente).
+   Empieza con Evaluaciones ETI, Capacitaciones ETI y Programaciones ETI. Respeta la sede de quien pregunta. Solo lee. */
+async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
+  const N = (s) => String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+  const Q = " " + N(q) + " ";
+  const p2 = (n) => String(n).padStart(2, "0");
+  const iso = (d) => d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate());
+  const hoyD = new Date(Date.now() - 5 * 36e5); hoyD.setUTCHours(0, 0, 0, 0);
+  const hoy = iso(hoyD);
+  const mas = (d, n) => { const x = new Date(d.getTime()); x.setUTCDate(x.getUTCDate() + n); return x; };
+  const MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SETIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+  const MES_TXT = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre", "noviembre", "diciembre"];
+  const fmt = (i) => i.slice(8, 10) + "/" + i.slice(5, 7) + "/" + i.slice(0, 4);
+  /* sede */
+  let sede = modo === "OLMOS" || modo === "PIURA" ? modo : "TODO";
+  const pideO = / OLMOS /.test(Q), pideP = / PIURA /.test(Q);
+  if (pideO || pideP) {
+    const pedida = pideO && !pideP ? "OLMOS" : !pideO && pideP ? "PIURA" : "TODO";
+    if (sede !== "TODO" && pedida !== sede) return { success: true, tipo: "sin_acceso", titulo: "Sin acceso", texto: "No tienes acceso a la sede " + (pedida === "TODO" ? "Olmos y Piura juntas" : pedida === "OLMOS" ? "Olmos" : "Piura") + ". Solo puedes consultar " + (sede === "OLMOS" ? "Olmos" : "Piura") + "." };
+    if (sede === "TODO") sede = pedida;
+  }
+  /* periodo */
+  let d1 = iso(new Date(Date.UTC(hoyD.getUTCFullYear(), hoyD.getUTCMonth(), 1))), d2 = hoy, per = "este mes (" + MES_TXT[hoyD.getUTCMonth()] + " " + hoyD.getUTCFullYear() + ")";
+  const dow = (hoyD.getUTCDay() + 6) % 7, lunes = mas(hoyD, -dow);
+  const anioQ = (Q.match(/ (20\d\d) /) || [])[1];
+  let mesQ = -1; MESES.forEach((m, i) => { if (Q.indexOf(" " + m + " ") >= 0 || (m === "SETIEMBRE" && / SEPTIEMBRE /.test(Q))) mesQ = i; });
+  if (/ HOY /.test(Q)) { d1 = d2 = hoy; per = "hoy (" + fmt(hoy) + ")"; }
+  else if (/ AYER /.test(Q)) { d1 = d2 = iso(mas(hoyD, -1)); per = "ayer (" + fmt(d1) + ")"; }
+  else if (/ SEMANA PASADA /.test(Q)) { d1 = iso(mas(lunes, -7)); d2 = iso(mas(lunes, -1)); per = "la semana pasada (" + fmt(d1) + " al " + fmt(d2) + ")"; }
+  else if (/ (ESTA SEMANA|SEMANA ACTUAL|LA SEMANA) /.test(Q)) { d1 = iso(lunes); d2 = hoy; per = "esta semana (" + fmt(d1) + " al " + fmt(d2) + ")"; }
+  else if (/ MES PASADO /.test(Q)) { const a = new Date(Date.UTC(hoyD.getUTCFullYear(), hoyD.getUTCMonth() - 1, 1)); d1 = iso(a); d2 = iso(new Date(Date.UTC(hoyD.getUTCFullYear(), hoyD.getUTCMonth(), 0))); per = MES_TXT[a.getUTCMonth()] + " " + a.getUTCFullYear(); }
+  else if (mesQ >= 0) { let a = anioQ ? +anioQ : hoyD.getUTCFullYear(); if (!anioQ && mesQ > hoyD.getUTCMonth()) a--; d1 = iso(new Date(Date.UTC(a, mesQ, 1))); d2 = iso(new Date(Date.UTC(a, mesQ + 1, 0))); per = MES_TXT[mesQ] + " " + a; }
+  else if (/ (ESTE ANO|ESTE ANIO|EN EL ANO|DEL ANO) /.test(Q) || anioQ) { const a = anioQ ? +anioQ : hoyD.getUTCFullYear(); d1 = a + "-01-01"; d2 = a === hoyD.getUTCFullYear() ? hoy : a + "-12-31"; per = "el año " + a; }
+  /* sector */
+  let sector = "";
+  try {
+    const rs = await pg.query("SELECT nombre::text AS nombre FROM rl.sectores WHERE COALESCE(activo::text, '1') NOT IN ('0', 'false', 'f')");
+    let mejor = "";
+    rs.rows.forEach((r) => { const k = N(r.nombre).replace(/^SECTOR /, ""); if (k.length >= 3 && Q.indexOf(" " + k + " ") >= 0 && k.length > mejor.length) mejor = k; });
+    sector = mejor;
+  } catch (e) { sector = ""; }
+  /* condicion de sede y sector sobre datos jsonb */
+  const cond = (v, campos) => {
+    let c = "";
+    if (sede !== "TODO") {
+      v.push("(" + OLM.join("|") + ")");
+      let s = "upper(concat_ws(' ', datos->>'sede', datos->>'emp', datos->>'empresa', datos->>'sector')) ~ $" + v.length;
+      if (usuariosOlmos && usuariosOlmos.length) { v.push(usuariosOlmos); const pn = "$" + v.length; s += (campos || ["usuario", "creadoPor", "usuarioSup", "creadoPorUsuario"]).map((k) => " OR lower(btrim(coalesce(datos->>'" + k + "', ''))) = ANY(" + pn + "::text[])").join(""); }
+      c += sede === "OLMOS" ? " AND (" + s + ")" : " AND NOT (" + s + ")";
+    }
+    if (sector) { v.push("%" + sector + "%"); c += " AND upper(translate(coalesce(datos->>'sector', ''), 'ÁÉÍÓÚáéíóúÑñ', 'AEIOUaeiouNn')) LIKE $" + v.length; }
+    return c;
+  };
+  const alc = (sede === "TODO" ? "Piura y Olmos" : sede === "OLMOS" ? "Olmos" : "Piura") + (sector ? " · sector " + sector.toLowerCase().replace(/(^| )\S/g, (x) => x.toUpperCase()) : "");
+  const n = (x) => Number(x || 0);
+  const EVAL = "https://sistemarrll.com/eti-evaluacion-verfrut/", CAP = "https://sistemarrll.com/sistema-eti/", PROG = "/sistema-rl-verfrut/frontend/pages/programacion-eti.html";
+  /* intenciones */
+  if (/ (EVALUAC\w*|EVALUAD\w*|CHECK ?LIST|CHECKLIST) /.test(Q) && !/ PROGRAMAC/.test(Q)) {
+    const v = [d1, d2]; const c = cond(v);
+    const r = (await pg.query(
+      "SELECT (SELECT count(*) FROM eti.respuestas_qr WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + ") AS qr," +
+      " (SELECT count(*) FROM eti.evaluaciones_conocimiento WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + ") AS manual," +
+      " (SELECT count(DISTINCT s) FROM (SELECT upper(btrim(datos->>'sup')) s FROM eti.respuestas_qr WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + " UNION SELECT upper(btrim(datos->>'sup')) FROM eti.evaluaciones_conocimiento WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + ") z WHERE s <> '') AS sups," +
+      " (SELECT count(*) FROM eti.informes_eti WHERE left(coalesce(datos->>'creado', ''), 10) BETWEEN $1 AND $2" + c + ") AS informes," +
+      " (SELECT s FROM (SELECT upper(btrim(datos->>'sector')) s FROM eti.respuestas_qr WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + ") z WHERE s <> '' GROUP BY s ORDER BY count(*) DESC LIMIT 1) AS top_sector", v)).rows[0];
+    const tot = n(r.qr) + n(r.manual);
+    return { success: true, tipo: "evaluaciones", titulo: "Evaluaciones ETI · " + alc + " · " + per,
+      tarjetas: [{ n: n(r.qr), t: "Evaluados por QR", c: "azul" }, { n: n(r.manual), t: "Registros manuales", c: "verde" }, { n: n(r.sups), t: "Supervisores que evaluaron", c: "ambar" }, { n: n(r.informes), t: "Informes emitidos", c: "azul" }],
+      lineas: tot ? [r.top_sector ? "Sector con más evaluados por QR: " + String(r.top_sector).toLowerCase() + "." : ""].filter(Boolean) : ["No hay evaluaciones registradas en ese periodo."],
+      enlaces: [{ t: "Abrir Evaluaciones ETI", u: EVAL }] };
+  }
+  if (/ CAPACIT\w* /.test(Q) && !/ PROGRAMAC/.test(Q)) {
+    const v = [d1, d2]; const c = cond(v, ["registradoPor", "creadoPor", "usuario"]);
+    const r = (await pg.query(
+      "SELECT count(*) AS reg, coalesce(sum(CASE WHEN datos->>'total' ~ '^[0-9]+$' THEN (datos->>'total')::int ELSE 0 END), 0) AS asis," +
+      " coalesce(sum(CASE WHEN datos->>'varones' ~ '^[0-9]+$' THEN (datos->>'varones')::int ELSE 0 END), 0) AS h," +
+      " coalesce(sum(CASE WHEN datos->>'mujeres' ~ '^[0-9]+$' THEN (datos->>'mujeres')::int ELSE 0 END), 0) AS m," +
+      " (SELECT t FROM (SELECT btrim(datos->>'tema') t FROM eti.capacitaciones WHERE left(datos->>'fechaEjecucion', 10) BETWEEN $1 AND $2" + c + ") z WHERE t <> '' GROUP BY t ORDER BY count(*) DESC LIMIT 1) AS tema," +
+      " (SELECT count(*) FROM eti.informes_cap WHERE left(coalesce(datos->>'creado', ''), 10) BETWEEN $1 AND $2" + c + ") AS informes" +
+      " FROM eti.capacitaciones WHERE left(datos->>'fechaEjecucion', 10) BETWEEN $1 AND $2" + c, v)).rows[0];
+    return { success: true, tipo: "capacitaciones", titulo: "Capacitaciones ETI · " + alc + " · " + per,
+      tarjetas: [{ n: n(r.reg), t: "Capacitaciones registradas", c: "azul" }, { n: n(r.asis), t: "Asistentes", c: "verde" }, { n: n(r.h) + " / " + n(r.m), t: "Hombres / mujeres", c: "ambar" }, { n: n(r.informes), t: "Informes emitidos", c: "azul" }],
+      lineas: n(r.reg) ? [r.tema ? "Tema más dictado: " + r.tema + "." : ""].filter(Boolean) : ["No hay capacitaciones registradas en ese periodo."],
+      enlaces: [{ t: "Abrir Capacitaciones ETI", u: CAP }] };
+  }
+  if (/ (PROGRAMAC\w*|PENDIENTE\w*|VENCID\w*|ATRASAD\w*) /.test(Q)) {
+    const v = [hoy, iso(mas(hoyD, 7))]; const c = cond(v, ["creadoPorUsuario", "creadoPor", "usuario"]);
+    const base = "FROM (SELECT datos, (SELECT max(left(f, 10)) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(datos->'fechas') = 'array' AND jsonb_array_length(datos->'fechas') > 0 THEN datos->'fechas' ELSE jsonb_build_array(coalesce(datos->>'fechaFin', datos->>'fechaProgramada', '')) END) f) AS fin," +
+      " (SELECT min(left(f, 10)) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(datos->'fechas') = 'array' AND jsonb_array_length(datos->'fechas') > 0 THEN datos->'fechas' ELSE jsonb_build_array(coalesce(datos->>'fechaProgramada', '')) END) f) AS ini" +
+      " FROM eti.programaciones_eti WHERE coalesce(datos->>'estado', '') <> 'ejecutada'" + c + ") p";
+    const r = (await pg.query("SELECT count(*) FILTER (WHERE fin < $1) AS vencidas, count(*) FILTER (WHERE fin >= $1 AND ini <= $1) AS en_curso, count(*) FILTER (WHERE ini > $1 AND ini <= $2) AS proximas " + base, v)).rows[0];
+    const sup = (await pg.query("SELECT initcap(lower(btrim(datos->>'supervisor'))) AS s, count(*) AS k " + base + " WHERE fin < $1 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", v)).rows;
+    return { success: true, tipo: "programaciones", titulo: "Programaciones ETI pendientes · " + alc + " · al " + fmt(hoy),
+      tarjetas: [{ n: n(r.vencidas), t: "Vencidas sin ejecutar", c: "ambar" }, { n: n(r.en_curso), t: "En curso", c: "azul" }, { n: n(r.proximas), t: "Próximos 7 días", c: "verde" }],
+      lineas: sup.length ? ["Vencidas por supervisor: " + sup.map((x) => x.s + " (" + x.k + ")").join(", ") + "."] : ["No hay programaciones vencidas."],
+      enlaces: [{ t: "Abrir Programación ETI", u: PROG }] };
+  }
+  return { success: true, tipo: "ayuda", titulo: "¿Qué puedo responder?", texto: "Por ahora respondo sobre Evaluaciones ETI, Capacitaciones ETI y Programaciones ETI. Puedes indicar el periodo (hoy, ayer, esta semana, semana pasada, este mes, mes pasado, un mes como \"noviembre\", o un año), la sede (Piura u Olmos) y un sector.",
+    ejemplos: ["evaluaciones ETI de este mes", "capacitaciones de noviembre en Piura", "programaciones vencidas", "evaluaciones de la semana pasada en Olmos"] };
+}
+
 var require_sede = __commonJS({
   "shared/sede.js"(exports, module) {
     "use strict";
