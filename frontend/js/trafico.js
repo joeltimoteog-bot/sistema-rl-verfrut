@@ -37,6 +37,15 @@ window.RLTrafico = window.RLTrafico || (function () {
         detalle: String(o.detalle || '').slice(0, 160), tipo: String(o.tipo || 'ok').slice(0, 12) };
       var f = nativo || window.fetch;
       f(DB + '/trafico/' + id + '.json', { method: 'PUT', body: JSON.stringify(body), keepalive: true }).catch(function () {});
+      /* _VIVO_SB_V1 (09-dic-2026): el mismo evento tambien a Supabase (fase 4a, en paralelo). Apagar: localStorage.rl_vivo_sb = 'off' */
+      try {
+        var tk = sessionStorage.getItem('rl_token');
+        if (tk && localStorage.getItem('rl_vivo_sb') !== 'off') {
+          f('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/actividad/trafico?forceFunctionRegion=sa-east-1', { method: 'POST', keepalive: true,
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk },
+            body: JSON.stringify({ nombre: body.n, rol: body.rol, sistema: body.sis, accion: body.accion, destino: body.destino || '', detalle: body.detalle, tipo: body.tipo }) }).catch(function () {});
+        }
+      } catch (eS) {}
     } catch (e) {}
   }
   return { emit: emit, setSistema: function (s) { SIS = s; }, user: user, DB: DB };

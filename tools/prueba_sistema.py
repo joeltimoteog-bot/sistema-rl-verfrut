@@ -432,6 +432,13 @@ with sync_playwright() as pw:
     eq1 = pag.evaluate("() => { const o = document.getElementById('eqpOv'); return !!o && /Desde qué equipo/.test(o.textContent); }")
     pag.evaluate("() => { const b = document.getElementById('eqpCont'); if (b) b.click(); }"); pag.wait_for_timeout(400)
     ok('Equipo nuevo: pregunta empresa / personal y, al elegir empresa, se cierra y queda guardado (_EQUIPO_PERSONAL_V1)', eq1 and pag.evaluate("() => !document.getElementById('eqpOv') && localStorage.getItem('rl_equipo_tipo_jtimoteo') === 'empresa'"))
+
+    # _VIVO_SB_V1 (09-dic-2026): fase 4a del Monitor sin Firebase -> latido y acciones tambien a Supabase (en paralelo)
+    pag.wait_for_timeout(300)
+    vlat = [x for x in RED['azure'] if x.endswith('/actividad/latido')]
+    pag.evaluate("() => window.RLTrafico && window.RLTrafico.emit({accion: 'Prueba monitor vivo', destino: 'Supabase', tipo: 'ok'})"); pag.wait_for_timeout(600)
+    vtrf = [x for x in RED['azure'] if x.endswith('/actividad/trafico')]
+    ok('Monitor sin Firebase (fase 4a): el panel envia su latido y sus acciones tambien a Supabase (_VIVO_SB_V1)', len(vlat) >= 1 and len(vtrf) >= 1, 'latidos ' + str(len(vlat)) + ' | trafico ' + str(len(vtrf)))
     ok('Mi cuenta (admin): datos de sesion, compromiso aceptado y lista de aceptaciones (1 de 2)', pag.evaluate("() => { const t = document.getElementById('mcBody').textContent; return /jtimoteo/.test(t) && /Aceptado el/.test(t) && /1 de 2 (usuarios activos|aceptaron)/.test(t); }"))
     pag.evaluate("() => { document.getElementById('mcOv').classList.remove('on'); }")
     PRE = {'action': 'getPreloadOptimizado', 'usuario': 'jtimoteo', 'nombre': 'JOEL', 'rol': 'administrador', 'empresa': '', 'cvAzure': '1'}

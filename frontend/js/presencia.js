@@ -447,6 +447,7 @@
         if (!m) return;
         MODULO = String(m).slice(0, 78);
         if (_flushPresencia) _flushPresencia();
+        try { _sbLatido(true); } catch (eS) {}   /* _VIVO_SB_V1 */
       } catch (e) {}
     },
     getModulo: function () { return MODULO; }
@@ -470,6 +471,30 @@
       window.RLPresencia.setModulo(txt);
     } catch (e) {}
   }, true);
+
+  // ── 2c) _VIVO_SB_V1 (09-dic-2026): el mismo latido tambien a Supabase (fase 4a, EN PARALELO a Firebase) ──
+  // Solo cuando cambia el modulo/pagina/visibilidad, o cada 2 min para seguir "en linea". Nunca bloquea nada.
+  // Apagar en un navegador: localStorage.rl_vivo_sb = 'off'.
+  var _sbL = { firma: '', ult: 0 };
+  function _sbLatido(online) {
+    try {
+      if (localStorage.getItem('rl_vivo_sb') === 'off') return;
+      var tk = sessionStorage.getItem('rl_token'); if (!tk) return;
+      var on = online !== false && !document.hidden, firma = MODULO + '|' + PAGINA + '|' + on, ahora = Date.now();
+      if (firma === _sbL.firma && ahora - _sbL.ult < 120000) return;
+      _sbL.firma = firma; _sbL.ult = ahora;
+      fetch('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/actividad/latido?forceFunctionRegion=sa-east-1', {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk },
+        body: JSON.stringify({ nombre: USER.nombre || USER.usuario, empresa: USER.empresa || '', modulo: MODULO, pagina: PAGINA, online: on, sistema: 'RR.LL' })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  try {
+    setTimeout(function () { _sbLatido(true); }, 1500);
+    setInterval(function () { _sbLatido(true); }, 30000);
+    document.addEventListener('visibilitychange', function () { _sbLatido(true); });
+    window.addEventListener('pagehide', function () { _sbL.firma = ''; _sbLatido(false); });
+  } catch (e) {}
 
   // ── 3) Config Firebase ─────────────────────────────────────────────────
   var DB_URL = 'https://sistema-rl-verfrut-default-rtdb.firebaseio.com';

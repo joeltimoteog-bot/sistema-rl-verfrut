@@ -11110,6 +11110,36 @@ var require_actividad = __commonJS({
           );
           return out(200, { success: true });
         }
+        /* _VIVO_SB_V1 (09-dic-2026): Monitor en vivo sin Firebase (fase 4a: en paralelo a Firebase, para comparar).
+           latido: quien esta conectado y en que pantalla (usuario de la sesion). trafico: acciones de negocio (sin datos del trabajador).
+           vivo: lo que ve el Monitor (solo administracion). */
+        if (accion === "latido") {
+          const tx = (v, n) => String(v == null ? "" : v).slice(0, n);
+          await require_db().pgDirecto().query(
+            "INSERT INTO rl.presencia_vivo (usuario, nombre, rol, empresa, sistema, modulo, pagina, online, ultimo, desde) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) ON CONFLICT (usuario) DO UPDATE SET nombre = EXCLUDED.nombre, rol = EXCLUDED.rol, empresa = EXCLUDED.empresa, sistema = EXCLUDED.sistema, modulo = EXCLUDED.modulo, pagina = EXCLUDED.pagina, online = EXCLUDED.online, ultimo = now(), desde = CASE WHEN rl.presencia_vivo.ultimo < now() - interval '10 minutes' THEN now() ELSE rl.presencia_vivo.desde END",
+            [low(t.usuario), tx(b.nombre, 120) || low(t.usuario), tx(t.rol || b.rol, 40), tx(b.empresa, 40), tx(b.sistema || "RR.LL", 40), tx(b.modulo, 120), tx(b.pagina, 80), b.online !== false]
+          );
+          return out(200, { success: true });
+        }
+        if (accion === "trafico") {
+          const tx = (v, n) => String(v == null ? "" : v).slice(0, n);
+          if (!String(b.accion || "").trim()) return out(400, { success: false, error: "Falta la accion" });
+          await require_db().pgDirecto().query(
+            "INSERT INTO rl.trafico_eventos (usuario, nombre, rol, sistema, accion, destino, detalle, tipo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            [low(t.usuario), tx(b.nombre, 120) || low(t.usuario), tx(t.rol || b.rol, 40), tx(b.sistema || "RR.LL", 40), tx(b.accion, 160), tx(b.destino, 60), tx(b.detalle, 160), tx(b.tipo || "ok", 12)]
+          );
+          return out(200, { success: true });
+        }
+        if (accion === "vivo") {
+          if (!await veTodos(pool, t)) return out(403, { success: false, error: "Solo administracion" });
+          const pg = require_db().pgDirecto(), desde = Math.max(0, parseInt(b.desde, 10) || 0);
+          const pres = await pg.query("SELECT usuario, nombre, rol, empresa, sistema, modulo, pagina, online, (extract(epoch FROM ultimo) * 1000)::bigint AS ultimo, (extract(epoch FROM desde) * 1000)::bigint AS desde FROM rl.presencia_vivo WHERE ultimo > now() - interval '12 hours' ORDER BY ultimo DESC");
+          const ev = desde
+            ? await pg.query("SELECT id, (extract(epoch FROM ts) * 1000)::bigint AS ts, usuario, nombre, rol, sistema, accion, destino, detalle, tipo FROM rl.trafico_eventos WHERE id > $1 ORDER BY id LIMIT 500", [desde])
+            : await pg.query("SELECT * FROM (SELECT id, (extract(epoch FROM ts) * 1000)::bigint AS ts, usuario, nombre, rol, sistema, accion, destino, detalle, tipo FROM rl.trafico_eventos WHERE ts > now() - interval '1 hour' ORDER BY id DESC LIMIT 500) x ORDER BY id");
+          if (Math.random() < 0.01) pg.query("DELETE FROM rl.trafico_eventos WHERE ts < now() - interval '90 days'").catch(() => {});
+          return out(200, { success: true, ahora: Date.now(), presencia: pres.rows.map((r) => Object.assign(r, { ultimo: +r.ultimo, desde: +r.desde })), eventos: ev.rows.map((r) => Object.assign(r, { id: +r.id, ts: +r.ts })) });
+        }
         if (accion === "sectoresCalendario") {   /* _FERIADOS_SECTOR_V1 (09-dic-2026): sectores y cuantos usuarios activos tiene cada sector (sin nombres) */
           const pg = require_db().pgDirecto();
           const sec = await pg.query("SELECT codigo::text AS codigo, nombre::text AS nombre, COALESCE(empresa::text, '') AS empresa, COALESCE(tipo::text, '') AS tipo, COALESCE(alias::text, '') AS alias FROM rl.sectores WHERE COALESCE(activo::text, '1') NOT IN ('0', 'false', 'f') ORDER BY orden NULLS LAST, nombre");
