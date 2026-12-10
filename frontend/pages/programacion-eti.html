@@ -407,13 +407,15 @@ const normSect=s=>{const x=String(s||'').toUpperCase().replace(/^SECTOR\s+/,'').
 const empresaDe=s=>EMP_SECTOR[normSect(s)]||'';
 const colLbl=s=>s==='PLANTA RAPEL'?'PLANTA':s;
 /* Feriados y días hábiles: idéntico a Capacitaciones ETI (script.js) */
-const FESTIVOS_PERU=['01-01','04-17','04-18','05-01','06-29','07-28','07-29','08-30','10-08','11-01','12-08','12-09','12-25'];
+/* _FERIADOS_NAC_V2 (09-dic-2026): feriados nacionales vigentes (+07-jun, 23-jul, 06-ago) y Semana Santa calculada cada año (antes fija 17-18 abr) */
+const FESTIVOS_PERU=['01-01','05-01','06-07','06-29','07-23','07-28','07-29','08-06','08-30','10-08','11-01','12-08','12-09','12-25'];
+const _semanaSanta=y=>{const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mes=Math.floor((h+l-7*m+114)/31),dia=((h+l-7*m+114)%31)+1;const md=x=>String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');return [md(new Date(y,mes-1,dia-3)),md(new Date(y,mes-1,dia-2))];};
 const pad=n=>String(n).padStart(2,'0');
 const fmt=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const dt=s=>new Date(s+'T12:00:00');
 const dmy=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';
 const temporada=d=>{const v=(d.getMonth()+1)*100+d.getDate();return (v>=105&&v<=626)?'baja':'alta';};
-const esFestivo=d=>FESTIVOS_PERU.includes(pad(d.getMonth()+1)+'-'+pad(d.getDate()));
+const esFestivo=d=>{const k=pad(d.getMonth()+1)+'-'+pad(d.getDate());return FESTIVOS_PERU.includes(k)||_semanaSanta(d.getFullYear()).includes(k);};
 const esHabil=d=>{const w=d.getDay();if(w===0)return false;if(temporada(d)==='baja'&&w===6)return false;return !esFestivo(d);};
 function habilesRango(a,b){const o=[];let d=dt(a);const f=dt(b);while(d<=f){if(esHabil(d))o.push(fmt(d));d.setDate(d.getDate()+1);}return o;}
 /* Semana del cronograma (igual que tu Excel 2026): SEM 1 empieza el PRIMER LUNES del año; semanas de lunes a viernes */
