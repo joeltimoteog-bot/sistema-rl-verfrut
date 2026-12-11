@@ -1305,6 +1305,40 @@ with sync_playwright() as pw:
        r['dupFirmas'] == 1600 and r['dupServidor'] == 1600 and 'FIRMADO DIGITALMENTE' in r['celda'] and r['celda'].endswith('06/10/2026'), r['celda'].replace('\n', ' | ') + f" · {r['dupFirmas']} · {r['dupServidor']}")
     ok('Capacitaciones: en "Firma digital de los participantes" administración ve a todos YA marcados y se guardan; un supervisor sigue marcando él mismo',
        r['admin'] == '3/3T' and r['valServidor'] == 3 and r['sup'] == '0/3t', f"admin {r['admin']} · guardadas {r['valServidor']} · supervisor {r['sup']}")
+    # ── _CAP_LISTA_LIGERA_V1 (11-dic): la busqueda de "Regenerar formato" trae una fila por capacitacion; la nomina se pide al regenerar ──
+    r = pag.evaluate("""async () => {
+        const ped = []; const f0 = window.fetch; let modo = 'nuevo';
+        const fila = (id, i, n) => ({ ID_CAPACITACION: id, FECHA_CAPACITACION: '2026-09-30', TEMA: 'TEMA ' + id, EMPRESA: 'RAPEL', DNI: String(60000000 + i), APELLIDOS_Y_NOMBRES: 'P' + i, CREADA_POR: 'jtimoteo', N_ASISTENTES: n });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u);
+          if (url.indexOf('exportarCapacitaciones') < 0) return f0.apply(this, arguments);
+          const b = JSON.parse((o && o.body) || '{}'); ped.push(b);
+          let d;
+          if (b.idCapacitacion) d = { success: true, data: Array.from({ length: b.idCapacitacion === 'CAP-X' ? 1212 : 3 }, (_, i) => fila(b.idCapacitacion, i)) };
+          else if (b.soloLista && modo === 'nuevo') d = { success: true, soloLista: true, data: [fila('CAP-X', 0, 1212), fila('CAP-Y', 0, 3)] };
+          else d = { success: true, data: [fila('CAP-Y', 0), fila('CAP-Y', 1), fila('CAP-Y', 2)] };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const r0 = window.regenerarFormatoCapacitacion; const vistos = [];
+        const falso = async (c) => { vistos.push(c.id + ':' + c.asistentes.length + ':' + (c._ligera ? 'ligera' : 'completa')); return true; };
+        window.regenerarFormatoCapacitacion = falso; try { regenerarFormatoCapacitacion = falso; } catch (e) {}
+        try {
+          const caja = document.createElement('div'); caja.innerHTML = '<input id="regenDesde" value="2026-09-30"><input id="regenHasta" value="2026-09-30"><div id="resultadosRegen"></div>';
+          ['regenDesde', 'regenHasta', 'resultadosRegen'].forEach(i => { const e = document.getElementById(i); if (e) e.removeAttribute('id'); }); document.body.appendChild(caja);
+          await _ejecutarBusquedaCapacitaciones();
+          const txt = document.getElementById('resultadosRegen').innerText, pidioLista = ped[0] && ped[0].soloLista === true;
+          const bts = document.querySelectorAll('#resultadosRegen button[data-idx]'); bts[1].click(); await new Promise(z => setTimeout(z, 400));
+          bts[0].click(); await new Promise(z => setTimeout(z, 400));
+          const porId = ped.filter(b => b.idCapacitacion).map(b => b.idCapacitacion).join(',');
+          modo = 'viejo'; ped.length = 0; await _ejecutarBusquedaCapacitaciones();
+          document.querySelector('#resultadosRegen button[data-idx]').click(); await new Promise(z => setTimeout(z, 300));
+          const viejoPedidos = ped.length; caja.remove();
+          return { pidioLista, cards: bts.length, con1212: /1212\s*asistentes/.test(txt), con3: /[^0-9]3 asistentes/.test(txt), vistos, porId, viejoPedidos };
+        } finally { window.fetch = f0; window.regenerarFormatoCapacitacion = r0; try { regenerarFormatoCapacitacion = r0; } catch (e) {} } }""")
+    ok('Capacitaciones: "Regenerar formato" busca en modo ligero (una fila por capacitación, con su total) y trae la nómina completa solo al regenerar',
+       r['pidioLista'] and r['cards'] == 2 and r['con1212'] and r['con3'] and r['vistos'][:2] == ['CAP-Y:3:completa', 'CAP-X:1212:completa'] and r['porId'] == 'CAP-Y,CAP-X', json.dumps(r, ensure_ascii=False))
+    ok('Capacitaciones: si el servidor aún no conoce el modo ligero, la búsqueda sigue funcionando como antes (sin pedidos extra)',
+       r['vistos'][2:] == ['CAP-Y:3:completa'] and r['viejoPedidos'] == 1, json.dumps(r, ensure_ascii=False))
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

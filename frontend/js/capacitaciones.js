@@ -339,11 +339,15 @@ async function _ejecutarBusquedaCapacitaciones() {
   cont.innerHTML = '<div style="color:#64748b;padding:14px;text-align:center"><span class="spin"></span> Buscando capacitaciones...</div>';
 
   try {
+    /* _CAP_LISTA_LIGERA_V1 (11-dic-2026): la busqueda trae UNA fila por capacitacion (con su total de asistentes), no la nomina
+       completa de todas. Un dia con 16 000 asistentes pesaba 13 MB y "el servidor no respondia". La nomina completa se pide
+       solo de la capacitacion elegida, al regenerar. */
     const r = await apiPost({
       action: 'exportarCapacitaciones',
       desde: desde,
       hasta: hasta,
       empresa: '',
+      soloLista: true,
       usuario: USER.usuario,
       rol: USER.rol
     });
@@ -358,6 +362,7 @@ async function _ejecutarBusquedaCapacitaciones() {
 
     // Agrupar filas por idCapacitacion (acepta claves variadas del backend) — _CAP_PDF_MASIVO_V1
     const lista = _capAgruparExport(r.data, desde);
+    if (r.soloLista === true) lista.forEach(c => { c._ligera = true; });   /* _CAP_LISTA_LIGERA_V1 */
 
     _capPintarRegen(cont, lista);   /* _CAP_QUIEN_REGISTRO_V1 */
   } catch(e) {
@@ -396,6 +401,7 @@ function _capAgruparExport(data, desde) {
         fechaRegistro:     row.FECHA_REGISTRO || row.fechaRegistro || '',
         labor:             row.LABOR || row.labor || '',                       /* _CAP_EDITAR_V1 */
         servicio:          row.SERVICIO || row.servicio || '',
+        total:             Number(row.N_ASISTENTES || 0) || 0,   /* _CAP_LISTA_LIGERA_V1 */
         asistentes: []
       };
     }
@@ -460,7 +466,7 @@ function _capPintarRegen(cont, todas) {
     html += '<div style="font-weight:600;font-size:14px;margin-bottom:6px;color:#0f172a">' + _capEsc(c.tema || '(sin tema)') + '</div>';
     html += '<div style="font-size:12px;color:#64748b;margin-bottom:6px;line-height:1.6">';
     html += '📅 <b>' + _capEsc(c.fecha || '—') + '</b> · 🏢 ' + _capEsc(c.empresa || '—') + ' · 📍 ' + _capEsc(c.lugar || '—');
-    html += '<br>⏰ ' + _capEsc(c.horaInicio || '—') + ' a ' + _capEsc(c.horaFin || '—') + ' · 👥 <b>' + c.asistentes.length + '</b> asistentes';
+    html += '<br>⏰ ' + _capEsc(c.horaInicio || '—') + ' a ' + _capEsc(c.horaFin || '—') + ' · 👥 <b>' + _capN(c) + '</b> asistentes';
     html += '</div>';
     if (quien || cuando) {
       html += '<div style="font-size:12px;color:#1e3a8a;background:#eff6ff;border:1px solid #dbeafe;border-radius:6px;padding:5px 9px;margin-bottom:10px;display:inline-block">' +
@@ -478,13 +484,34 @@ function _capPintarRegen(cont, todas) {
   });
   window._capacitacionesEncontradas = lista;
   cont.querySelectorAll('button[data-idx]').forEach(btn => {
-    btn.onclick = () => regenerarFormatoCapacitacion(window._capacitacionesEncontradas[parseInt(btn.dataset.idx)]);
+    btn.onclick = () => _capRegenDesdeLista(window._capacitacionesEncontradas[parseInt(btn.dataset.idx)], btn);   /* _CAP_LISTA_LIGERA_V1 */
   });
   cont.querySelectorAll('button[data-dup]').forEach(btn => {
     btn.onclick = () => capAbrirDuplicarRegen(parseInt(btn.dataset.dup));
   });
   const sel = document.getElementById('regenFiltroUsr');
   if (sel) sel.onchange = () => _capPintarRegen(cont, todas);
+}
+
+/* _CAP_LISTA_LIGERA_V1 (11-dic-2026): cuantos asistentes tiene, y traer la nomina completa de UNA capacitacion */
+function _capN(c) { return (c && c._ligera && c.total) ? c.total : ((c && c.asistentes) || []).length; }
+async function _capCompletar(c) {
+  if (!c || !c._ligera) return true;
+  const f = String(c.fecha || '').substring(0, 10);
+  try {
+    const ex = await apiPost({ action: 'exportarCapacitaciones', desde: f, hasta: f, empresa: '', idCapacitacion: c.id, usuario: USER.usuario, rol: USER.rol });
+    const filas = (ex && ex.success && ex.data || []).filter(x => String(x.ID_CAPACITACION || x.idCapacitacion || x.id || '').trim() === String(c.id).trim());
+    if (!filas.length) { mostrarFeedback('err', '❌ No se pudo traer la nómina de esta capacitación. Intenta de nuevo.'); return false; }
+    c.asistentes = _capAgruparExport(filas, f)[0].asistentes; c.total = c.asistentes.length; delete c._ligera;
+    return true;
+  } catch (e) { mostrarFeedback('err', '❌ No se pudo traer la nómina: ' + e.message); return false; }
+}
+async function _capRegenDesdeLista(c, btn) {
+  if (!c) return;
+  const t0 = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; if (c._ligera) btn.innerHTML = '<span class="spin"></span> Cargando nómina…'; }
+  try { if (await _capCompletar(c)) await regenerarFormatoCapacitacion(c); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = t0; } }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -522,7 +549,7 @@ function capAbrirEditar(c, alTerminar) {
   d.innerHTML =
     '<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:20px 22px">' +
       '<h3 style="margin:0 0 4px">✏️ Corregir capacitación</h3>' +
-      '<div style="font-size:12px;color:#64748b;margin-bottom:12px">' + _capEsc(c.empresa || '') + ' · ' + c.asistentes.length + ' asistentes · ID ' + _capEsc(c.id) +
+      '<div style="font-size:12px;color:#64748b;margin-bottom:12px">' + _capEsc(c.empresa || '') + ' · ' + _capN(c) + ' asistentes · ID ' + _capEsc(c.id) +
         '<br>Los cambios quedan en el historial (quién, cuándo y qué cambió).</div>' +
       '<div style="margin-bottom:10px"><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px">Tipo de actividad</label>' +
         _CAP_TIPOS_ED.map(t => '<label style="display:inline-flex;gap:5px;align-items:center;margin:0 12px 4px 0;font-size:13px"><input type="checkbox" class="edTipo" value="' + t + '"' + (tiposIni.indexOf(t) >= 0 ? ' checked' : '') + '> ' + t + '</label>').join('') + '</div>' +
@@ -590,7 +617,7 @@ function _mostrarListaCapacitacionesAntiguas(capacitaciones, fechaTxt) {
     html += '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:10px;background:#f8fafc">';
     html += '<div style="font-weight:600;font-size:14px;margin-bottom:4px">' + (c.tema || '(sin tema)') + '</div>';
     html += '<div style="font-size:12px;color:#64748b;margin-bottom:8px">';
-    html += (c.empresa || '—') + ' · ' + (c.lugar || '—') + ' · ' + (c.horaInicio || '—') + '-' + (c.horaFin || '—') + ' · <b>' + c.asistentes.length + '</b> asistentes';
+    html += (c.empresa || '—') + ' · ' + (c.lugar || '—') + ' · ' + (c.horaInicio || '—') + '-' + (c.horaFin || '—') + ' · <b>' + _capN(c) + '</b> asistentes';
     html += '</div>';
     html += '<button class="btn btn-primary" data-idx="' + i + '" style="font-size:12px;padding:6px 12px">📄 Regenerar formato R-SC-01</button>';
     /* _CAP_DUPLICAR_V1 */
@@ -613,7 +640,7 @@ function _mostrarListaCapacitacionesAntiguas(capacitaciones, fechaTxt) {
   overlay.querySelectorAll('button[data-idx]').forEach(btn => {
     btn.onclick = () => {
       const idx = parseInt(btn.dataset.idx);
-      regenerarFormatoCapacitacion(window._capacitacionesEncontradas[idx]);
+      _capRegenDesdeLista(window._capacitacionesEncontradas[idx], btn);   /* _CAP_LISTA_LIGERA_V1 */
     };
   });
   overlay.querySelectorAll('button[data-dup]').forEach(btn => {      /* _CAP_DUPLICAR_V1 */
@@ -2482,14 +2509,14 @@ function capAbrirDuplicarRegen(idx) {
   var lista = window._capacitacionesEncontradas || [];
   var c = lista[idx];
   if (!c) { alert('No encuentro esa capacitación. Vuelve a buscar.'); return; }
-  window._capDupCompleto = c;   /* _CAP_PDF_MASIVO_V1: ya trae la nomina completa -> PDF inmediato */
+  window._capDupCompleto = c._ligera ? null : c;   /* _CAP_PDF_MASIVO_V1: si ya trae la nomina completa -> PDF inmediato (_CAP_LISTA_LIGERA_V1: la lista ligera no la trae) */
   capAbrirDuplicarObj({
     idCapacitacion:  c.id,
     tema:            c.tema,
     fuente:          c.fuente || '',   /* _CAP_DUP_FUENTE_V1 */
     empresa:         c.empresa,
     fecha:           c.fecha,
-    totalAsistentes: (c.asistentes || []).length,
+    totalAsistentes: _capN(c),
     creadaPorNombre: c.creadaPorNombre || '',
     creadaPor:       c.creadaPor || ''
   });
@@ -2609,7 +2636,7 @@ async function _capArmarDuplicado(r, idNuevo, titulo, fechaNueva) {
 
   async function buscar(id, f) {
     if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
-    var ex = await apiPost({ action: 'exportarCapacitaciones', desde: f, hasta: f, empresa: '', usuario: USER.usuario, rol: USER.rol });
+    var ex = await apiPost({ action: 'exportarCapacitaciones', desde: f, hasta: f, empresa: '', idCapacitacion: id, usuario: USER.usuario, rol: USER.rol });   /* _CAP_LISTA_LIGERA_V1: solo esa capacitacion */
     if (!ex || !ex.success || !ex.data) return null;
     var filas = ex.data.filter(function (x) { return String(x.ID_CAPACITACION || x.idCapacitacion || x.id || '').trim() === id; });
     return filas.length ? _capAgruparExport(filas, f)[0] : null;

@@ -80579,7 +80579,12 @@ var require_mod_cap = __commonJS({
       const cab = await TH.leer(pool, "cap_cabeceras");
       if (!cab) return null;
       const d0 = new Date(Date.parse(b.desde + "T00:00:00Z") - 864e5), d1 = new Date(Date.parse(b.hasta + "T00:00:00Z") + 2 * 864e5);
-      const rq = pool.request().input("d0", sql.DateTime2(3), d0).input("d1", sql.DateTime2(3), d1);
+      /* _CAP_LISTA_LIGERA_V1 (11-dic-2026): soloLista = una fila por capacitacion + su total (un dia con 16 000 asistentes pesaba 13 MB
+         y la consulta no respondia); idCapacitacion = solo la nomina de esa capacitacion. Sin esos campos, todo sigue igual. */
+      const ins = [];
+      const rq = { input(n, t, v) { ins.push([n, t, v]); return rq; } };
+      const pedir = (q) => { const x = pool.request(); ins.forEach((i) => x.input(i[0], i[1], i[2])); return x.query(q); };
+      rq.input("d0", sql.DateTime2(3), d0).input("d1", sql.DateTime2(3), d1);
       let w = "((fecha_capacitacion >= @d0 AND fecha_capacitacion < @d1) OR fecha_capacitacion IS NULL)";
       const esAdm = ROLES_ADMIN.includes(String(b.rol || "").toLowerCase().trim());
       const usu = String(b.usuario || "").toLowerCase().trim(), sup = String(b.supervisor || "").toLowerCase().trim();
@@ -80596,10 +80601,28 @@ var require_mod_cap = __commonJS({
         rq.input("e", sql.NVarChar(20), String(b.empresa));
         w += " AND (empresa IS NULL OR empresa = @e)";
       }
-      const r = await rq.query("SELECT * FROM dbo.Cap_Asistentes WHERE " + w + " ORDER BY fila");
+      const idc = String(b.idCapacitacion || "").trim();
+      if (idc) {
+        rq.input("idc", sql.NVarChar(60), idc);
+        w += " AND LTRIM(RTRIM(ISNULL(id_capacitacion, ''))) = @idc";
+      }
+      const ligera = !!b.soloLista && !idc;
+      let totales = null;
+      if (ligera) {
+        totales = {};
+        (await pedir("SELECT id_capacitacion, COUNT(*) AS n FROM dbo.Cap_Asistentes WHERE " + w + " GROUP BY id_capacitacion")).recordset.forEach((x) => {
+          totales[String(x.id_capacitacion == null ? "" : x.id_capacitacion).trim()] = Number(x.n) || 0;
+        });
+      }
+      const r = await pedir("SELECT * FROM dbo.Cap_Asistentes WHERE " + w + (ligera ? " AND fila IN (SELECT MIN(fila) FROM dbo.Cap_Asistentes WHERE " + w + " GROUP BY id_capacitacion)" : "") + " ORDER BY fila");
       const filas = r.recordset.map((x) => TH.aCeldas("cap_asistentes", x, est.ancho));
       const D = { hdr: [cab.encabezado].concat(cab.filas), bbdd: [JSON.parse(est.encabezado || "[]")].concat(filas) };
-      return crear(D).capExportar(b);
+      const sal = crear(D).capExportar(b);
+      if (ligera && sal && sal.success && Array.isArray(sal.data)) {
+        sal.soloLista = true;
+        sal.data.forEach((x) => { const n = totales[String(x.ID_CAPACITACION == null ? "" : x.ID_CAPACITACION).trim()]; if (n) x.N_ASISTENTES = n; });
+      }
+      return sal;
     }
     module.exports = { crear, capExportarSql };
   }
