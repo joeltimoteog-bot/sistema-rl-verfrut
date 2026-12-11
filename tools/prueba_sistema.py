@@ -681,6 +681,34 @@ with sync_playwright() as pw:
         editarAt(4242); await new Promise(z => setTimeout(z, 300));
         const g = id => (document.getElementById(id) || {}).value; const x = [g('at_nlic'), g('at_autoriz'), g('at_ftp')].join('|'); cerrar('mAt'); return x; }""")
     ok('Editar atencion: el formulario carga N° licencia, Autorizado por y F. Término Periodo (antes quedaban vacios y se perdian)', r == 'LIC-99|ESSALUD|2026-12-31', str(r))
+    # _LIC_FORMATO_V1 (10-dic-2026): que documentos llevan N° de licencia y cuantos digitos
+    r = pag.evaluate("""() => { abrirAt(); const e = document.getElementById('at_est'); if (e) e.value = 'FINALIZADO';
+        return ['01 CITT', '04 CMP', '36 DESCANSO MEDICO - MATERNIDAD', '20 LICENCIA POR FALLECIMIENTO', '25 REGULARIZAR LICENCIA POR DEFUNCION - GENERAR FORMULARIO',
+          '21 LICENCIA POR ENFERMEDAD GRAVE', '41 LICENCIA POR ENFERMEDAD GRAVE O TERMINAL', '40 DESCANSO MEDICO - PATERNIDAD'].map(d => window._licenciaObligatoria(d) ? 1 : 0).join(''); }""")
+    ok('N° de licencia: lo piden CITT, CMP y maternidad; NO fallecimiento, defuncion, enfermedad grave (21/41) ni paternidad', r == '11100000', str(r))
+    r = pag.evaluate("""() => { const d = document.getElementById('at_doc_txt'), n = document.getElementById('at_nlic'), a = document.getElementById('at_autoriz');
+        const doc = (t) => { d.value = t; d.dispatchEvent(new Event('input', {bubbles: true})); };
+        const esc = (t) => { n.value = t; n.dispatchEvent(new Event('input', {bubbles: true})); return n.value + ':' + (window._licNumeroOk() ? 'ok' : 'no'); };
+        const out = [];
+        doc('01 CITT'); out.push(window._licClase(), esc('12a345'), esc('12345678901234'), esc('123456789012345'));
+        doc('04 CMP'); out.push(window._licClase(), esc('123456'), esc('1234567'));
+        doc('06 CERTIFICADO ODONTOLOGICO'); out.push(window._licClase(), esc('a123456'), esc('123456'), esc('12345'), esc('1a23456'));
+        doc('35 DESCANSO MEDICO - ENFERMEDAD'); a.value = 'ESSALUD'; out.push(window._licClase()); a.value = 'CMP'; out.push(window._licClase()); a.value = 'OTRO'; out.push(window._licClase() || 'libre', esc('X-9'));
+        return out.join(' '); }""")
+    ok('N° de licencia: CITT 14 digitos, CMP 7, COP 6 o letra+6; solo numeros; en descanso medico manda "Autorizado por"',
+       r == 'CITT 12345:no 12345678901234:ok 12345678901234:ok CMP 123456:no 1234567:ok COP A123456:ok 123456:ok 12345:no 123456:ok CITT CMP libre X-9:ok', str(r))
+    r = pag.evaluate("""async () => { const g0 = window.guardarAt; let n = 0; window.guardarAt = function () { n++; };
+        const d = document.getElementById('at_doc_txt'), l = document.getElementById('at_nlic'), b = document.getElementById('btnGuardarAt');
+        d.value = '01 CITT'; d.dispatchEvent(new Event('input', {bubbles: true})); l.value = '123'; b.click(); const a = n;
+        l.value = '12345678901234'; b.click(); const c = n; window.guardarAt = g0; return a + '|' + c; }""")
+    ok('N° de licencia: con un CITT de 3 digitos NO se guarda; con 14 si', r == '0|1', str(r))
+    r = pag.evaluate("""async () => { try { cerrar('mAt'); } catch (e) {} editarAt(4242); await new Promise(z => setTimeout(z, 900));
+        const i = document.getElementById('at_nlic'); const v = window._licNumeroOk() ? 'ok' : ('no ' + JSON.stringify({val: i.value, orig: i.dataset.orig, ed: document.getElementById('at_nro_edit').value, clase: window._licClase(), doc: document.getElementById('at_doc_txt').value, aut: document.getElementById('at_autoriz').value, wrap: !!(window.editarAt && window.editarAt._licFmt)})); try { cerrar('mAt'); } catch (e) {} return v; }""")
+    ok('N° de licencia: una atencion antigua con otro formato (LIC-99) se puede editar sin que le exijan el formato nuevo', r == 'ok', str(r))
+    r = pag.evaluate("""async () => { abrirAt(); await new Promise(z => setTimeout(z, 300)); const m = document.getElementById('mAt'); const g = m.querySelector('.fg3');
+        const md = m.querySelector('.modal'); const cols = g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0;
+        const r = [window.innerWidth > 1100 ? cols : 'chico', getComputedStyle(md).maxWidth].join('|'); try { cerrar('mAt'); } catch (e) {} return r; }""")
+    ok('Nueva atencion: a todo el ancho y en 8 columnas en pantalla grande (_AT_COMPACTO_V1)', r in ('8|none', 'chico|none'), str(r))
     r = pag.evaluate("() => [window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','RAPEL'), window._respDe('34 LICENCIA POR MATERNIDAD','RAPEL'), window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','VERFRUT')].join('|')")
     ok('Mis Atenciones: documentos de RAPEL que llevaba Tania Vera van a Rubi Figueroa y los de VERFRUT a Jhoanna Liñan (desde el 10-nov-2026; antes Leandro)', r == 'RUBI FIGUEROA FLORES|RUBI FIGUEROA FLORES|JHOANNA PHOLY GUISSELA LIÑAN NAVARRO', r)
     AT = {'action': 'saveAtencion', 'dni': '87654321', 'nombre': 'PRUEBA AZURE', 'empresa': 'RAPEL', 'detalle_documento': 'X', 'usuario_sistema': 'jtimoteo', 'autorizado_por': 'ESSALUD', 'fecha_termino_periodo': '2026-12-31'}

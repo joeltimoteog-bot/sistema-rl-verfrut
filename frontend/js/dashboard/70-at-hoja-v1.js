@@ -107,7 +107,7 @@
     ];
     var tl = $('at_tlic2_wrap'); if (visible(tl)) items.push(['Tipo de licencia', !!v('at_tlic2') && (v('at_tlic2') !== '__OTRO__' || !!v('at_tlic2_otro'))]);
     var nl = $('at_nlic_wrap'); var licOblig = false; try { licOblig = typeof window._licenciaObligatoria === 'function' && !enProceso && window._licenciaObligatoria(docTxt); } catch (e) {}
-    if (visible(nl) || licOblig) items.push(['N° de licencia', !!v('at_nlic') || enProceso]);
+    if (visible(nl) || licOblig) items.push(['N° de licencia', (window._licNumeroOk ? window._licNumeroOk() : !!v('at_nlic')) || enProceso]);   /* _LIC_FORMATO_V1: tambien la cantidad de digitos */
     var pa = $('at_parentesco_wrap'); if (visible(pa)) items.push(['Parentesco', !!v('at_parentesco')]);
     items.push(['Responsable', !!v('at_resp')]);
     ul.innerHTML = items.map(function (it) { return '<li class="' + (it[1] ? 'ok' : 'falta') + '">' + (it[1] ? OK : AT) + (it[1] ? '' : 'Falta ') + it[0] + '</li>'; }).join('');
