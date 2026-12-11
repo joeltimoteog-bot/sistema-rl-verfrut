@@ -1243,6 +1243,39 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => { const d = await apiPost({action:'duplicarCapacitacion', idCapacitacion:'CAP-1', tituloNuevo:'Otro titulo'}); return d && d.success ? 'OK' : 'ERROR ' + (d && (d.error || d.message)); }""")
     ok('Duplicar capacitacion: con Supabase caido NO se hace por Google y avisa', 'NO se guard' in r and 'duplicarCapacitacion' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     CAPG['modo'] = 'ok'
+    # ── _CAP_MASIVO_V2 (11-dic): 1600 asistentes en lotes, todos con firma, fecha de la capacitacion en la firma ──
+    r = pag.evaluate("""async () => {
+        window.buscarTrabajadorAzure = async (d) => ({ success: true, data: [{ dni: d, nombre: 'TRAB ' + d, empresa: 'RAPEL', cargo: 'OBRERO', sexo: 'M', codigo: 'C' + d.slice(-5) }] });
+        try { localStorage.setItem('rl_cap_firma_jtimoteo', '1'); } catch (e) {}
+        asistentes.length = 0; renderLista();
+        document.getElementById('capFecha').value = '2026-10-01'; document.getElementById('capTema').value = 'TEMA UNO';
+        let dibujos = 0; const tb = document.getElementById('tbAsistentes'); const mo = new MutationObserver(() => dibujos++); mo.observe(tb, { childList: true });
+        const t0 = performance.now();
+        for (let k = 0; k < 8; k++) {
+          const txt = Array.from({ length: 200 }, (_, i) => String(40000000 + k * 200 + i)).join(' ');
+          const ta = document.getElementById('capLoteTxt'); ta.value = txt; ta.dispatchEvent(new Event('input'));
+          document.querySelector('#capLote .op[data-f="1"]').click();
+          await window._capLoteTest();
+        }
+        const ms = Math.round(performance.now() - t0); await new Promise(z => setTimeout(z, 50)); mo.disconnect();
+        const conFirma = asistentes.filter(a => a.firma && a.firma.digital && a.firma.codigo).length;
+        const celda1 = window._capFirmaCelda(asistentes[0]), celdaU = window._capFirmaCelda(asistentes[1599]);
+        document.getElementById('capFecha').value = '2026-10-06'; document.getElementById('capTema').value = 'TEMA DOS';
+        const celda2 = window._capFirmaCelda(asistentes[1599]);
+        const hoy = new Date(), p = n => ('0' + n).slice(-2), hoyIso = hoy.getFullYear() + '-' + p(hoy.getMonth() + 1) + '-' + p(hoy.getDate());
+        document.getElementById('capFecha').value = hoyIso;
+        const qr = window._capFirmaCelda({ dni: '1', firma: { digital: true, codigo: 'Q1', fecha: hoy.toISOString(), metodo: 'QR' } });
+        document.getElementById('capFecha').value = '2026-10-01';
+        const qrOtro = window._capFirmaCelda({ dni: '1', firma: { digital: true, codigo: 'Q1', fecha: hoy.toISOString(), metodo: 'QR' } });
+        const filas = document.querySelectorAll('#tbAsistentes tr').length;
+        asistentes.length = 0; renderLista();
+        return { n: 1600, conFirma, ms, dibujos, filas, celda1, celdaU, celda2, qr, qrOtro, hoy: hoyIso.split('-').reverse().join('/') }; }""")
+    ok('Capacitaciones: 1600 asistentes (8 lotes de 200) entran TODOS con firma digital y código, la lista se dibuja una vez por lote (no 1600 veces)',
+       r['conFirma'] == 1600 and r['filas'] == 1600 and r['dibujos'] <= 16, f"firma {r['conFirma']}/1600 · filas {r['filas']} · dibujos {r['dibujos']} · {r['ms']} ms")
+    ok('Capacitaciones: la firma digital lleva la FECHA DE LA CAPACITACION (01/10/2026), no la de hoy; al cambiar tema y fecha (06/10/2026) sigue con firma',
+       '01/10/2026' in r['celda1'] and '01/10/2026' in r['celdaU'] and 'FIRMADO DIGITALMENTE' in r['celda2'] and '06/10/2026' in r['celda2'] and r['hoy'] not in r['celda1'], json.dumps(r, ensure_ascii=False)[:400])
+    ok('Capacitaciones: QR escaneado el mismo dia lleva fecha y hora; si la capacitacion es de otro dia, solo esa fecha',
+       r['qr'].split('\n')[2].startswith(r['hoy'] + ' ') and r['qrOtro'].split('\n')[2] == '01/10/2026', r['qr'].replace('\n', ' | ') + ' // ' + r['qrOtro'].replace('\n', ' | '))
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

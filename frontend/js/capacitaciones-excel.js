@@ -99,7 +99,7 @@
     await Promise.all(Array.from({ length: Math.min(6, total) }, trabajador));
     dnis.forEach((dni, i) => {
       const t = res[i];
-      if (t) _excelEncontrados.push({ dni: dni, nombre: t.nombre || '', empresa: t.empresa || '', cargo: t.cargo || '', sexo: t.sexo || '' });
+      if (t) _excelEncontrados.push({ dni: dni, nombre: t.nombre || '', empresa: t.empresa || '', cargo: t.cargo || '', sexo: t.sexo || '', codigo: t.codigo || '' });   /* _CAP_MASIVO_V2: se conserva el codigo del fotocheck */
       else _excelNoHallados.push(dni);
     });
     _renderRevision();
@@ -167,7 +167,7 @@
 
     // Cargar al array global reutilizando la lógica existente (dedup + render + conteo H/M)
     asistentes.length = 0;
-    marcados.forEach(t => agregarAsistente({ dni: t.dni, nombre: t.nombre, empresa: t.empresa, cargo: t.cargo, sexo: t.sexo }));
+    marcados.forEach(t => agregarAsistente({ dni: t.dni, nombre: t.nombre, empresa: t.empresa, cargo: t.cargo, sexo: t.sexo, codigo: t.codigo || '' }));
 
     // No retroactivo
     _esRetroactivo = false; _fechaRetroactiva = null; _motivoRetroactivo = '';

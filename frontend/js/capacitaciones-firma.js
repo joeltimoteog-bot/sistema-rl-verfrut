@@ -36,6 +36,25 @@
   var origen = null;            /* { tipo:'qr'|'excel'|'lote'|'manual', firma:bool, hasta:ms } */
   var manualPreguntado = null;  /* respuesta de la sesion para DNI manual */
 
+  /* _CAP_MASIVO_V2 (11-dic-2026, pedido de Joel): la firma lleva la FECHA DE LA CAPACITACION (campo Fecha),
+     no el dia en que se registro. Con QR: si se escaneo ese mismo dia, ademas la hora real del escaneo. */
+  function fechaCapIso() { var f = ''; try { f = String(($('capFecha') || {}).value || '').trim(); } catch (e) {} return /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : ''; }
+  function fechaFirma() { var f = fechaCapIso(); return f ? f + 'T12:00:00' : new Date().toISOString(); }
+  function textoFechaFirma(f) {
+    var cap = fechaCapIso(), conHora = !f.metodo || String(f.metodo).toUpperCase() === 'QR';
+    if (!cap) return conHora ? ahoraTxt(f.fecha) : ahoraTxt(f.fecha).slice(0, 10);
+    var txt = cap.split('-').reverse().join('/');
+    if (conHora && f.fecha) { var h = ahoraTxt(f.fecha); if (h.slice(0, 10) === txt) return h; }   /* escaneado el mismo dia: con hora */
+    return txt;
+  }
+  window._capFirmaFechaTxt = textoFechaFirma;
+  /* pausa del dibujo de la lista mientras se agregan muchos (Excel / lote): se dibuja UNA vez al final */
+  var _pausa = 0, _pendiente = false;
+  function pausarLista() { _pausa++; }
+  function reanudarLista() { _pausa = Math.max(0, _pausa - 1); if (!_pausa && _pendiente) { _pendiente = false; try { renderLista(); } catch (e) {} } }
+  var _rTimer = null;
+  function renderPronto() { if (_rTimer) return; _rTimer = setTimeout(function () { _rTimer = null; try { renderLista(); } catch (e) {} }, 400); }
+
   /* ── firma: texto de la celda del formato y etiqueta de la lista ── */
   window._capFirmaCelda = function (p) {
     try {
@@ -45,7 +64,7 @@
          queda guardado en Azure (Cap_Firmas) para consulta. Escaneo QR: fecha y hora real de cada firma.
          Excel / lote / manual: solo la fecha (la firma se tomo en la hoja fisica; la hora de carga no es la de la firma). */
       var conHora = !f.metodo || String(f.metodo).toUpperCase() === 'QR';
-      return 'FIRMADO DIGITALMENTE\n' + (cod ? 'Cód. fotocheck ' + cod : 'DNI ' + (p.dni || '') + ' (sin cód. en BD)') + '\n' + (conHora ? ahoraTxt(f.fecha) : ahoraTxt(f.fecha).slice(0, 10));
+      return 'FIRMADO DIGITALMENTE\n' + (cod ? 'Cód. fotocheck ' + cod : 'DNI ' + (p.dni || '') + ' (sin cód. en BD)') + '\n' + textoFechaFirma(f);   /* _CAP_MASIVO_V2 */
     } catch (e) { return ''; }
   };
   /* _CAP_FIRMA_ROLES_V1 (05-nov-2026): firma digital del CAPACITADOR y del RESPONSABLE DEL REGISTRO en el R-SC-01.
@@ -76,7 +95,7 @@
   window._capFirmaToggle = async function (dni) {
     var a = lista().find(function (x) { return String(x.dni) === String(dni); }); if (!a) return;
     if (a.firma && a.firma.digital) { if (!await pregunta('¿Quitar la firma digital de ' + (a.nombre || a.dni) + '?\n\nFirmará a mano en el formato impreso.')) return; a.firma = null; }
-    else a.firma = { digital: true, codigo: String(a.codigo || '').trim(), fecha: new Date().toISOString(), metodo: 'Manual' };
+    else a.firma = { digital: true, codigo: String(a.codigo || '').trim(), fecha: fechaFirma(), metodo: 'Manual' };   /* _CAP_MASIVO_V2 */
     try { if (typeof renderLista === 'function') renderLista(); } catch (e) {}
     try { if (a.firma && !a.firma.codigo) completarCodigo(a.dni); } catch (e) {}
     try { var g = false; try { g = _capGuardada === true; } catch (e) {} if (g && _ultimoId && a.firma) await guardarFirmas(_ultimoId, [a]); } catch (e) {}
@@ -90,7 +109,7 @@
       var f = a && a.firma;
       if (!f || !f.digital) return '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#475569" title="Firmará en el formato impreso">Papel</span>';
       var cod = String(f.codigo || '').trim();
-      return cod ? '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534" title="' + esc(ahoraTxt(f.fecha) + ' · ' + (f.metodo || 'QR')) + '">✍️ Digital · cód. ' + esc(cod) + '</span>'
+      return cod ? '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534" title="' + esc(textoFechaFirma(f) + ' · ' + (f.metodo || 'QR')) + '">✍️ Digital · cód. ' + esc(cod) + '</span>'
                  : '<span style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e" title="Sin código en la base: se firma con el DNI">✍️ Digital · sin código</span>';
     } catch (e) { return ''; }
   };
@@ -106,7 +125,7 @@
     var tipo = (origen && Date.now() < origen.hasta) ? origen.tipo : 'manual';
     var conFirma = origen && Date.now() < origen.hasta ? !!origen.firma : (firmaOn && manualPreguntado === true);
     if (!conFirma) return null;
-    return { digital: true, codigo: String(t.codigo || '').trim(), fecha: new Date().toISOString(), metodo: tipo === 'qr' ? 'QR' : tipo === 'excel' ? 'Excel' : tipo === 'lote' ? 'Lote' : 'Manual' };
+    return { digital: true, codigo: String(t.codigo || '').trim(), fecha: tipo === 'qr' ? new Date().toISOString() : fechaFirma(), metodo: tipo === 'qr' ? 'QR' : tipo === 'excel' ? 'Excel' : tipo === 'lote' ? 'Lote' : 'Manual' };
   }
   function envolverAgregar() {
     var prev = window.agregarAsistente; if (typeof prev !== 'function' || prev._firma) return;
@@ -114,7 +133,7 @@
       try { if (t && !t.firma) { var f = marcaFirma(t); if (f) t.firma = f; } } catch (e) {}
       var r = prev.apply(this, arguments);
       try { if (t && t.firma && t.firma.digital && !t.firma.codigo) completarCodigo(t.dni); } catch (e) {}
-      try { pintarResumen(); } catch (e) {}
+      try { if (!_pausa) pintarResumen(); } catch (e) {}
       return r;
     };
     w._firma = true; window.agregarAsistente = w; try { agregarAsistente = w; } catch (e) {}
@@ -145,8 +164,9 @@
     var prev = window.continuarDesdeExcel; if (typeof prev !== 'function' || prev._firma) return;
     var w = async function () {
       var con = firmaOn ? await pregunta('✍️ ¿Las asistencias de este Excel se registran con FIRMA DIGITAL?\n\nSí = en el formato saldrá "Firmado digitalmente" con el código de cada trabajador.\nNo = la celda de firma queda en blanco para firmar en papel.') : false;
-      origen = { tipo: 'excel', firma: con, hasta: Date.now() + 60000 };
-      try { return await prev.apply(this, arguments); } finally { origen = null; }
+      origen = { tipo: 'excel', firma: con, hasta: Infinity };   /* _CAP_MASIVO_V2: antes 60 s -> con listas grandes los ultimos entraban SIN firma */
+      pausarLista();
+      try { return await prev.apply(this, arguments); } finally { origen = null; reanudarLista(); }
     };
     w._firma = true; window.continuarDesdeExcel = w;
   }
@@ -161,7 +181,7 @@
       var r = await buscarTrabajadorAzure(dni);
       var t = (r && r.success && r.data && r.data[0]) || null;
       var a = lista().find(function (x) { return String(x.dni) === String(dni); });
-      if (a && a.firma && t && t.codigo) { a.firma.codigo = t.codigo; if (!a.nombre && t.nombre) a.nombre = t.nombre; if (typeof renderLista === 'function') renderLista(); }
+      if (a && a.firma && t && t.codigo) { a.firma.codigo = t.codigo; if (!a.nombre && t.nombre) a.nombre = t.nombre; renderPronto(); }   /* _CAP_MASIVO_V2: un solo redibujo cada 0,4 s */
     } catch (e) {} finally { _codEnCurso--; procCola(); }
   }
 
@@ -318,7 +338,7 @@
     $('capLoteCancel').onclick = function () { panel.style.display = 'none'; };
     panel.querySelectorAll('.op').forEach(function (o) { o.onclick = function () { elegir(o.getAttribute('data-f')); }; });
     $('capLoteTxt').addEventListener('input', contar);
-    $('capLoteOk').onclick = lote;
+    $('capLoteOk').onclick = lote; window._capLoteTest = lote;   /* para las pruebas automaticas */
     function elegir(f) { panel.querySelectorAll('.op').forEach(function (o) { o.classList.toggle('on', o.getAttribute('data-f') === f); }); }
     /* ── layout en 2 columnas (como la maqueta): izquierda lector QR + firma, derecha DNIs en lote ── */
     try {
@@ -373,10 +393,11 @@
     await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, obrero));
     /* agregar en el orden pegado, con el origen "lote" */
     if (tope && lista().length + l.length > tope) { try { _trabajadoresProgramados = lista().length + l.length; if (typeof sv === 'function') sv('cantTrabajadores', String(_trabajadoresProgramados)); } catch (e) {} }
-    origen = { tipo: 'lote', firma: con, hasta: Date.now() + 60000 };
+    origen = { tipo: 'lote', firma: con, hasta: Infinity };   /* _CAP_MASIVO_V2 */
+    pausarLista();
     try {
       l.forEach(function (dni, i) { var t = res[i]; window.agregarAsistente(t ? { dni: dni, nombre: t.nombre || '', empresa: t.empresa || '', cargo: t.cargo || '', sexo: t.sexo || '', codigo: t.codigo || '' } : { dni: dni, nombre: '', empresa: (typeof v === 'function' ? v('capEmpresa') : '') || '', cargo: '', sexo: '', codigo: '' }); });
-    } finally { origen = null; }
+    } finally { origen = null; reanudarLista(); }
     est.textContent = '✅ Agregados ' + l.length + ' asistentes (' + ok + ' con datos, ' + sin + ' solo con DNI)' + (con ? ' · ✍️ con firma digital' : ' · firma en papel');
     toast('➕ ' + l.length + ' asistentes agregados en lote');
     $('capLoteTxt').value = ''; contar(); pg.style.width = '0'; btn.disabled = false; _loteEnCurso = false;
@@ -390,7 +411,7 @@
   function iniciar() {
     try { envolverAgregar(); envolverQR(); envolverManual(); envolverExcel(); envolverBuildBody(); envolverGuardar(); envolverRegenerar(); } catch (e) { console.warn('[_CAP_FIRMA_DIGITAL_V1] envolver', e); }
     try { ui(); } catch (e) { console.warn('[_CAP_FIRMA_DIGITAL_V1] ui', e); }
-    try { if (typeof renderLista === 'function') { var pr = window.renderLista; if (pr && !pr._firma) { var w = function () { var r = pr.apply(this, arguments); try { pintarResumen(); } catch (e) {} return r; }; w._firma = true; window.renderLista = w; try { renderLista = w; } catch (e) {} } } } catch (e) {}
+    try { if (typeof renderLista === 'function') { var pr = window.renderLista; if (pr && !pr._firma) { var w = function () { if (_pausa) { _pendiente = true; return; } var r = pr.apply(this, arguments); try { pintarResumen(); } catch (e) {} return r; }; w._firma = true; window.renderLista = w; try { renderLista = w; } catch (e) {} } } } catch (e) {}
     console.log('[_CAP_FIRMA_DIGITAL_V1] listo');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

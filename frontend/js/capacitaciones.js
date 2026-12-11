@@ -1342,6 +1342,7 @@ async function generarPDFsFormatos() {
         ? `<span class="spin"></span> Formato ${i + 1}/${totalFormatos}...`
         : '<span class="spin"></span> Generando PDF...';
       doc = await generarPDF(chunk, '', doc, inicio);
+      if (totalFormatos > 3) await new Promise(r => setTimeout(r, 0));   /* _CAP_MASIVO_V2: deja respirar a la pantalla entre hojas (muchos formatos) */
     }
     const label = totalFormatos > 1 ? `${totalFormatos}_formatos` : '';
     _guardarPdfCap(doc, label);
