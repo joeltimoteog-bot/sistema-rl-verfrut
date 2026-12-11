@@ -115,13 +115,14 @@ setTimeout(_refrescarCampoLicencia, 3500);
 
 /* ═══ _LIC_FORMATO_V1 (10-dic-2026, pedido de Bienestar Social, aprobado por Joel) ═══
    Cantidad de digitos del N° de licencia segun el tipo:
-     CITT (01, 03 o "Autorizado por: ESSALUD") = 14 digitos · CMP (04, 05, 29 o "Autorizado por: CMP") = 7 digitos
+     CITT (01, 03 o "Autorizado por: ESSALUD") = 17 caracteres A-278-00015617-26 (11-dic, antes 14 digitos) · CMP (04, 05, 29 o "Autorizado por: CMP") = 7 digitos
      COP / odontologico (06, 07 o "Autorizado por: COP") = 6 digitos, o 1 letra + 6 digitos.
    Si no se sabe el tipo (Autorizado por vacio u OTRO) no se exige formato, como antes.
    Solo se valida en atenciones NUEVAS o si el numero se cambia al editar: lo ya guardado no se toca.
    No se valida EN PROCESO (ahi el numero no se pide). Apagar en un navegador: localStorage.rl_lic_formato = 'off'. */
 var FORMATOS = {
-  CITT: { re: /^\d{14}$/, max: 14, txt: '14 dígitos', ej: 'Ej.: 12345678901234' },
+  /* _LIC_CITT17_V1 (11-dic-2026, pedido de Joel con un CITT real): letra-3-8-2 = 17 caracteres con guiones, p. ej. A-278-00015617-26 */
+  CITT: { re: /^[A-Z]-\d{3}-\d{8}-\d{2}$/, max: 17, txt: '17 caracteres: letra-3-8-2 dígitos con guiones', ej: 'Ej.: A-278-00015617-26' },
   CMP:  { re: /^\d{7}$/,  max: 7,  txt: '7 dígitos',  ej: 'Ej.: 1234567' },
   COP:  { re: /^([A-Z]\d{6}|\d{6})$/, max: 7, txt: '6 dígitos, o 1 letra + 6 dígitos', ej: 'Ej.: 123456 o A123456' }
 };
@@ -169,6 +170,16 @@ function _pintarAyuda() {
   } catch (e) {}
 }
 window._licPintarAyuda = _pintarAyuda;
+/* _LIC_CITT17_V1: arma el CITT como A-278-00015617-26 (una letra al inicio, luego 3, 8 y 2 digitos) */
+function _citt(v) {
+  v = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  var l = /^[A-Z]/.test(v) ? v.charAt(0) : '', d = v.slice(l ? 1 : 0).replace(/\D/g, '').slice(0, 13), p = [];
+  if (d.length) p.push(d.slice(0, 3));
+  if (d.length > 3) p.push(d.slice(3, 11));
+  if (d.length > 11) p.push(d.slice(11, 13));
+  return l + (l && p.length ? '-' : '') + p.join('-');
+}
+window._licCitt = _citt;
 /* solo numeros (COP: una letra al inicio) y largo maximo segun el tipo */
 document.addEventListener('input', function (e) {
   try {
@@ -176,7 +187,8 @@ document.addEventListener('input', function (e) {
     var c = _claseLicencia(), f = FORMATOS[c];
     if (f) {
       var v = String(e.target.value || '').toUpperCase(), n;
-      n = c === 'COP' ? v.replace(/[^A-Z0-9]/g, '').replace(/^([A-Z]?)(.*)$/, function (m, l, r) { return l + r.replace(/\D/g, ''); }) : v.replace(/\D/g, '');
+      if (c === 'CITT') n = _citt(v);   /* _LIC_CITT17_V1: los guiones se ponen solos */
+      else n = c === 'COP' ? v.replace(/[^A-Z0-9]/g, '').replace(/^([A-Z]?)(.*)$/, function (m, l, r) { return l + r.replace(/\D/g, ''); }) : v.replace(/\D/g, '');
       n = n.slice(0, f.max);
       if (n !== e.target.value) e.target.value = n;
     }

@@ -690,18 +690,18 @@ with sync_playwright() as pw:
         const doc = (t) => { d.value = t; d.dispatchEvent(new Event('input', {bubbles: true})); };
         const esc = (t) => { n.value = t; n.dispatchEvent(new Event('input', {bubbles: true})); return n.value + ':' + (window._licNumeroOk() ? 'ok' : 'no'); };
         const out = [];
-        doc('01 CITT'); out.push(window._licClase(), esc('12a345'), esc('12345678901234'), esc('123456789012345'));
+        doc('01 CITT'); out.push(window._licClase(), esc('12a345'), esc('12345678901234'), esc('a27800015617261'), esc('A-278-00015617-26'), esc(' a 278 00015617 26 '), esc('A2780001561726'), esc('A-278-0001561'));
         doc('04 CMP'); out.push(window._licClase(), esc('123456'), esc('1234567'));
         doc('06 CERTIFICADO ODONTOLOGICO'); out.push(window._licClase(), esc('a123456'), esc('123456'), esc('12345'), esc('1a23456'));
         doc('35 DESCANSO MEDICO - ENFERMEDAD'); a.value = 'ESSALUD'; out.push(window._licClase()); a.value = 'CMP'; out.push(window._licClase()); a.value = 'OTRO'; out.push(window._licClase() || 'libre', esc('X-9'));
         return out.join(' '); }""")
-    ok('N° de licencia: CITT 14 digitos, CMP 7, COP 6 o letra+6; solo numeros; en descanso medico manda "Autorizado por"',
-       r == 'CITT 12345:no 12345678901234:ok 12345678901234:ok CMP 123456:no 1234567:ok COP A123456:ok 123456:ok 12345:no 123456:ok CITT CMP libre X-9:ok', str(r))
+    ok('N° de licencia: CITT 17 caracteres A-278-00015617-26 (guiones solos), CMP 7, COP 6 o letra+6; solo numeros; en descanso medico manda "Autorizado por"',
+       r == 'CITT 123-45:no 123-45678901-23:no A-278-00015617-26:ok A-278-00015617-26:ok A-278-00015617-26:ok A-278-00015617-26:ok A-278-0001561:no CMP 123456:no 1234567:ok COP A123456:ok 123456:ok 12345:no 123456:ok CITT CMP libre X-9:ok', str(r))
     r = pag.evaluate("""async () => { const g0 = window.guardarAt; let n = 0; window.guardarAt = function () { n++; };
         const d = document.getElementById('at_doc_txt'), l = document.getElementById('at_nlic'), b = document.getElementById('btnGuardarAt');
         d.value = '01 CITT'; d.dispatchEvent(new Event('input', {bubbles: true})); l.value = '123'; b.click(); const a = n;
-        l.value = '12345678901234'; b.click(); const c = n; window.guardarAt = g0; return a + '|' + c; }""")
-    ok('N° de licencia: con un CITT de 3 digitos NO se guarda; con 14 si', r == '0|1', str(r))
+        l.value = '12345678901234'; b.click(); const c = n; l.value = 'A-278-00015617-26'; b.click(); const e = n; window.guardarAt = g0; return a + '|' + c + '|' + e; }""")
+    ok('N° de licencia: CITT incompleto o de 14 digitos NO se guarda; A-278-00015617-26 si', r == '0|0|1', str(r))
     r = pag.evaluate("""async () => { try { cerrar('mAt'); } catch (e) {} editarAt(4242); await new Promise(z => setTimeout(z, 2000));
         const i = document.getElementById('at_nlic'); const v = window._licNumeroOk() ? 'ok' : ('no ' + JSON.stringify({val: i.value, orig: i.dataset.orig, ed: document.getElementById('at_nro_edit').value, clase: window._licClase(), doc: document.getElementById('at_doc_txt').value, aut: document.getElementById('at_autoriz').value, wrap: !!(window.editarAt && window.editarAt._licFmt)})); try { cerrar('mAt'); } catch (e) {} return v; }""")
     ok('N° de licencia: una atencion antigua con otro formato (LIC-99) se puede editar sin que le exijan el formato nuevo', r == 'ok', str(r))
