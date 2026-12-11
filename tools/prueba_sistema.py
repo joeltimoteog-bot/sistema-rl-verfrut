@@ -1276,6 +1276,35 @@ with sync_playwright() as pw:
        '01/10/2026' in r['celda1'] and '01/10/2026' in r['celdaU'] and 'FIRMADO DIGITALMENTE' in r['celda2'] and '06/10/2026' in r['celda2'] and r['hoy'] not in r['celda1'], json.dumps(r, ensure_ascii=False)[:400])
     ok('Capacitaciones: QR escaneado el mismo dia lleva fecha y hora; si la capacitacion es de otro dia, solo esa fecha',
        r['qr'].split('\n')[2].startswith(r['hoy'] + ' ') and r['qrOtro'].split('\n')[2] == '01/10/2026', r['qr'].replace('\n', ' | ') + ' // ' + r['qrOtro'].replace('\n', ' | '))
+    # ── _CAP_FIRMAS_TANDAS_V1 / _CAP_FIRMA_REUTILIZA_V1 / _CAP_FIRMA_PREMARCADA_V1 (11-dic) ──
+    r = pag.evaluate("""async () => {
+        const T = {}, tam = []; const f0 = window.fetch;
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u);
+          if (url.indexOf('cap-firmas/') < 0) return f0.apply(this, arguments);
+          const b = JSON.parse((o && o.body) || '{}'), id = b.idCapacitacion; T[id] = T[id] || {};
+          if (url.indexOf('cap-firmas/guardar') >= 0) { tam.push((b.firmas || []).length); (b.firmas || []).slice(0, 500).forEach(f => { T[id][f.dni] = f; }); return new Response(JSON.stringify({ success: true, guardadas: Math.min(500, (b.firmas || []).length) })); }
+          return new Response(JSON.stringify({ success: true, firmas: Object.values(T[id]) }));
+        };
+        try {
+          const X = window._capFirmasTest, mk = (n, conFirma) => Array.from({ length: n }, (_, i) => ({ n: i + 1, dni: String(50000000 + i), nombre: 'T' + i, codigo: 'K' + i, firma: conFirma ? { digital: true, codigo: 'K' + i, fecha: '2026-10-01T12:00:00', metodo: 'Excel' } : null }));
+          await X.guardar('CAP-A', mk(1600, true));
+          const guardadas = Object.keys(T['CAP-A']).length, maxTanda = Math.max.apply(null, tam), leidas = (await X.cargar('CAP-A')).length;
+          window._capDupCompleto = { id: 'CAP-A', tema: 'TEMA UNO', fecha: '2026-10-01', asistentes: mk(1600, false) };
+          const nueva = await window._capArmarDuplicado({ idCapacitacion: 'CAP-A', fecha: '2026-10-01' }, 'CAP-B', 'TEMA DOS', '2026-10-06');
+          const dupFirmas = nueva.asistentes.filter(a => a.firma && a.firma.digital && a.firma.metodo === 'Reutilizado' && a.firma.fecha === '2026-10-06T12:00:00').length, dupServidor = Object.keys(T['CAP-B'] || {}).length;
+          document.getElementById('capFecha').value = '2026-10-06'; const celda = window._capFirmaCelda(nueva.asistentes[1599]);
+          const abrir = async (cap) => { const p = X.validar(cap); await new Promise(z => setTimeout(z, 100)); const c = [...document.querySelectorAll('input.cfv')]; const m = c.filter(x => x.checked).length + '/' + c.length + (document.getElementById('cfvTodos').checked ? 'T' : 't'); return { p, m }; };
+          let v = await abrir({ id: 'CAP-C', fecha: '2026-10-08', tema: 'X', asistentes: mk(3, false) }); const admin = v.m; document.getElementById('cfvOk').click(); await v.p; const valServidor = Object.keys(T['CAP-C'] || {}).length;
+          const u0 = USER.usuario, r0 = USER.rol; USER.usuario = 'sup1'; USER.rol = 'supervisor';
+          v = await abrir({ id: 'CAP-D', fecha: '2026-10-08', tema: 'X', asistentes: mk(3, false) }); const sup = v.m; document.getElementById('cfvNo').click(); await v.p; USER.usuario = u0; USER.rol = r0;
+          return { guardadas, maxTanda, leidas, dupFirmas, dupServidor, celda, admin, valServidor, sup };
+        } finally { window.fetch = f0; window._capDupCompleto = null; } }""")
+    ok('Capacitaciones: 1600 firmas se guardan TODAS en el servidor (tandas de 100; antes solo llegaban 500)', r['guardadas'] == 1600 and r['maxTanda'] <= 100 and r['leidas'] == 1600, json.dumps(r, ensure_ascii=False)[:300])
+    ok('Capacitaciones: al reutilizar la nómina con otro tema y fecha, el registro nuevo sale CON las firmas digitales y la fecha nueva (06/10/2026)',
+       r['dupFirmas'] == 1600 and r['dupServidor'] == 1600 and 'FIRMADO DIGITALMENTE' in r['celda'] and r['celda'].endswith('06/10/2026'), r['celda'].replace('\n', ' | ') + f" · {r['dupFirmas']} · {r['dupServidor']}")
+    ok('Capacitaciones: en "Firma digital de los participantes" administración ve a todos YA marcados y se guardan; un supervisor sigue marcando él mismo',
+       r['admin'] == '3/3T' and r['valServidor'] == 3 and r['sup'] == '0/3t', f"admin {r['admin']} · guardadas {r['valServidor']} · supervisor {r['sup']}")
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

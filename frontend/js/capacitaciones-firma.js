@@ -193,20 +193,38 @@
     w._firma = true; window._buildBody = w; try { _buildBody = w; } catch (e) {}
   }
   function firmasDe(lista) { return (lista || []).filter(function (a) { return a.firma && a.firma.digital; }).map(function (a) { return { dni: String(a.dni), codigo: a.firma.codigo || '', nombre: a.nombre || '', fecha: a.firma.fecha || new Date().toISOString(), metodo: a.firma.metodo || 'QR' }; }); }
-  async function post(accion, body) {
+  async function post(accion, body, ms) {
     var h = { 'Content-Type': 'application/json' }; if (tk()) h.Authorization = 'Bearer ' + tk();
-    var c = (typeof AbortController !== 'undefined') ? new AbortController() : null; var t = setTimeout(function () { try { c && c.abort(); } catch (e) {} }, 12000);
+    var c = (typeof AbortController !== 'undefined') ? new AbortController() : null; var t = setTimeout(function () { try { c && c.abort(); } catch (e) {} }, ms || 12000);
     try { var r = await fetch(AZ + accion, { method: 'POST', headers: h, body: JSON.stringify(body || {}), signal: c ? c.signal : undefined }); clearTimeout(t); return await r.json(); }
     catch (e) { clearTimeout(t); throw e; }
+  }
+  /* _CAP_FIRMAS_TANDAS_V1 (11-dic-2026): el servidor guarda como maximo 500 firmas por envio y el envio se cortaba a los 12 s,
+     asi que en nominas grandes (1000-1600) se perdian firmas. Ahora van en tandas de 100 (2 a la vez, 45 s cada una, 1 reintento). */
+  var TANDA_F = 100;
+  async function enviarFirmas(id, firmas, avance) {
+    var tandas = []; for (var i = 0; i < firmas.length; i += TANDA_F) tandas.push(firmas.slice(i, i + TANDA_F));
+    var sig = 0, ok = 0, fallo = 0;
+    async function obrero() {
+      while (sig < tandas.length) {
+        var t = tandas[sig++], bien = false;
+        for (var k = 0; k < 2 && !bien; k++) {
+          try { var j = await post('guardar', { idCapacitacion: id, firmas: t, usuario: (usr() || {}).usuario }, 45000); bien = !!(j && j.success); } catch (e) {}
+        }
+        if (bien) ok += t.length; else fallo += t.length;
+        try { if (avance) avance(ok + fallo, firmas.length); } catch (e) {}
+      }
+    }
+    await Promise.all([obrero(), obrero()]);
+    return { ok: ok, fallo: fallo };
   }
   async function guardarFirmas(id, lista) {
     var firmas = firmasDe(lista); if (!id || !firmas.length) return;
     try { localStorage.setItem('rl_cap_firmas_' + id, JSON.stringify(firmas)); } catch (e) {}
-    try {
-      var j = await post('guardar', { idCapacitacion: id, firmas: firmas, usuario: (usr() || {}).usuario });
-      if (j && j.success) { toast('✍️ ' + j.guardadas + ' firma(s) digital(es) guardada(s)'); try { localStorage.removeItem('rl_cap_firmas_' + id); } catch (e) {} }
-      else toast('⚠️ Las firmas quedaron guardadas en este equipo; se reintentará al regenerar', 'warn');
-    } catch (e) { toast('⚠️ Supabase no respondió: las firmas quedaron guardadas en este equipo', 'warn'); }
+    var ult = 0;
+    var r = await enviarFirmas(id, firmas, function (h, tot) { if (tot > TANDA_F && Date.now() - ult > 2500) { ult = Date.now(); toast('✍️ Guardando firmas… ' + h + ' de ' + tot); } });
+    if (!r.fallo) { toast('✍️ ' + r.ok + ' firma(s) digital(es) guardada(s)'); try { localStorage.removeItem('rl_cap_firmas_' + id); } catch (e) {} }
+    else toast('⚠️ ' + r.fallo + ' firma(s) no llegaron al servidor: quedaron guardadas en este equipo y se reintentará al regenerar', 'warn');
   }
   function envolverGuardar() {
     var prev = window.guardarCapacitacion; if (typeof prev !== 'function' || prev._firma) return;
@@ -225,7 +243,12 @@
     try {
       var j = await post('listar', { idCapacitacion: id });
       if (j && j.success && Array.isArray(j.firmas)) {
-        if (local && local.length && !j.firmas.length) { try { await post('guardar', { idCapacitacion: id, firmas: local }); } catch (e) {} return local; }   /* reintento del respaldo */
+        if (local && local.length) {   /* reintento del respaldo: lo que falte en el servidor (_CAP_FIRMAS_TANDAS_V1) */
+          var ya = {}; j.firmas.forEach(function (f) { ya[String(f.dni)] = 1; });
+          var faltan = local.filter(function (f) { return f && f.dni && !ya[String(f.dni)]; });
+          if (faltan.length) { try { var rr = await enviarFirmas(id, faltan); if (!rr.fallo) localStorage.removeItem('rl_cap_firmas_' + id); } catch (e) {} return j.firmas.concat(faltan); }
+          try { localStorage.removeItem('rl_cap_firmas_' + id); } catch (e) {}
+        }
         return j.firmas;
       }
     } catch (e) {}
@@ -241,16 +264,19 @@
   function validarFirmas(cap) {
     return new Promise(function (fin) {
       var L = cap.asistentes, ya = L.filter(function (a) { return a.firma && a.firma.digital; }).length;
+      /* _CAP_FIRMA_PREMARCADA_V1 (11-dic-2026, pedido de Joel): para administracion (Joel, Lucia, rol administrador) la lista
+         llega YA MARCADA; se desmarca a quien firmo en papel. Los demas usuarios siguen marcando ellos mismos. */
+      var pre = false; try { var _u = usr() || {}, _us = String(_u.usuario || '').toLowerCase(); pre = /^admin/i.test(String(_u.rol || '')) || _us === 'jtimoteo' || _us === 'lcastillo'; } catch (e) {}
       var ov = document.createElement('div');
       ov.style.cssText = 'position:fixed;inset:0;background:rgba(10,20,40,.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:1rem;font-family:Inter,"Segoe UI",sans-serif';
       ov.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
         '<div style="padding:1rem 1.2rem;border-bottom:1px solid #E2E8F0"><b style="font-size:1.05rem;color:#0E2A5C">✍️ Firma digital de los participantes</b>' +
         '<small style="display:block;color:#5B6B82;font-size:.8rem;margin-top:.2rem">' + esc(cap.tema || '') + ' · ' + L.length + ' asistentes · ' + ya + ' con firma digital guardada</small></div>' +
-        '<div style="padding:.8rem 1.2rem;overflow:auto"><div style="background:#eef4ff;border:1px solid #c7d7fe;border-radius:10px;padding:.6rem .8rem;font-size:.82rem;margin-bottom:.6rem">Marca a quienes <b>firmaron con su fotocheck</b>. En el formato R-SC-01 saldrán como <b>FIRMADO DIGITALMENTE</b>; los no marcados quedan en blanco para firmar a mano.</div>' +
-        '<label style="display:flex;gap:.5rem;align-items:center;font-weight:800;font-size:.85rem;margin:.2rem 0 .5rem;cursor:pointer"><input type="checkbox" id="cfvTodos"> Marcar todos</label>' +
+        '<div style="padding:.8rem 1.2rem;overflow:auto"><div style="background:#eef4ff;border:1px solid #c7d7fe;border-radius:10px;padding:.6rem .8rem;font-size:.82rem;margin-bottom:.6rem">' + (pre ? 'Vienen <b>todos marcados</b> con firma digital. Desmarca solo a quien <b>firmó en papel</b>.' : 'Marca a quienes <b>firmaron con su fotocheck</b>.') + ' En el formato R-SC-01 saldrán como <b>FIRMADO DIGITALMENTE</b>; los no marcados quedan en blanco para firmar a mano.</div>' +
+        '<label style="display:flex;gap:.5rem;align-items:center;font-weight:800;font-size:.85rem;margin:.2rem 0 .5rem;cursor:pointer"><input type="checkbox" id="cfvTodos"' + (pre ? ' checked' : '') + '> Marcar todos</label>' +
         '<table style="width:100%;border-collapse:collapse;font-size:.82rem"><tbody>' + L.map(function (a, i) {
           var on = a.firma && a.firma.digital;
-          return '<tr style="border-top:1px solid #eef2f7"><td style="padding:5px 4px;width:28px"><input type="checkbox" class="cfv" data-i="' + i + '"' + (on ? ' checked disabled' : '') + '></td><td style="padding:5px 4px;width:30px;color:#64748b">' + (i + 1) + '</td><td style="padding:5px 4px">' + esc(a.dni) + '</td><td style="padding:5px 4px">' + esc(a.nombre || '') + '</td><td style="padding:5px 4px;color:' + (on ? '#166534' : '#64748b') + ';font-weight:700">' + (on ? '✍️ ' + esc(a.firma.metodo || 'QR') : 'Papel') + '</td></tr>';
+          return '<tr style="border-top:1px solid #eef2f7"><td style="padding:5px 4px;width:28px"><input type="checkbox" class="cfv" data-i="' + i + '"' + (on ? ' checked disabled' : pre ? ' checked' : '') + '></td><td style="padding:5px 4px;width:30px;color:#64748b">' + (i + 1) + '</td><td style="padding:5px 4px">' + esc(a.dni) + '</td><td style="padding:5px 4px">' + esc(a.nombre || '') + '</td><td style="padding:5px 4px;color:' + (on ? '#166534' : '#64748b') + ';font-weight:700">' + (on ? '✍️ ' + esc(a.firma.metodo || 'QR') : 'Papel') + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<div style="padding:.8rem 1.2rem;border-top:1px solid #E2E8F0;display:flex;justify-content:flex-end;gap:.5rem;flex-wrap:wrap">' +
         '<button type="button" id="cfvNo" style="min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid #c7d2e6;background:#fff;font-weight:800;cursor:pointer">Cancelar</button>' +
@@ -271,6 +297,28 @@
         ov.remove(); fin('ok');
       };
     });
+  }
+  /* _CAP_FIRMA_REUTILIZA_V1 (11-dic-2026, pedido de Joel): al reutilizar una nomina con otro tema/fecha (📋), las firmas digitales
+     del registro original pasan al registro nuevo con la fecha nueva (metodo "Reutilizado"). Antes el nuevo salia SIN firmas. */
+  function envolverDuplicado() {
+    var prev = window._capArmarDuplicado; if (typeof prev !== 'function' || prev._firma) return;
+    var w = async function (r, idNuevo, titulo, fechaNueva) {
+      var cap = await prev.apply(this, arguments);
+      try {
+        var idOrig = String((r && (r.idCapacitacion || r.id_capacitacion || r.id)) || '').trim(), idN = String(idNuevo || (cap && cap.id) || '').trim();
+        if (cap && Array.isArray(cap.asistentes) && idOrig && idN && idOrig !== idN) {
+          var firmas = await cargarFirmas(idOrig);
+          if (firmas.length) {
+            var m = {}; firmas.forEach(function (f) { m[String(f.dni)] = f; });
+            var fN = String(fechaNueva || cap.fecha || '').slice(0, 10), fIso = /^\d{4}-\d{2}-\d{2}$/.test(fN) ? fN + 'T12:00:00' : new Date().toISOString();
+            cap.asistentes = cap.asistentes.map(function (a) { var f = m[String(a.dni)]; return f ? Object.assign({}, a, { firma: { digital: true, codigo: f.codigo || String(a.codigo || '').trim(), fecha: fIso, metodo: 'Reutilizado' } }) : Object.assign({}, a, { firma: null }); });
+            await guardarFirmas(idN, cap.asistentes);
+          }
+        }
+      } catch (e) { console.warn('[_CAP_FIRMA_REUTILIZA_V1]', e); }
+      return cap;
+    };
+    w._firma = true; window._capArmarDuplicado = w; try { _capArmarDuplicado = w; } catch (e) {}
   }
   function envolverRegenerar() {
     var prev = window.regenerarFormatoCapacitacion; if (typeof prev !== 'function' || prev._firma) return;
@@ -338,7 +386,7 @@
     $('capLoteCancel').onclick = function () { panel.style.display = 'none'; };
     panel.querySelectorAll('.op').forEach(function (o) { o.onclick = function () { elegir(o.getAttribute('data-f')); }; });
     $('capLoteTxt').addEventListener('input', contar);
-    $('capLoteOk').onclick = lote; window._capLoteTest = lote;   /* para las pruebas automaticas */
+    $('capLoteOk').onclick = lote; window._capLoteTest = lote; window._capFirmasTest = { guardar: guardarFirmas, cargar: cargarFirmas, validar: validarFirmas };   /* para las pruebas automaticas */
     function elegir(f) { panel.querySelectorAll('.op').forEach(function (o) { o.classList.toggle('on', o.getAttribute('data-f') === f); }); }
     /* ── layout en 2 columnas (como la maqueta): izquierda lector QR + firma, derecha DNIs en lote ── */
     try {
@@ -409,7 +457,7 @@
   }
 
   function iniciar() {
-    try { envolverAgregar(); envolverQR(); envolverManual(); envolverExcel(); envolverBuildBody(); envolverGuardar(); envolverRegenerar(); } catch (e) { console.warn('[_CAP_FIRMA_DIGITAL_V1] envolver', e); }
+    try { envolverAgregar(); envolverQR(); envolverManual(); envolverExcel(); envolverBuildBody(); envolverGuardar(); envolverRegenerar(); envolverDuplicado(); } catch (e) { console.warn('[_CAP_FIRMA_DIGITAL_V1] envolver', e); }
     try { ui(); } catch (e) { console.warn('[_CAP_FIRMA_DIGITAL_V1] ui', e); }
     try { if (typeof renderLista === 'function') { var pr = window.renderLista; if (pr && !pr._firma) { var w = function () { if (_pausa) { _pendiente = true; return; } var r = pr.apply(this, arguments); try { pintarResumen(); } catch (e) {} return r; }; w._firma = true; window.renderLista = w; try { renderLista = w; } catch (e) {} } } } catch (e) {}
     console.log('[_CAP_FIRMA_DIGITAL_V1] listo');
