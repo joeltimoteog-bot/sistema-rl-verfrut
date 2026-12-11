@@ -27,6 +27,7 @@
       var c = todo[conv]; if (!c || typeof c !== 'object') return;
       Object.keys(c).forEach(function (id) {
         var m = c[id]; if (!m || typeof m !== 'object') return;
+        if (m.texto == null && !m.de_usuario) return;   /* restos sin mensaje (solo "leido"): no se copian */
         L.push({ fb_id: conv + '/' + id, conversacion: conv, de_usuario: m.de_usuario || '', de: m.de || '', sistema: m.sistema || '',
           texto: typeof m.texto === 'string' ? m.texto : String(m.texto == null ? '' : m.texto), ts: typeof m.ts === 'number' ? m.ts : null,
           leido: m.leido === true, leido_ts: typeof m.leido_ts === 'number' ? m.leido_ts : null });
@@ -48,8 +49,9 @@
   function pintar() {
     var p = pill(); if (!p) return;
     if (estado !== 'ok') { p.textContent = '💬 Chat en Supabase: ' + estado; return; }
-    var igual = sb && fbTotal != null && sb.n === fbTotal;
-    p.textContent = (igual ? '✅' : '💬') + ' Chat en Supabase: ' + (sb ? sb.n : '…') + ' de ' + (fbTotal == null ? '…' : fbTotal);
+    /* _CHAT_SB_V1: Supabase ya recibe mensajes propios (respuestas del RR.LL.), asi que puede tener MAS que Firebase */
+    var igual = sb && fbTotal != null && sb.n >= fbTotal;
+    p.textContent = (igual ? '✅' : '💬') + ' Chat en Supabase: ' + (sb ? sb.n : '…') + ' (Firebase ' + (fbTotal == null ? '…' : fbTotal) + ')';
   }
   function enviarLotes(L) {
     if (!L.length) return Promise.resolve();

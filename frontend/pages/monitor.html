@@ -411,6 +411,45 @@ const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
 const inicial = n => (String(n||'?').trim()[0]||'?').toUpperCase();
 const ukey = s => String(s||'').toLowerCase().replace(/[.#$/\[\]]/g,'_');
 
+/* ── _CHAT_SB_V1 (10-dic-2026): fase 4c, el chat se LEE y se MARCA en Supabase (rl.chat_mensajes), cada 6 s.
+   Al enviar se escribe en Firebase (lo siguen leyendo Evaluaciones y Capacitaciones ETI) y en Supabase con el mismo codigo.
+   Si Supabase falla 3 veces seguidas, el chat vuelve a leerse de Firebase. Volver: localStorage.rl_chat_fuente = 'firebase'. */
+let CHAT_SB = (()=>{ try{ return localStorage.getItem('rl_chat_fuente')!=='firebase' && !!sessionStorage.getItem('rl_token'); }catch(e){ return false; } })();
+let chatSbFallos = 0, chatSbTimer = null, chatFbTimer = null;
+async function chatSb(accion, cuerpo){
+  const r = await fetch('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/actividad/'+accion+'?forceFunctionRegion=sa-east-1', {
+    method:'POST', cache:'no-store', headers:{'Content-Type':'application/json', Authorization:'Bearer '+(sessionStorage.getItem('rl_token')||'')}, body: JSON.stringify(cuerpo||{}) });
+  const j = await r.json().catch(()=>null);
+  if(!r.ok || !j || !j.success) throw new Error((j&&j.error)||('HTTP '+r.status));
+  return j;
+}
+function msgsDeSb(lista){
+  const M = {};
+  (lista||[]).forEach(m=>{
+    const k = m.conversacion, id = String(m.fb_id||'').split('/').slice(1).join('/'); if(!k || !id) return;
+    (M[k] = M[k] || {})[id] = { texto:m.texto, de:m.de, de_usuario:m.de_usuario, ts:m.ts, leido:!!m.leido, leido_ts:m.leido_ts, sistema:m.sistema };
+  });
+  return M;
+}
+function chatDespues(){
+  detectarRespuestasNuevas();
+  render();
+  if(seleccion){ pintarHistorial(MSGS[seleccion]||null); marcarRespuestasLeidas(); }
+}
+async function chatSbTick(){
+  if(!CHAT_SB) return;
+  try{ const j = await chatSb('chatTodos', {}); chatSbFallos = 0; MSGS = msgsDeSb(j.mensajes); chatDespues(); }
+  catch(e){ if(++chatSbFallos >= 3) chatAFirebase(); }
+}
+function iniciarChatSb(){ if(chatSbTimer || !CHAT_SB) return; chatSbTick(); chatSbTimer = setInterval(chatSbTick, 6000); }
+function chatAFirebase(){
+  if(chatFbTimer) return;
+  CHAT_SB = false; if(chatSbTimer){ clearInterval(chatSbTimer); chatSbTimer = null; }
+  console.warn('[Monitor] Chat: Supabase no responde, se lee de Firebase.');
+  const t = async()=>{ try{ const rm = await fetch(DB_URL+'/mensajes.json?nc='+Date.now()); if(rm.ok){ MSGS = (await rm.json())||{}; chatDespues(); } }catch(e){} };
+  t(); chatFbTimer = setInterval(t, 6000);
+}
+
 function setModo(m){
   modoConexion = m;
   const el = $('modoConn'); if(!el) return;
@@ -822,7 +861,11 @@ async function enviarDifusion(){
     fetch(DB_URL+'/mensajes/'+k+'.json',{method:'POST',body:JSON.stringify({
       texto: txt, de: USER.nombre||USER.usuario, de_usuario: USER.usuario,
       ts: {'.sv':'timestamp'}, leido: false
-    })}).then(r=>!!r.ok).catch(()=>false)
+    })}).then(r=> r.ok ? r.json().catch(()=>({})) : null).catch(()=>null)
+      .then(j=>{   /* _CHAT_SB_V1: tambien en Supabase, con el mismo codigo */
+        if(!CHAT_SB) return !!j;
+        return chatSb('chatEnviar', { para: PRES[k].usuario, texto: txt, de: USER.nombre||USER.usuario, fb_id: j && j.name ? k+'/'+j.name : '', sistema: 'RR.LL' }).then(()=>true, ()=>!!j);
+      })
   ));
   const ok = rs.filter(Boolean).length;
   b.disabled = false; b.textContent = '📢 Enviar difusión';
@@ -923,20 +966,25 @@ async function cargarHistorialConexiones(u){
 function marcarRespuestasLeidas(){
   const k = seleccion; if(!k) return;
   const conv = MSGS[k]; if(!conv) return;
+  const sbIds = [];
   Object.keys(conv).forEach(id=>{
     const m = conv[id];
     if(esRespuesta(m,k) && !m.leido){
       m.leido = true; // local, para no repetir el PATCH
+      if(CHAT_SB) sbIds.push(k+'/'+id);   /* _CHAT_SB_V1 */
+      if(/^sb/.test(id)) return;          /* mensaje que solo existe en Supabase: no se crea nada en Firebase */
       fetch(DB_URL+'/mensajes/'+k+'/'+id+'.json',{
         method:'PATCH',
         body:JSON.stringify({leido:true, leido_ts:{'.sv':'timestamp'}})
       }).catch(()=>{});
     }
   });
+  if(sbIds.length) chatSb('chatLeido', { fb_ids: sbIds }).catch(()=>{});
 }
 
 /* ── MODO RESPALDO: lectura por REST cada 5s (funciona en cualquier red) ── */
 function iniciarREST(){
+  iniciarChatSb();   /* _CHAT_SB_V1: el chat va por Supabase tambien en modo respaldo */
   if(restTimer) return;
   setModo('rest');
   const tick = async ()=>{
@@ -945,10 +993,10 @@ function iniciarREST(){
       if(!r.ok) throw 0;
       PRES = (await r.json()) || {};
       detectarConexionesNuevas();   // _AVISO_CONEXION_V1
-      try{
+      if(!CHAT_SB && !chatFbTimer){ try{   /* _CHAT_SB_V1 */
         const rm = await fetch(DB_URL+'/mensajes.json?nc='+Date.now());
         if(rm.ok) MSGS = (await rm.json()) || {};
-      }catch(e){}
+      }catch(e){} }
       detectarRespuestasNuevas();
       render();
       if(modoConexion!=='sdk') setModo('rest');
@@ -1345,7 +1393,9 @@ function arrancarSDK(){
       iniciarREST();
     });
     // Todas las conversaciones: respuestas en vivo + badges 💬
+    if(CHAT_SB) iniciarChatSb(); else   /* _CHAT_SB_V1 */
     onValue(ref(db,'mensajes'), snap=>{
+      if(CHAT_SB || chatFbTimer) return;
       MSGS = snap.val() || {};
       detectarRespuestasNuevas();
       render();
@@ -1548,6 +1598,7 @@ async function enviarREST(key, data){
     body: JSON.stringify({...data, ts: {'.sv':'timestamp'}})
   });
   if(!r.ok) throw new Error('REST '+r.status);
+  try{ const j = await r.json(); return j && j.name; }catch(e){ return null; }   /* _CHAT_SB_V1: codigo de Firebase */
 }
 
 function enviarMensaje(){
@@ -1561,18 +1612,23 @@ function enviarMensaje(){
   const listo = ()=>{
     $('txtMsg').value = '';
     toast('✅ Mensaje enviado a '+(u.nombre||u.usuario));
-    if(modoConexion!=='sdk') refrescarHistorialREST();
+    if(CHAT_SB) chatSbTick(); else if(modoConexion!=='sdk') refrescarHistorialREST();
   };
   const fallo = e=>{ console.error(e); toast('No se pudo enviar el mensaje', true); };
   const fin = ()=>{ btn.disabled=false; btn.textContent='📨 Enviar aviso'; };
+  /* _CHAT_SB_V1: copia en Supabase con el mismo codigo de Firebase (sin Firebase, solo Supabase) */
+  const sbCopia = fbKey => CHAT_SB ? chatSb('chatEnviar', { para: u.usuario, texto: txt, de: base.de, fb_id: fbKey ? key+'/'+fbKey : '', sistema: 'RR.LL' }).then(()=>true, ()=>false) : Promise.resolve(false);
+  const porRest = ()=> enviarREST(key, base).then(n=> sbCopia(n)).catch(e=> sbCopia('').then(ok=>{ if(!ok) throw e; }));
 
   if(modoConexion==='sdk'){
-    push(ref(db,'mensajes/'+key), {...base, ts: serverTimestamp()})
-      .then(listo)
-      .catch(()=> enviarREST(key, base).then(listo).catch(fallo))
+    let pr;
+    try{ pr = push(ref(db,'mensajes/'+key), {...base, ts: serverTimestamp()}); }catch(e){ pr = Promise.reject(e); }
+    Promise.resolve(pr).then(()=> sbCopia(pr && pr.key))
+      .catch(()=> porRest())
+      .then(listo).catch(fallo)
       .finally(fin);
   } else {
-    enviarREST(key, base).then(listo).catch(fallo).finally(fin);
+    porRest().then(listo).catch(fallo).finally(fin);
   }
 }
 
@@ -1597,6 +1653,7 @@ function pintarHistorial(val){
 }
 
 async function refrescarHistorialREST(){
+  if(CHAT_SB) return chatSbTick();   /* _CHAT_SB_V1 */
   const u = PRES[seleccion]; if(!u) return;
   try{
     const r = await fetch(DB_URL+'/mensajes/'+ukey(u.usuario)+'.json?nc='+Date.now());
@@ -1612,7 +1669,7 @@ function suscribirHistorial(u){
   // REST lo refresca en modo respaldo — aquí solo pintamos lo que hay.
   pintarHistorial(MSGS[ukey(u.usuario)] || null);
   marcarRespuestasLeidas();
-  if(modoConexion!=='sdk') refrescarHistorialREST();
+  if(CHAT_SB || modoConexion!=='sdk') refrescarHistorialREST();
 }
 
 let _toTimer;
@@ -2186,7 +2243,7 @@ console.log('[_TRAFICO_MON_V3] listo');
 <script src="../js/feriados-sector-v1.js?v=1"></script>  <!-- _FERIADOS_SECTOR_V1 (09-dic): regla de feriados y canjes por sede y sector -->
 <script src="../js/feriados-panel-v1.js?v=2"></script>   <!-- _FERIADOS_SECTOR_V1: panel Canjes por sede y sector (en 📅 Feriados) -->
 <script src="../js/vivo-comparar-v1.js?v=2"></script>   <!-- _VIVO_SB_V1 (09-dic): fase 4a, compara Firebase con Supabase (solo lectura) -->
-<script src="../js/chat-espejo-v1.js?v=1"></script>   <!-- _CHAT_ESPEJO_V1 (10-dic): fase 4b, copia el chat de Firebase en Supabase (Firebase sigue siendo el principal) -->
+<script src="../js/chat-espejo-v1.js?v=2"></script>   <!-- _CHAT_ESPEJO_V1 (10-dic): fase 4b, copia el chat de Firebase en Supabase (Firebase sigue siendo el principal) -->
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/hor-azure.js?v=1"></script>  <!-- _HOR_AZURE_V1 (24-oct): horarios de jornada se guardan y leen primero en Azure -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->

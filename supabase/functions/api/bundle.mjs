@@ -11176,11 +11176,54 @@ var require_actividad = __commonJS({
               "SELECT x.fb_id, x.conversacion, x.de_usuario, x.de_nombre, regexp_replace(lower(x.de_usuario), '[.#$/\\[\\]]', '_', 'g') = x.conversacion, x.sistema, x.texto, " +
               "COALESCE(to_timestamp(x.ts / 1000.0), now()), x.leido, to_timestamp(x.leido_ts / 1000.0) " +
               "FROM jsonb_to_recordset($1::jsonb) AS x(fb_id text, conversacion text, de_usuario text, de_nombre text, sistema text, texto text, ts bigint, leido boolean, leido_ts bigint) " +
-              "ON CONFLICT (fb_id) DO UPDATE SET leido = EXCLUDED.leido, leido_ts = EXCLUDED.leido_ts, texto = EXCLUDED.texto " +
-              "WHERE (rl.chat_mensajes.leido, rl.chat_mensajes.leido_ts, rl.chat_mensajes.texto) IS DISTINCT FROM (EXCLUDED.leido, EXCLUDED.leido_ts, EXCLUDED.texto)",
+              "ON CONFLICT (fb_id) DO UPDATE SET leido = rl.chat_mensajes.leido OR EXCLUDED.leido, leido_ts = COALESCE(rl.chat_mensajes.leido_ts, EXCLUDED.leido_ts), texto = EXCLUDED.texto " +
+              "WHERE (rl.chat_mensajes.leido OR EXCLUDED.leido, COALESCE(rl.chat_mensajes.leido_ts, EXCLUDED.leido_ts), EXCLUDED.texto) IS DISTINCT FROM (rl.chat_mensajes.leido, rl.chat_mensajes.leido_ts, rl.chat_mensajes.texto)",
               [JSON.stringify(L)]
             );
             return out(200, { success: true, recibidos: L.length, guardados: r.rowCount || 0 });
+          } catch (e) {
+            if (String(e && e.code) === "42P01") return out(200, { success: false, falta_tabla: true, error: "Falta la tabla rl.chat_mensajes" });
+            throw e;
+          }
+        }
+        /* _CHAT_SB_V1 (10-dic-2026): fase 4c, el chat se lee y se marca en Supabase (rl.chat_mensajes).
+           chatEnviar: el usuario escribe en su conversacion; administracion puede escribir a la de otro (para).
+           chatMios: la conversacion del usuario. chatTodos: todas (solo administracion). chatLeido: marcar leidos. */
+        if (accion === "chatEnviar" || accion === "chatMios" || accion === "chatTodos" || accion === "chatLeido") {
+          const pg = require_db().pgDirecto();
+          const ukey = (v) => low(v).replace(/[.#$/\[\]]/g, "_").slice(0, 80);
+          const yo = ukey(t.usuario), admin = await veTodos(pool, t);
+          const COLS = "fb_id, conversacion, de_usuario, de_nombre AS de, respuesta, sistema, texto, (extract(epoch FROM ts) * 1000)::bigint AS ts, leido, (extract(epoch FROM leido_ts) * 1000)::bigint AS leido_ts";
+          const fila = (r) => Object.assign(r, { ts: +r.ts, leido_ts: r.leido_ts == null ? null : +r.leido_ts });
+          try {
+            if (accion === "chatEnviar") {
+              const texto = String(b.texto == null ? "" : b.texto).trim().slice(0, 2000);
+              if (!texto) return out(400, { success: false, error: "Escribe un mensaje" });
+              const para = b.para ? ukey(b.para) : "";
+              if (para && para !== yo && !admin) return out(403, { success: false, error: "Solo administracion escribe a otros usuarios" });
+              const conv = para || yo, respuesta = conv === yo;
+              let fb = String(b.fb_id || "").slice(0, 80);
+              if (!fb || fb.split("/")[0] !== conv) fb = conv + "/sb" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+              const r = await pg.query(
+                "INSERT INTO rl.chat_mensajes (fb_id, conversacion, de_usuario, de_nombre, respuesta, sistema, texto) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (fb_id) DO NOTHING RETURNING " + COLS,
+                [fb, conv, low(t.usuario), String(b.de || "").slice(0, 120) || low(t.usuario), respuesta, String(b.sistema || "RR.LL").slice(0, 40), texto]
+              );
+              return out(200, { success: true, mensaje: r.rows[0] ? fila(r.rows[0]) : null, fb_id: fb });
+            }
+            if (accion === "chatMios") {
+              const r = await pg.query("SELECT " + COLS + " FROM (SELECT * FROM rl.chat_mensajes WHERE conversacion = $1 ORDER BY ts DESC LIMIT 300) x ORDER BY ts", [yo]);
+              return out(200, { success: true, conversacion: yo, mensajes: r.rows.map(fila) });
+            }
+            if (accion === "chatTodos") {
+              if (!admin) return out(403, { success: false, error: "Solo administracion" });
+              const r = await pg.query("SELECT " + COLS + " FROM rl.chat_mensajes WHERE ts > now() - interval '400 days' ORDER BY ts LIMIT 5000");
+              return out(200, { success: true, mensajes: r.rows.map(fila) });
+            }
+            const ids = (Array.isArray(b.fb_ids) ? b.fb_ids : []).map((x) => String(x || "").slice(0, 80)).filter(Boolean).slice(0, 500);
+            if (!ids.length) return out(200, { success: true, marcados: 0 });
+            /* el usuario marca lo que le escribieron en SU conversacion; administracion ademas marca las respuestas */
+            const r = await pg.query("UPDATE rl.chat_mensajes SET leido = true, leido_ts = now() WHERE fb_id = ANY($1::text[]) AND NOT leido AND ((conversacion = $2 AND NOT respuesta) OR (respuesta AND $3::boolean))", [ids, yo, admin]);
+            return out(200, { success: true, marcados: r.rowCount || 0 });
           } catch (e) {
             if (String(e && e.code) === "42P01") return out(200, { success: false, falta_tabla: true, error: "Falta la tabla rl.chat_mensajes" });
             throw e;

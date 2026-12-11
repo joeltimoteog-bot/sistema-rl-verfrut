@@ -521,6 +521,15 @@
   // Envía la respuesta del usuario a su propia conversación (vía REST — funciona
   // en cualquier red; el monitor la detecta como respuesta y la marca 💬)
   function enviarRespuesta(texto, cb) {
+    /* _CHAT_SB_V1 (10-dic-2026): la respuesta va a Supabase; si Supabase no responde, a Firebase como antes */
+    if (CHAT_SB) {
+      _chatSb('chatEnviar', { texto: String(texto).slice(0, 990), de: USER.nombre || USER.usuario, sistema: 'RR.LL' })
+        .then(function () { cb(true); }, function () { enviarRespuestaFb(texto, cb); });
+      return;
+    }
+    enviarRespuestaFb(texto, cb);
+  }
+  function enviarRespuestaFb(texto, cb) {
     try {
       fetch(DB_URL + '/mensajes/' + UKEY + '.json', {
         method: 'POST',
@@ -1135,6 +1144,51 @@
     } catch (e) {}
   }
 
+  /* ── _CHAT_SB_V1 (10-dic-2026): fase 4c, el chat del usuario se lee y se marca en Supabase (rl.chat_mensajes) ──
+     Cada 15 s pide su conversacion. Si Supabase falla 3 veces seguidas (o no hay sesion), vuelve a leer de Firebase como antes.
+     Volver a Firebase en un navegador: localStorage.rl_chat_fuente = 'firebase'. */
+  var CHAT_SB = true;
+  try { CHAT_SB = localStorage.getItem('rl_chat_fuente') !== 'firebase' && !!sessionStorage.getItem('rl_token'); } catch (eC) { CHAT_SB = false; }
+  var _chatFallos = 0, _chatFbTimer = null;
+  function _chatSb(accion, cuerpo) {
+    var tk = ''; try { tk = sessionStorage.getItem('rl_token') || ''; } catch (e) {}
+    if (!tk) return Promise.reject(new Error('sin sesion'));
+    return fetch('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/actividad/' + accion + '?forceFunctionRegion=sa-east-1', {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk }, body: JSON.stringify(cuerpo || {})
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j || !j.success) throw new Error((j && j.error) || ('HTTP ' + r.status)); return j; }); });
+  }
+  function _chatFbPoll() {
+    try {
+      fetch(DB_URL + '/mensajes/' + UKEY + '.json').then(function (r) { return r.json(); }).then(function (val) {
+        procesarMensajes(val, function (id) {
+          fetch(DB_URL + '/mensajes/' + UKEY + '/' + id + '.json', { method: 'PATCH', body: JSON.stringify({ leido: true, leido_ts: { '.sv': 'timestamp' } }) }).catch(function () {});
+        });
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function _chatAFirebase() {
+    if (_chatFbTimer) return;
+    CHAT_SB = false;
+    try { console.warn('[Presencia] Chat: Supabase no responde, se lee de Firebase.'); } catch (e) {}
+    _chatFbPoll(); _chatFbTimer = setInterval(_chatFbPoll, 15000);
+  }
+  function _chatPoll() {
+    if (!CHAT_SB) return;
+    _chatSb('chatMios', {}).then(function (j) {
+      _chatFallos = 0;
+      var val = {};
+      (j.mensajes || []).forEach(function (m) {
+        if (!m || m.respuesta) return;   /* mis propias respuestas no se me muestran */
+        var id = String(m.fb_id || '').split('/').slice(1).join('/'); if (!id) return;
+        val[id] = { texto: m.texto, de: m.de, de_usuario: m.de_usuario, ts: m.ts, leido: !!m.leido };
+      });
+      procesarMensajes(val, function (id) { _chatSb('chatLeido', { fb_ids: [UKEY + '/' + id] }).catch(function () {}); });
+    }).catch(function () { _chatFallos++; if (_chatFallos >= 3) _chatAFirebase(); });
+  }
+  try {
+    if (CHAT_SB) { setTimeout(_chatPoll, 3000); setInterval(_chatPoll, 15000); }
+  } catch (eP) {}
+
   // ── 5) MODO RESPALDO (REST) ────────────────────────────────────────────
   var restActivo = false;
   var restTimers = [];
@@ -1171,6 +1225,7 @@
     restTimers.push(setInterval(escribirREST, 20000));
 
     var pollMensajes = function () {
+      if (CHAT_SB || _chatFbTimer) return;   /* _CHAT_SB_V1 */
       try {
         fetch(DB_URL + '/mensajes/' + UKEY + '.json')
           .then(function (r) { return r.json(); })
@@ -1313,6 +1368,7 @@
     });
 
     try {
+      if (CHAT_SB || _chatFbTimer) throw 0;   /* _CHAT_SB_V1: el chat va por Supabase */
       var rMsg = ref(db, 'mensajes/' + UKEY);
       onValue(rMsg, function (snap) {
         procesarMensajes(snap.val(), function (id) {
