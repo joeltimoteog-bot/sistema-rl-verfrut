@@ -709,6 +709,23 @@ with sync_playwright() as pw:
         const md = m.querySelector('.modal'); const cols = g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0;
         const r = window.innerWidth > 1100 ? (cols + '|' + getComputedStyle(md).maxWidth) : 'chico'; try { cerrar('mAt'); } catch (e) {} return r + ' (' + window.innerWidth + 'px)'; }""")
     ok('Nueva atencion: a todo el ancho y en 8 columnas en pantalla grande (_AT_COMPACTO_V1)', r.startswith('8|none') or r.startswith('chico'), str(r))
+    # _AT_FLUJO_FECHAS_V1 (10-dic-2026): Enter en orden y fechas del documento al reves
+    r = pag.evaluate("""async () => { abrirAt(); await new Promise(z => setTimeout(z, 300)); const e = document.getElementById('at_est'); if (e) e.value = 'FINALIZADO';
+        const a = () => (document.activeElement || {}).id || '';
+        _selectAtDoc('01 CITT'); await new Promise(z => setTimeout(z, 400)); const p1 = a();
+        document.getElementById('at_nlic').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); await new Promise(z => setTimeout(z, 80)); const p2 = a();
+        _selectAtDoc('10 COPIAS PARA ASIGNACION FAMILIAR'); await new Promise(z => setTimeout(z, 900)); const p3 = a();
+        try { cerrar('mAt'); } catch (x) {} return [p1, p2, p3].join('|'); }""")
+    ok('Nueva atencion: al elegir un documento con licencia, Enter va al N° de licencia y luego sigue; sin licencia va a Fecha inicio',
+       r.split('|')[0] == 'at_nlic' and r.split('|')[1] in ('at_tlic2', 'at_parentesco', 'at_fid') and r.split('|')[2] == 'at_fid', str(r))
+    r = pag.evaluate("""async () => { abrirAt(); await new Promise(z => setTimeout(z, 300));
+        const fi = document.getElementById('at_fid'), ff = document.getElementById('at_ftd'), di = document.getElementById('at_dias');
+        di.value = '99'; fi.value = '2026-11-30'; ff.value = '2026-11-02'; ff.dispatchEvent(new Event('change', {bubbles: true})); await new Promise(z => setTimeout(z, 50));
+        const av = document.getElementById('at_fechas_aviso'); const mal = (av && av.style.display !== 'none' ? 'aviso' : 'sin-aviso') + ':' + di.value + ':' + (window._atPuedeGuardar() ? 'guarda' : 'bloquea');
+        ff.value = '2026-12-02'; ff.dispatchEvent(new Event('change', {bubbles: true})); await new Promise(z => setTimeout(z, 50));
+        const bien = (av && av.style.display !== 'none' ? 'aviso' : 'sin-aviso') + ':' + di.value + ':' + (window._atPuedeGuardar() ? 'guarda' : 'bloquea');
+        try { cerrar('mAt'); } catch (x) {} return mal + '|' + bien; }""")
+    ok('Fechas del documento: termino antes que inicio -> aviso, contador vacio y no guarda; corregido -> 3 dias y guarda', r == 'aviso::bloquea|sin-aviso:3:guarda', str(r))
     r = pag.evaluate("() => [window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','RAPEL'), window._respDe('34 LICENCIA POR MATERNIDAD','RAPEL'), window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','VERFRUT')].join('|')")
     ok('Mis Atenciones: documentos de RAPEL que llevaba Tania Vera van a Rubi Figueroa y los de VERFRUT a Jhoanna Liñan (desde el 10-nov-2026; antes Leandro)', r == 'RUBI FIGUEROA FLORES|RUBI FIGUEROA FLORES|JHOANNA PHOLY GUISSELA LIÑAN NAVARRO', r)
     AT = {'action': 'saveAtencion', 'dni': '87654321', 'nombre': 'PRUEBA AZURE', 'empresa': 'RAPEL', 'detalle_documento': 'X', 'usuario_sistema': 'jtimoteo', 'autorizado_por': 'ESSALUD', 'fecha_termino_periodo': '2026-12-31'}
