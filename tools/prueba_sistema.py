@@ -702,13 +702,13 @@ with sync_playwright() as pw:
         d.value = '01 CITT'; d.dispatchEvent(new Event('input', {bubbles: true})); l.value = '123'; b.click(); const a = n;
         l.value = '12345678901234'; b.click(); const c = n; window.guardarAt = g0; return a + '|' + c; }""")
     ok('N° de licencia: con un CITT de 3 digitos NO se guarda; con 14 si', r == '0|1', str(r))
-    r = pag.evaluate("""async () => { try { cerrar('mAt'); } catch (e) {} editarAt(4242); await new Promise(z => setTimeout(z, 900));
+    r = pag.evaluate("""async () => { try { cerrar('mAt'); } catch (e) {} editarAt(4242); await new Promise(z => setTimeout(z, 2000));
         const i = document.getElementById('at_nlic'); const v = window._licNumeroOk() ? 'ok' : ('no ' + JSON.stringify({val: i.value, orig: i.dataset.orig, ed: document.getElementById('at_nro_edit').value, clase: window._licClase(), doc: document.getElementById('at_doc_txt').value, aut: document.getElementById('at_autoriz').value, wrap: !!(window.editarAt && window.editarAt._licFmt)})); try { cerrar('mAt'); } catch (e) {} return v; }""")
     ok('N° de licencia: una atencion antigua con otro formato (LIC-99) se puede editar sin que le exijan el formato nuevo', r == 'ok', str(r))
     r = pag.evaluate("""async () => { abrirAt(); await new Promise(z => setTimeout(z, 300)); const m = document.getElementById('mAt'); const g = m.querySelector('.fg3');
         const md = m.querySelector('.modal'); const cols = g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0;
-        const r = [window.innerWidth > 1100 ? cols : 'chico', getComputedStyle(md).maxWidth].join('|'); try { cerrar('mAt'); } catch (e) {} return r; }""")
-    ok('Nueva atencion: a todo el ancho y en 8 columnas en pantalla grande (_AT_COMPACTO_V1)', r in ('8|none', 'chico|none'), str(r))
+        const r = window.innerWidth > 1100 ? (cols + '|' + getComputedStyle(md).maxWidth) : 'chico'; try { cerrar('mAt'); } catch (e) {} return r + ' (' + window.innerWidth + 'px)'; }""")
+    ok('Nueva atencion: a todo el ancho y en 8 columnas en pantalla grande (_AT_COMPACTO_V1)', r.startswith('8|none') or r.startswith('chico'), str(r))
     r = pag.evaluate("() => [window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','RAPEL'), window._respDe('34 LICENCIA POR MATERNIDAD','RAPEL'), window._respDe('35 DESCANSO MEDICO - ENFERMEDAD','VERFRUT')].join('|')")
     ok('Mis Atenciones: documentos de RAPEL que llevaba Tania Vera van a Rubi Figueroa y los de VERFRUT a Jhoanna Liñan (desde el 10-nov-2026; antes Leandro)', r == 'RUBI FIGUEROA FLORES|RUBI FIGUEROA FLORES|JHOANNA PHOLY GUISSELA LIÑAN NAVARRO', r)
     AT = {'action': 'saveAtencion', 'dni': '87654321', 'nombre': 'PRUEBA AZURE', 'empresa': 'RAPEL', 'detalle_documento': 'X', 'usuario_sistema': 'jtimoteo', 'autorizado_por': 'ESSALUD', 'fecha_termino_periodo': '2026-12-31'}

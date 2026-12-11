@@ -190,7 +190,7 @@ function _recordarOrig() {
   try {
     var ed = String((document.getElementById('at_nro_edit') || {}).value || '').trim(), inp = document.getElementById('at_nlic');
     if (!inp) return;
-    _editVisto = ed; inp.dataset.orig = ed ? String(inp.value || '') : ''; _pintarAyuda();
+    _editVisto = ed; _tecleado = false; inp.dataset.orig = ed ? String(inp.value || '') : ''; inp.dataset.ult = String(inp.value || ''); _pintarAyuda();
   } catch (e) {}
 }
 function _engancharEdicion() {
@@ -200,7 +200,7 @@ function _engancharEdicion() {
     var w = function () {
       var r = o.apply(this, arguments); _recordarOrig();
       /* el formulario se llena un instante despues: se vuelve a recordar, salvo que el usuario ya este escribiendo el numero */
-      var tarde = function () { var i = document.getElementById('at_nlic'); if (i && document.activeElement !== i) _recordarOrig(); };
+      var tarde = function () { if (!_tecleado) _recordarOrig(); };
       [150, 400, 900, 1600].forEach(function (ms) { setTimeout(tarde, ms); });
       try { if (r && typeof r.then === 'function') r.then(tarde, function () {}); } catch (e) {}
       return r;
@@ -209,13 +209,23 @@ function _engancharEdicion() {
   });
 }
 _engancharEdicion(); setTimeout(_engancharEdicion, 1500); setTimeout(_engancharEdicion, 4000);
+/* _LIC_FORMATO_V1b: si el NUMERO cambia sin que el usuario haya escrito (lo puso el sistema al abrir la edicion,
+   aunque sea tarde), ese es el numero guardado: se recuerda. No depende de tiempos fijos. */
+var _tecleado = false;
+document.addEventListener('input', function (e) { if (e.target && e.target.id === 'at_nlic' && e.isTrusted !== false) _tecleado = true; }, true);
+document.addEventListener('keydown', function (e) { if (e.target && e.target.id === 'at_nlic') _tecleado = true; }, true);
 setInterval(function () {
   try {
     var ed = String((document.getElementById('at_nro_edit') || {}).value || '').trim(), inp = document.getElementById('at_nlic');
     if (!inp) return;
-    if (ed !== _editVisto) { _editVisto = ed; inp.dataset.orig = ed ? String(inp.value || '') : ''; _pintarAyuda(); }
+    var val = String(inp.value || '');
+    if (ed !== _editVisto) { _editVisto = ed; _tecleado = false; inp.dataset.orig = ed ? val : ''; inp.dataset.ult = val; _pintarAyuda(); return; }
+    if (val !== (inp.dataset.ult || '')) {
+      if (ed && !_tecleado) inp.dataset.orig = val;
+      inp.dataset.ult = val; _pintarAyuda();
+    }
   } catch (e) {}
-}, 600);
+}, 250);
 /* al guardar: si el numero no tiene la cantidad de digitos, no se guarda y se avisa (antes de cualquier otro paso) */
 document.addEventListener('click', function (e) {
   try {
