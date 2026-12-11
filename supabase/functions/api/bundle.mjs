@@ -11152,6 +11152,40 @@ var require_actividad = __commonJS({
           if (Math.random() < 0.01) pg.query("DELETE FROM rl.trafico_eventos WHERE ts < now() - interval '90 days'").catch(() => {});
           return out(200, { success: true, ahora: Date.now(), presencia: pres.rows.map((r) => Object.assign(r, { ultimo: +r.ultimo, desde: +r.desde })), eventos: ev.rows.map((r) => Object.assign(r, { id: +r.id, ts: +r.ts })) });
         }
+        /* _CHAT_ESPEJO_V1 (10-dic-2026): fase 4b del retiro de Firebase. El Monitor copia aqui los mensajes del chat
+           (/mensajes de Firebase, de todos los sistemas) para comparar; Firebase sigue siendo el principal. Solo administracion. */
+        if (accion === "chatEspejo" || accion === "chatContar") {
+          if (!await veTodos(pool, t)) return out(403, { success: false, error: "Solo administracion" });
+          const pg = require_db().pgDirecto();
+          try {
+            if (accion === "chatContar") {
+              const r = await pg.query("SELECT count(*)::int AS n, count(*) FILTER (WHERE leido)::int AS leidos, count(DISTINCT conversacion)::int AS conversaciones, (extract(epoch FROM max(ts)) * 1000)::bigint AS ultimo FROM rl.chat_mensajes");
+              const x = r.rows[0] || {};
+              return out(200, { success: true, n: x.n || 0, leidos: x.leidos || 0, conversaciones: x.conversaciones || 0, ultimo: x.ultimo ? +x.ultimo : null });
+            }
+            const tx = (v, n) => String(v == null ? "" : v).slice(0, n);
+            const num = (v) => { const x = Number(v); return isFinite(x) && x > 9e11 && x < 9e12 ? Math.round(x) : null; };
+            const L = (Array.isArray(b.mensajes) ? b.mensajes : []).slice(0, 300).map((m) => ({
+              fb_id: tx(m && m.fb_id, 80), conversacion: tx(m && m.conversacion, 80), de_usuario: low(m && m.de_usuario).slice(0, 80),
+              de_nombre: tx(m && m.de, 120), sistema: tx(m && m.sistema, 40) || null, texto: tx(m && m.texto, 2000),
+              ts: num(m && m.ts), leido: !!(m && m.leido), leido_ts: num(m && m.leido_ts)
+            })).filter((m) => m.fb_id && m.conversacion);
+            if (!L.length) return out(200, { success: true, guardados: 0 });
+            const r = await pg.query(
+              "INSERT INTO rl.chat_mensajes (fb_id, conversacion, de_usuario, de_nombre, respuesta, sistema, texto, ts, leido, leido_ts) " +
+              "SELECT x.fb_id, x.conversacion, x.de_usuario, x.de_nombre, regexp_replace(lower(x.de_usuario), '[.#$/\\[\\]]', '_', 'g') = x.conversacion, x.sistema, x.texto, " +
+              "COALESCE(to_timestamp(x.ts / 1000.0), now()), x.leido, to_timestamp(x.leido_ts / 1000.0) " +
+              "FROM jsonb_to_recordset($1::jsonb) AS x(fb_id text, conversacion text, de_usuario text, de_nombre text, sistema text, texto text, ts bigint, leido boolean, leido_ts bigint) " +
+              "ON CONFLICT (fb_id) DO UPDATE SET leido = EXCLUDED.leido, leido_ts = EXCLUDED.leido_ts, texto = EXCLUDED.texto " +
+              "WHERE (rl.chat_mensajes.leido, rl.chat_mensajes.leido_ts, rl.chat_mensajes.texto) IS DISTINCT FROM (EXCLUDED.leido, EXCLUDED.leido_ts, EXCLUDED.texto)",
+              [JSON.stringify(L)]
+            );
+            return out(200, { success: true, recibidos: L.length, guardados: r.rowCount || 0 });
+          } catch (e) {
+            if (String(e && e.code) === "42P01") return out(200, { success: false, falta_tabla: true, error: "Falta la tabla rl.chat_mensajes" });
+            throw e;
+          }
+        }
         if (accion === "asistente") {   /* _ASISTENTE_CONSULTAS_V1 (10-dic-2026): solo administracion y alcance general; solo lectura */
           const S = require_sede();
           let permitido = await veTodos(pool, t);
