@@ -69473,6 +69473,25 @@ var require_cumpl_motor = __commonJS({
   "shared/cumpl-motor.js"(exports, module) {
     "use strict";
     var DIA = 864e5;
+    /* _CUMPL_CANJES_V1 (10-dic-2026, decision de Joel: "dejar todo bien calculado"): los plazos de cumplimiento usan los
+       canjes de 📅 Feriados del Monitor (eti.config_eti feriados_rl): "se trabaja" = dia habil; "se descansa" = no cuenta.
+       Se leen cada 2 minutos como maximo. Apagar (vuelve al calendario de antes): variable de entorno CUMPL_CANJES=off. */
+    var _CANJ = { t: 0, trabaja: [], descansa: [] };
+    var _canjOff = () => String((typeof process !== "undefined" && process.env && process.env.CUMPL_CANJES) || "").toLowerCase() === "off";
+    async function canjesRefrescar() {
+      if (_canjOff() || Date.now() - _CANJ.t < 12e4) return _CANJ;
+      try {
+        const r = await require_db().pgDirecto().query("SELECT datos FROM eti.config_eti WHERE id = 'feriados_rl'");
+        let fr = r.rows && r.rows[0] ? r.rows[0].datos : {};
+        if (typeof fr === "string") { try { fr = JSON.parse(fr); } catch (e) { fr = {}; } }
+        fr = fr || {};
+        const iso = (v) => (Array.isArray(v) ? v.join(",") : String(v == null ? "" : v)).match(/\d{4}-\d\d-\d\d/g) || [];
+        _CANJ = { t: Date.now(), trabaja: iso(fr.canjeados), descansa: iso(fr.descansos) };
+      } catch (e) {
+        _CANJ.t = Date.now();   /* si falla la lectura se sigue con lo ultimo leido (o sin canjes) */
+      }
+      return _CANJ;
+    }
     var MESES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     var PESO = { EN_PLAZO: 0, PROXIMO: 1, VENCE_HOY: 2, VENCIDO: 3, CRITICO: 4 };
     var ROLES_ADMIN = ["administrador", "administrador 01", "administrador 02", "coordinador", "jefa_rl"];
@@ -69786,6 +69805,10 @@ var require_cumpl_motor = __commonJS({
       calParseFeriados(cfg.feriados).concat(FER).forEach((f) => {
         CAL_FER[f] = 1;
       });
+      if (!_canjOff() && D.canjes !== false) {   /* _CUMPL_CANJES_V1 */
+        _CANJ.trabaja.forEach((f) => { delete CAL_FER[f]; });
+        _CANJ.descansa.forEach((f) => { CAL_FER[f] = 1; });
+      }
       function esHabil(f) {
         if (CAL_DIAS.indexOf(f.getUTCDay()) < 0) return false;
         return !CAL_FER[ymd(f)];
@@ -70408,7 +70431,7 @@ var require_cumpl_motor = __commonJS({
         _kpi: { esHabil, sumarHabiles, habilesEntre, AUS, esDelUsuario, concluido, casos, cfg, usuarios }
       };
     }
-    module.exports = { crearMotor, plazosHist, plazoEn, crearAus, ausParse, ausAplicar, AUS_TIPOS, nombreMatch, calParseDias, calParseFeriados, _t: { parse, fechaV, semanaNum, semanaISO, hoyLima, ymd } };
+    module.exports = { crearMotor, canjesRefrescar, _canjesFijar: (t, d) => { _CANJ = { t: Date.now(), trabaja: t || [], descansa: d || [] }; }, plazosHist, plazoEn, crearAus, ausParse, ausAplicar, AUS_TIPOS, nombreMatch, calParseDias, calParseFeriados, _t: { parse, fechaV, semanaNum, semanaISO, hoyLima, ymd } };
   }
 });
 
@@ -72366,6 +72389,7 @@ var require_kpi_db = __commonJS({
       await asegurarTablas(pool);
       const D = await datosCumpl(pool);
       if (!D) throw new Error("Cumplimiento aun no tiene datos en Azure");
+      try { await require_cumpl_motor().canjesRefrescar(); } catch (eC) {}   /* _CUMPL_CANJES_V1 */
       const m = crearMotor(D);
       const [inf, ats, per, nts, eti, compl, plan] = await Promise.all([fechasInforme(pool), atenciones(pool), personas(pool), notas(pool), ETI.leer(pool), complementarios(pool), capPlan(pool)]);
       const asist = await capAsistencias(pool, per.map((x) => x.dni).filter(Boolean));
@@ -72570,6 +72594,7 @@ var require_cumpl = __commonJS({
       return _datosEnCurso;
     }
     async function _datos() {
+      try { await require_cumpl_motor().canjesRefrescar(); } catch (eC) {}   /* _CUMPL_CANJES_V1 */
       const pool = await getPool();
       let marcaW = null;
       try {
@@ -72835,7 +72860,7 @@ var require_cumpl = __commonJS({
           const D2 = Object.assign({}, c.D, { config: Object.assign({}, cfg0, { feriados: ferB.join(",") }), constantes: Object.assign({}, K0, { feriados: (K0.feriados || []).filter((d) => trab.indexOf(String(d).slice(0, 10)) < 0) }) });
           const rolT = (t && t.rol) || "administrador";
           const correr = (D) => { const M = crearMotor(D); return { panel: M.cumplPanel({ rol: rolT }), pendientes: M.getCumplimiento({ usuario: "jtimoteo" }, c.recientes) }; };
-          const A = correr(c.D), B = correr(D2);
+          const A = correr(Object.assign({}, c.D, { canjes: false })), B = correr(Object.assign({}, D2, { canjes: false }));   /* _CUMPL_CANJES_V1: se compara sin / con, explicito */
           crearMotor(c.D);   /* deja el estado del modulo como estaba */
           const clave = (x, i) => x && typeof x === "object" ? (x.usuario || x.nombre || x.nombre_mostrar || x.supervisor || (x.nro != null ? "nro " + x.nro : "") || String(i)) : String(i);
           const plano = (o, pre, out) => {
