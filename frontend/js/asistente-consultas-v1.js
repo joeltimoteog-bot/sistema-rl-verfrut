@@ -6,7 +6,7 @@
    · Solo administracion y usuarios con alcance general: el SERVIDOR lo decide (actividad/asistente);
      a los demas no se les muestra. Entrada: "🔎 Consultas" en el menu lateral del Dashboard.
    · Respeta la sede: si alguien de Piura pregunta por Olmos, responde que no tiene acceso.
-   · Empieza con Evaluaciones ETI, Capacitaciones ETI y Programaciones ETI.
+   · Evaluaciones ETI, Capacitaciones ETI, Programaciones ETI y (V2, 10-dic) Atenciones, Licencias y Ceses, con 📥 Descargar Excel.
    Apagar en un navegador: localStorage.rl_asistente_consultas = 'off'.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -21,7 +21,7 @@
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ q: q }) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._st = r.status; return j; }); });
   }
-  var SUGERENCIAS = ['Evaluaciones ETI de este mes', 'Capacitaciones de este mes', 'Programaciones vencidas', 'Evaluaciones de la semana pasada'];
+  var SUGERENCIAS = ['Atenciones de hoy', 'Licencias por vencer', 'Ceses de esta semana', 'Evaluaciones ETI de este mes', 'Capacitaciones de este mes', 'Programaciones vencidas'];   /* _ASISTENTE_CONSULTAS_V2 */
   function css() {
     if ($('aqCss')) return;
     var s = document.createElement('style'); s.id = 'aqCss';
@@ -57,10 +57,25 @@
     if (j.texto) h += '<div>' + esc(j.texto) + '</div>';
     (j.lineas || []).forEach(function (l) { h += '<div>' + esc(l) + '</div>'; });
     if (j.ejemplos && j.ejemplos.length) h += '<div class="enl">' + j.ejemplos.map(function (e) { return '<button type="button" class="ej" data-q="' + esc(e) + '">' + esc(e) + '</button>'; }).join('') + '</div>';
-    if (j.enlaces && j.enlaces.length) h += '<div class="enl">' + j.enlaces.map(function (e) { return '<a href="' + esc(e.u) + '" target="_blank" rel="noopener">' + esc(e.t) + '</a>'; }).join('') + '</div>';
+    var conExcel = !!(j.tarjetas && j.tarjetas.length);
+    if ((j.enlaces && j.enlaces.length) || conExcel) h += '<div class="enl">' + (j.enlaces || []).map(function (e) { return '<a href="' + esc(e.u) + '" target="_blank" rel="noopener">' + esc(e.t) + '</a>'; }).join('') +
+      (conExcel ? '<button type="button" class="ej aq-xls" style="border-radius:8px;font-weight:600">📥 Descargar Excel</button>' : '') + '</div>';
     var b = burbuja('bot', h);
+    var bx = b.querySelector('.aq-xls'); if (bx) bx.onclick = function () { excel(j); };
     Array.prototype.forEach.call(b.querySelectorAll('[data-q]'), function (x) { x.onclick = function () { enviar(x.getAttribute('data-q')); }; });
     return b;
+  }
+  /* _ASISTENTE_CONSULTAS_V2: Excel (CSV que abre Excel) con el resumen y el desglose. Solo conteos: sin DNI ni nombres de trabajadores. */
+  function excel(j) {
+    var c = function (x) { var t = String(x == null ? '' : x); return /[";\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    var L = [[j.titulo || 'Consulta'], ['Generado', new Date().toLocaleString('es-PE')], []];
+    (j.tarjetas || []).forEach(function (t) { L.push([t.t, t.n]); });
+    (j.lineas || []).forEach(function (l) { L.push([l]); });
+    if (j.detalle && j.detalle.filas) { L.push([]); L.push([j.detalle.titulo || 'Detalle']); L.push(j.detalle.columnas || []); j.detalle.filas.forEach(function (f) { L.push(f); }); }
+    var txt = '\ufeff' + L.map(function (r) { return r.map(c).join(';'); }).join('\r\n');
+    var nom = String(j.titulo || 'consulta').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 80) + '.csv';
+    var a = document.createElement('a'), u = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+    a.href = u; a.download = nom; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(u); a.remove(); }, 800);
   }
   var ocupado = false;
   function enviar(q) {
@@ -84,7 +99,7 @@
     $('aqF').onsubmit = function (e) { e.preventDefault(); var v = $('aqQ').value; $('aqQ').value = ''; enviar(v); };
     Array.prototype.forEach.call(p.querySelectorAll('[data-s]'), function (b) { b.onclick = function () { enviar(b.getAttribute('data-s')); }; });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && p.style.display !== 'none') { p.style.display = 'none'; } });
-    pintarRespuesta(ayudaInicial || { success: true, titulo: 'Hola 👋', texto: 'Pregúntame por Evaluaciones ETI, Capacitaciones ETI o Programaciones ETI.' });
+    pintarRespuesta(ayudaInicial || { success: true, titulo: 'Hola 👋', texto: 'Pregúntame por Atenciones, Licencias, Ceses, Evaluaciones ETI, Capacitaciones ETI o Programaciones ETI.' });
     $('aqQ').focus();
   }
   var ayudaInicial = null;

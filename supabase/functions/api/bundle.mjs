@@ -11583,6 +11583,9 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
   };
   const alc = (sede === "TODO" ? "Piura y Olmos" : sede === "OLMOS" ? "Olmos" : "Piura") + (sector ? " · sector " + sector.toLowerCase().replace(/(^| )\S/g, (x) => x.toUpperCase()) : "");
   const n = (x) => Number(x || 0);
+  const detalleDe = async (titulo, columnas, sqlTxt, v) => {   /* desglose para "Descargar Excel" (solo agrupaciones) */
+    try { const rs = (await pg.query(sqlTxt, v)).rows; return { titulo, columnas, filas: rs.map((x) => columnas.map((c0, i) => x[["a", "b", "c", "d"][i]])) }; } catch (e) { return null; }
+  };
   const EVAL = "https://sistemarrll.com/eti-evaluacion-verfrut/", CAP = "https://sistemarrll.com/sistema-eti/", PROG = "/sistema-rl-verfrut/frontend/pages/programacion-eti.html";
   /* intenciones */
   if (/ (EVALUAC\w*|EVALUAD\w*|CHECK ?LIST|CHECKLIST) /.test(Q) && !/ PROGRAMAC/.test(Q)) {
@@ -11597,6 +11600,7 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
     return { success: true, tipo: "evaluaciones", titulo: "Evaluaciones ETI · " + alc + " · " + per,
       tarjetas: [{ n: n(r.qr), t: "Evaluados por QR", c: "azul" }, { n: n(r.manual), t: "Registros manuales", c: "verde" }, { n: n(r.sups), t: "Supervisores que evaluaron", c: "ambar" }, { n: n(r.informes), t: "Informes emitidos", c: "azul" }],
       lineas: tot ? [r.top_sector ? "Sector con más evaluados por QR: " + String(r.top_sector).toLowerCase() + "." : ""].filter(Boolean) : ["No hay evaluaciones registradas en ese periodo."],
+      detalle: await detalleDe("Evaluados por QR por sector", ["Sector", "Evaluados"], "SELECT coalesce(nullif(upper(btrim(datos->>'sector')), ''), '(sin sector)') AS a, count(*) AS b FROM eti.respuestas_qr WHERE left(datos->>'fecha', 10) BETWEEN $1 AND $2" + c + " GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
       enlaces: [{ t: "Abrir Evaluaciones ETI", u: EVAL }] };
   }
   if (/ CAPACIT\w* /.test(Q) && !/ PROGRAMAC/.test(Q)) {
@@ -11611,7 +11615,60 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
     return { success: true, tipo: "capacitaciones", titulo: "Capacitaciones ETI · " + alc + " · " + per,
       tarjetas: [{ n: n(r.reg), t: "Capacitaciones registradas", c: "azul" }, { n: n(r.asis), t: "Asistentes", c: "verde" }, { n: n(r.h) + " / " + n(r.m), t: "Hombres / mujeres", c: "ambar" }, { n: n(r.informes), t: "Informes emitidos", c: "azul" }],
       lineas: n(r.reg) ? [r.tema ? "Tema más dictado: " + r.tema + "." : ""].filter(Boolean) : ["No hay capacitaciones registradas en ese periodo."],
+      detalle: await detalleDe("Capacitaciones por tema", ["Tema", "Registros", "Asistentes"], "SELECT coalesce(nullif(btrim(datos->>'tema'), ''), '(sin tema)') AS a, count(*) AS b, coalesce(sum(CASE WHEN datos->>'total' ~ '^[0-9]+$' THEN (datos->>'total')::int ELSE 0 END), 0) AS c FROM eti.capacitaciones WHERE left(datos->>'fechaEjecucion', 10) BETWEEN $1 AND $2" + c + " GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
       enlaces: [{ t: "Abrir Capacitaciones ETI", u: CAP }] };
+  }
+  /* _ASISTENTE_CONSULTAS_V2 (10-dic-2026): Licencias, Ceses y Atenciones del Sistema RR.LL. (tablas rl.*). Solo conteos
+     y agrupaciones: nunca DNI ni nombres de trabajadores. */
+  const condRl = (v, cols, colsSector) => {
+    let c = "";
+    if (sede !== "TODO") { v.push("(" + OLM.join("|") + ")"); const s0 = "upper(concat_ws(' ', " + cols.map((k) => "coalesce(" + k + "::text, '')").join(", ") + ")) ~ $" + v.length; c += sede === "OLMOS" ? " AND " + s0 : " AND NOT " + s0; }
+    if (sector) { v.push("%" + sector + "%"); c += " AND upper(translate(concat_ws(' ', " + (colsSector || cols).map((k) => "coalesce(" + k + "::text, '')").join(", ") + "), 'ÁÉÍÓÚáéíóúÑñ', 'AEIOUaeiouNn')) LIKE $" + v.length; }
+    return c;
+  };
+  const DASH = "/sistema-rl-verfrut/frontend/pages/dashboard.html", FINIQ = "/sistema-rl-verfrut/frontend/pages/finiquitos.html";
+  const LIC_RE = "(LICENCIA|DESCANSO|CITT|CMP|ODONTOLOG)";
+  if (/ (LICENCIA\w*|DESCANSO\w*|CITT|CMP) /.test(Q)) {
+    const v = [d1, d2, hoy, iso(mas(hoyD, 7))]; const c = condRl(v, ["empresa", "fundo", "fundo_actual"], ["fundo", "fundo_actual"]);
+    const base = " FROM rl.atenciones WHERE upper(coalesce(detalle_documento, '')) ~ '" + LIC_RE + "'" + c;
+    const r = (await pg.query("SELECT count(*) FILTER (WHERE fecha_atencion BETWEEN $1::date AND $2::date) AS reg," +
+      " count(*) FILTER (WHERE fecha_inicio_doc <= $3::date AND fecha_termino_doc >= $3::date) AS vigentes," +
+      " count(*) FILTER (WHERE fecha_termino_doc > $3::date AND fecha_termino_doc <= $4::date) AS por_vencer," +
+      " (SELECT t FROM (SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') t" + base + " AND fecha_atencion BETWEEN $1::date AND $2::date) z GROUP BY t ORDER BY count(*) DESC LIMIT 1) AS tipo" + base, v)).rows[0];
+    return { success: true, tipo: "licencias", titulo: "Licencias y descansos · " + alc + " · " + per,
+      tarjetas: [{ n: n(r.vigentes), t: "Vigentes hoy", c: "azul" }, { n: n(r.por_vencer), t: "Vencen en los próximos 7 días", c: "ambar" }, { n: n(r.reg), t: "Registradas en el periodo", c: "verde" }],
+      lineas: n(r.reg) ? [r.tipo ? "Documento más frecuente en el periodo: " + r.tipo + "." : ""].filter(Boolean) : ["No hay licencias registradas en ese periodo."],
+      detalle: await detalleDe("Licencias registradas por documento", ["Documento", "Registradas"], "SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') AS a, count(*) AS b" + base + " AND fecha_atencion BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
+      enlaces: [{ t: "Abrir Mis Atenciones", u: DASH }] };
+  }
+  if (/ (CESE\w*|FINIQUIT\w*|SUSPENSI\w*) /.test(Q)) {
+    /* en ceses importa lo que viene: "esta semana" = lunes a domingo; "este mes" (o sin periodo) = el mes completo */
+    let c2 = d2;
+    if (/ (ESTA SEMANA|SEMANA ACTUAL|LA SEMANA) /.test(Q)) { c2 = iso(mas(lunes, 6)); per = "esta semana (" + fmt(d1) + " al " + fmt(c2) + ")"; }
+    else if (d2 === hoy && /-01$/.test(d1) && !/ (HOY|AYER) /.test(Q)) { const fm = new Date(Date.UTC(hoyD.getUTCFullYear(), hoyD.getUTCMonth() + (d1.slice(0, 4) === String(hoyD.getUTCFullYear()) && d1.slice(5, 7) === "01" && / (ANO|ANIO|2\d{3}) /.test(Q) ? 12 - hoyD.getUTCMonth() : 1), 0)); c2 = iso(fm); }
+    const v = [d1, c2]; const c = condRl(v, ["empresa", "fundo", "fundo_zona"], ["fundo", "fundo_zona"]);
+    const base = " FROM rl.ces_programacion WHERE left(coalesce(f_termino, ''), 10) BETWEEN $1 AND $2" + c;
+    const r = (await pg.query("SELECT count(*) AS tot, count(*) FILTER (WHERE upper(coalesce(estatus, '')) LIKE 'FINIQ%') AS finiq," +
+      " count(*) FILTER (WHERE upper(translate(coalesce(estatus, ''), 'Ó', 'O')) LIKE 'SUSPENSION%') AS susp, count(*) FILTER (WHERE upper(coalesce(estatus, '')) LIKE 'SIN EFECTO%') AS sinef," +
+      " (SELECT f FROM (SELECT coalesce(nullif(btrim(fundo), ''), '(sin fundo)') f" + base + ") z GROUP BY f ORDER BY count(*) DESC LIMIT 1) AS fundo" + base, v)).rows[0];
+    return { success: true, tipo: "ceses", titulo: "Ceses (término de contrato) · " + alc + " · " + per,
+      tarjetas: [{ n: n(r.tot), t: "Ceses programados", c: "azul" }, { n: n(r.finiq), t: "Finiquitos", c: "verde" }, { n: n(r.susp), t: "Suspensiones", c: "ambar" }, { n: n(r.sinef), t: "Sin efecto", c: "azul" }],
+      lineas: n(r.tot) ? [r.fundo ? "Fundo con más ceses: " + String(r.fundo).toLowerCase() + "." : ""].filter(Boolean) : ["No hay ceses con fecha de término en ese periodo."],
+      detalle: await detalleDe("Ceses por fundo", ["Fundo", "Ceses", "Finiquitos", "Suspensiones"], "SELECT coalesce(nullif(btrim(fundo), ''), '(sin fundo)') AS a, count(*) AS b, count(*) FILTER (WHERE upper(coalesce(estatus, '')) LIKE 'FINIQ%') AS c, count(*) FILTER (WHERE upper(translate(coalesce(estatus, ''), 'Ó', 'O')) LIKE 'SUSPENSION%') AS d" + base + " GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
+      enlaces: [{ t: "Abrir Finiquitos y suspensiones", u: FINIQ }] };
+  }
+  if (/ ATENCION\w* /.test(Q)) {
+    const v = [d1, d2]; const c = condRl(v, ["empresa", "fundo", "fundo_actual"], ["fundo", "fundo_actual"]);
+    const base = " FROM rl.atenciones WHERE fecha_atencion BETWEEN $1::date AND $2::date" + c;
+    const r = (await pg.query("SELECT count(*) AS tot, count(*) FILTER (WHERE upper(coalesce(estado, '')) LIKE 'FINALIZ%') AS fin," +
+      " count(*) FILTER (WHERE upper(coalesce(estado, '')) LIKE '%PROCESO%') AS proc, count(*) FILTER (WHERE coalesce(nro_licencia, '') <> '') AS lic," +
+      " (SELECT t FROM (SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') t" + base + ") z GROUP BY t ORDER BY count(*) DESC LIMIT 1) AS doc," +
+      " (SELECT u FROM (SELECT lower(btrim(usuario_sistema)) u" + base + ") z WHERE u <> '' GROUP BY u ORDER BY count(*) DESC LIMIT 1) AS quien" + base, v)).rows[0];
+    return { success: true, tipo: "atenciones", titulo: "Atenciones · " + alc + " · " + per,
+      tarjetas: [{ n: n(r.tot), t: "Total", c: "azul" }, { n: n(r.fin), t: "Finalizadas", c: "verde" }, { n: n(r.proc), t: "En proceso", c: "ambar" }, { n: n(r.lic), t: "Con N° de licencia", c: "azul" }],
+      lineas: n(r.tot) ? [r.doc ? "Documento más frecuente: " + r.doc + "." : "", r.quien ? "Usuario con más registros: " + r.quien + "." : ""].filter(Boolean) : ["No hay atenciones registradas en ese periodo."],
+      detalle: await detalleDe("Atenciones por documento", ["Documento", "Atenciones"], "SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') AS a, count(*) AS b" + base + " GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
+      enlaces: [{ t: "Abrir Mis Atenciones", u: DASH }] };
   }
   if (/ (PROGRAMAC\w*|PENDIENTE\w*|VENCID\w*|ATRASAD\w*) /.test(Q)) {
     const v = [hoy, iso(mas(hoyD, 7))]; const c = cond(v, ["creadoPorUsuario", "creadoPor", "usuario"]);
@@ -11623,10 +11680,11 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
     return { success: true, tipo: "programaciones", titulo: "Programaciones ETI pendientes · " + alc + " · al " + fmt(hoy),
       tarjetas: [{ n: n(r.vencidas), t: "Vencidas sin ejecutar", c: "ambar" }, { n: n(r.en_curso), t: "En curso", c: "azul" }, { n: n(r.proximas), t: "Próximos 7 días", c: "verde" }],
       lineas: sup.length ? ["Vencidas por supervisor: " + sup.map((x) => x.s + " (" + x.k + ")").join(", ") + "."] : ["No hay programaciones vencidas."],
+      detalle: { titulo: "Programaciones vencidas por supervisor", columnas: ["Supervisor", "Vencidas"], filas: sup.map((x) => [x.s, n(x.k)]) },
       enlaces: [{ t: "Abrir Programación ETI", u: PROG }] };
   }
-  return { success: true, tipo: "ayuda", titulo: "¿Qué puedo responder?", texto: "Por ahora respondo sobre Evaluaciones ETI, Capacitaciones ETI y Programaciones ETI. Puedes indicar el periodo (hoy, ayer, esta semana, semana pasada, este mes, mes pasado, un mes como \"noviembre\", o un año), la sede (Piura u Olmos) y un sector.",
-    ejemplos: ["evaluaciones ETI de este mes", "capacitaciones de noviembre en Piura", "programaciones vencidas", "evaluaciones de la semana pasada en Olmos"] };
+  return { success: true, tipo: "ayuda", titulo: "¿Qué puedo responder?", texto: "Respondo sobre Evaluaciones ETI, Capacitaciones ETI, Programaciones ETI, Atenciones, Licencias y Ceses. Puedes indicar el periodo (hoy, ayer, esta semana, semana pasada, este mes, mes pasado, un mes como \"noviembre\", o un año), la sede (Piura u Olmos) y un sector.",
+    ejemplos: ["atenciones de hoy", "licencias por vencer", "ceses de esta semana", "evaluaciones ETI de este mes", "programaciones vencidas"] };
 }
 
 var require_sede = __commonJS({
