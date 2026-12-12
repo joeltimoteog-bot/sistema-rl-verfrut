@@ -72833,6 +72833,68 @@ var require_cumpl = __commonJS({
     var TC = require_tablas_cv();
     var CUW = require_cumpl_guardar();
     var TH = require_tablas_hoja();
+    /* ═══ _SEDE_CUMPL_V1 (12-dic-2026, pedido de Joel: "elijo Olmos y me sale lo de Piura") — CONTROL DE CUMPLIMIENTO POR SEDE ═══
+       Antes de calcular se RECORTAN los datos a la sede con la que se responde (usuarios, supervisores, casos y visitas);
+       el calculo del cumplimiento no cambia. Sede = la del usuario (shared/sede.js); quien ve las dos (jtimoteo y alcance
+       GENERAL) recibe la que eligio en el selector, o las dos si no eligio. Llamadas internas sin usuario: sin recorte.
+       Usuario de Olmos = empresa de Olmos en Gestion de Usuarios (o empresa / sector de Olmos en los datos del cumplimiento).
+       Caso o visita de Olmos = misma regla que Casos y Visitas (empresa, fundo, quien lo registro o su supervisor).
+       Si no hay nadie de esa sede la respuesta sale vacia (con "sede"), y la pantalla lo dice.
+       Si la sede no se puede comprobar: 503, sin datos. Apagar todo el filtro de sedes (emergencia): secreto SEDE_FILTRO=off. */
+    var SDC = require_sede();
+    var CU_COLS_REG = { empresa: "empresa", fundo: "fundo", usuario: "registrado_por", supervisor: "supervisor" };
+    var CU_COLS_USR = { empresa: "empresa", fundo: "sector", usuario: null, supervisor: null };
+    var cuU = (v) => String(v == null ? "" : v).trim().toLowerCase();
+    async function sedeCumpl(pool, usuario) {
+      const u = cuU(usuario);
+      if (!u) return { m: "TODO", o: null };
+      const m = await SDC.modo(pool, { usuario: u });
+      if (m === "TODO") return { m, o: null };
+      if (m !== "OLMOS" && m !== "PIURA") throw new Error("sede desconocida: " + m);
+      return { m, o: await SDC.olmos(pool) };
+    }
+    function recorteCumpl(c, sd, quienes) {
+      if (!c._sd) c._sd = {};
+      let R = c._sd[sd.m];
+      if (!R || R.o !== sd.o) {
+        const o = sd.o, quiere = sd.m === "OLMOS", N = SDC._N, D = c.D;
+        const uOlmos = (u) => !!u && (o.usuarios.indexOf(cuU(u.usuario)) >= 0 || SDC.esOlmos(u, o, CU_COLS_USR));
+        const usrO = {}, nomO = {};
+        (D.usuarios || []).forEach((u) => {
+          if (!uOlmos(u)) return;
+          usrO[cuU(u.usuario)] = 1;
+          if (u.nombre) nomO[N(u.nombre)] = 1;
+        });
+        (o.usuarios || []).forEach((u) => { usrO[u] = 1; });
+        (o.nombres || []).forEach((n) => { nomO[n] = 1; });
+        const regOlmos = (r) => !!r && (SDC.esOlmos(r, o, CU_COLS_REG) || !!usrO[cuU(r.registrado_por)] || !!nomO[N(r.registrado_por)] || !!nomO[N(r.supervisor)]);
+        const deSede = (arr, f) => (arr || []).filter((x) => f(x) === quiere);
+        R = c._sd[sd.m] = {
+          o, quiere, usrO, nomO,
+          base: Object.assign({}, D, {
+            usuarios: deSede(D.usuarios, (u) => !!usrO[cuU(u && u.usuario)]),
+            sups: deSede(D.sups, (n) => !!nomO[N(n)]),
+            casos: deSede(D.casos, regOlmos),
+            visitas: deSede(D.visitas, regOlmos)
+          }),
+          recientes: deSede(c.recientes, regOlmos)
+        };
+      }
+      /* quien consulta se conserva en la lista (si no, el motor responde "usuario no encontrado"); no entra al panel por eso */
+      const ya = {}, extra = [];
+      R.base.usuarios.forEach((u) => { ya[cuU(u.usuario)] = 1; });
+      (quienes || []).forEach((q) => {
+        const k = cuU(q);
+        if (!k || ya[k]) return;
+        const u = (c.D.usuarios || []).filter((x) => cuU(x.usuario) === k)[0];
+        if (u) { extra.push(u); ya[k] = 1; }
+      });
+      return { D: extra.length ? Object.assign({}, R.base, { usuarios: R.base.usuarios.concat(extra) }) : R.base, recientes: R.recientes,
+        esDeSede: (usuario, nombre) => (!!R.usrO[cuU(usuario)] || !!(nombre && R.nomO[SDC._N(nombre)])) === R.quiere };
+    }
+    /* para las lecturas que no pasan por el motor (historial y justificaciones): solo con la lista de usuarios del sistema */
+    var filtroSedeCumpl = (sd) => sd.m === "TODO" ? null : (usuario, nombre) => (sd.o.usuarios.indexOf(cuU(usuario)) >= 0 || !!(nombre && sd.o.nombres.indexOf(SDC._N(nombre)) >= 0)) === (sd.m === "OLMOS");
+    var SIN_SEDE_CUMPL = { success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos." };
     function token(req) {
       const h = req.headers && (req.headers.authorization || req.headers.Authorization) || "";
       if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
@@ -73045,8 +73107,17 @@ var require_cumpl = __commonJS({
           }
           let bodyL;
           if (accion === "cumplJustificaciones") {
-            const d = await justifLeer(poolL);
+            let sdL;   /* _SEDE_CUMPL_V1 */
+            try { sdL = await sedeCumpl(poolL, tL && tL.usuario); } catch (eS) {
+              context.log.error("[cumpl] sede: " + eS.message);
+              context.res = { status: 503, body: SIN_SEDE_CUMPL };
+              return;
+            }
+            const fL = filtroSedeCumpl(sdL);
+            let d = await justifLeer(poolL);
+            if (d && fL) d = d.filter((j) => fL(j.usuario, j.nombre));
             bodyL = d ? { success: true, data: d } : null;
+            if (bodyL && fL) bodyL.sede = sdL.m;
           } else bodyL = await configListar(poolL);
           if (!bodyL) {
             context.res = { status: 503, body: { success: false, error: "Tabla aun no cargada" } };
@@ -73067,12 +73138,23 @@ var require_cumpl = __commonJS({
             context.res = { status: 503, body: { success: false, error: "Historial aun no esta en Supabase" } };
             return;
           }
-          const tH = token(req), dataH = await histLeer(poolH, req.body || {}, tH && tH.rol, tH && tH.usuario);
+          const tH = token(req);
+          let sdH;   /* _SEDE_CUMPL_V1 */
+          try { sdH = await sedeCumpl(poolH, tH && tH.usuario); } catch (eS) {
+            context.log.error("[cumpl] sede: " + eS.message);
+            context.res = { status: 503, body: SIN_SEDE_CUMPL };
+            return;
+          }
+          let dataH = await histLeer(poolH, req.body || {}, tH && tH.rol, tH && tH.usuario);
           if (!dataH) {
             context.res = { status: 503, body: { success: false, error: "Historial aun no cargado" } };
             return;
           }
-          context.res = { status: 200, body: { success: true, data: dataH, fuente: "azure" } };
+          const fH = filtroSedeCumpl(sdH);
+          if (fH) dataH = dataH.filter((h) => fH(h.usuario, ""));
+          const bodyH = { success: true, data: dataH, fuente: "azure" };
+          if (fH) bodyH.sede = sdH.m;
+          context.res = { status: 200, body: bodyH };
         } catch (eH) {
           context.log.error("[cumpl] cumplHistorial: " + eH.message);
           context.res = { status: 500, body: { success: false, error: eH.message } };
@@ -73091,13 +73173,23 @@ var require_cumpl = __commonJS({
         }
         const b = Object.assign({}, req.body || {});
         const t = token(req);
+        /* _SEDE_CUMPL_V1: cS = los datos de la sede con la que se responde (c = todo, solo para quien ve las dos sin elegir) */
+        let sdC, cS = c;
+        try { sdC = await sedeCumpl(await getPool(), _etiU || (t && t.usuario)); } catch (eS) {
+          context.log.error("[cumpl] sede: " + eS.message);
+          context.res = { status: 503, body: SIN_SEDE_CUMPL };
+          return;
+        }
+        if (sdC.m !== "TODO") cS = recorteCumpl(c, sdC, [_etiU, t && t.usuario, b.usuario]);
         if (accion === "cumplAusencias") {
           const rolT = String(t && t.rol || "").trim().toLowerCase();
           if (!t || !(String(t.usuario || "").trim().toLowerCase() === "jtimoteo" || ["administrador", "coordinador", "jefa_rl"].indexOf(rolT) >= 0)) {
             context.res = { status: 403, body: { success: false, error: "Sin permiso" } };
             return;
           }
-          context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), ausencias: ausParse(c.D.config && c.D.config.raw && c.D.config.raw.ausencias), fuente: "azure" } };
+          let ausL = ausParse(c.D.config && c.D.config.raw && c.D.config.raw.ausencias);
+          if (sdC.m !== "TODO") ausL = ausL.filter((a) => cS.esDeSede(a.usuario, a.nombre));   /* _SEDE_CUMPL_V1 */
+          context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), ausencias: ausL, fuente: "azure" } };
           return;
         }
         if (accion === "cumplCompararCanjes") {   /* _CUMPL_CANJES_COMPARAR_V1 (10-dic-2026, Joel: "dejar todo bien calculado")
@@ -73134,13 +73226,14 @@ var require_cumpl = __commonJS({
           context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), canjes: { trabaja: trab, descansa: desc }, feriadosQueSalen: ferA.filter((d) => ferB.indexOf(d) < 0), feriadosQueEntran: ferB.filter((d) => ferA.indexOf(d) < 0), total: dif.length, diferencias: dif.slice(0, 400) } };
           return;
         }
-        const m = crearMotor(c.D);
+        const m = crearMotor(cS.D);   /* _SEDE_CUMPL_V1: datos de la sede */
         if (accion === "cumplPanel" && t && t.rol) b.rol = t.rol;
         let out;
         if (accion === "cumplPendientes") out = m.cumplPendientes(b);
         else if (accion === "cumplPanel") out = m.cumplPanel(b);
         else if (accion === "getCumplimientoCasos") out = m.getCumplimientoCasos(b);
-        else out = m.getCumplimiento(b, c.recientes);
+        else out = m.getCumplimiento(b, cS.recientes);
+        if (sdC.m !== "TODO" && out && typeof out === "object") out.sede = sdC.m;
         /* _CUMPL_EQUIPO_CASILLA_V1 (25-nov-2026, decision de Joel): casilla "Alertas del equipo de Gestion Humana" de Acceso a Modulos
            (clave cumpl_equipo). Solo cuenta si esta guardada y APAGADA: ese usuario, aunque su rol sea de administrador, no recibe las
            alertas de cumplimiento del equipo (aviso del panel, campana y panel de control). Sin casilla guardada todo sigue igual, y si
@@ -73209,6 +73302,20 @@ var require_cumpl_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        if (accion === "cumplRestriccionLevantar") {   /* _SEDE_CUMPL_V1: un usuario de una sola sede no levanta la restriccion de alguien de la otra (respuesta 200 definitiva) */
+          const SGc = require_sede_guardar();
+          let sdW;
+          try { sdW = await SGc.de(pool, t.usuario); } catch (eS) {
+            context.log.error("[cumpl-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SGc.sinSede() };
+            return;
+          }
+          const objW = String(req.body && req.body.objetivo || "").trim().toLowerCase();
+          if (sdW && objW && (sdW.o.usuarios.indexOf(objW) >= 0) !== (sdW.modo === "OLMOS")) {
+            context.res = { status: 200, body: SGc.rechazo() };
+            return;
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), String(t.rol || ""), false);
         context.res = { status: r.status, body: r.body };

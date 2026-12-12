@@ -135,13 +135,13 @@ def resp_azure(url, post=''):
         if acc == 'cumplConfigListar': return dict(resp_google('cumplConfigListar'), fuente='azure')
         if acc == 'cumplPanel' and CUMPL.get('aus'):
             idx = {'porcentaje': 100, 'nivel': 'EXCELENTE'}
-            return {'success': True, 'hoy': '2026-09-28', 'fuente': 'azure', 'config': {}, 'supervisores': [
+            return {'success': True, 'hoy': '2026-09-28', 'fuente': 'azure', 'config': {}, 'sede': CUMPL.get('sede'), 'supervisores': [
                 {'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'empresa': 'RAPEL', 'sector': 'A', 'visitas_pendientes': 0, 'casos_abiertos': 0, 'en_plazo': 0, 'por_vencer': 0, 'vencidos': 0, 'criticos': 0, 'porcentaje': 100, 'nivel': 'EXCELENTE', 'restriccion': False, 'exonerado_hasta': '', 'indice': idx,
                  'ausencia': {'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '2026-10-10', 'reemplazo': 'Usuario Nuevo Prueba'}},
                 {'usuario': 'nuevo', 'nombre': 'Usuario Nuevo Prueba', 'empresa': 'VERFRUT', 'sector': '', 'visitas_pendientes': 1, 'casos_abiertos': 1, 'en_plazo': 0, 'por_vencer': 0, 'vencidos': 1, 'criticos': 1, 'porcentaje': 0, 'nivel': 'BAJO', 'restriccion': False, 'exonerado_hasta': '', 'indice': idx,
                  'cubriendo': [{'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '2026-10-10'}]}],
               'actividades': [{'tipo': 'CASO', 'clave': 'caso_5', 'caso': 5, 'actividad': 'Investigación e informe', 'trabajador': 'JUAN', 'responsable': 'Usuario Nuevo Prueba', 'cubre_a': 'TAMAYO RODRIGUEZ POOL', 'ausencia_hasta': '2026-10-10', 'fecha_registro': '2026-09-10', 'fecha_limite': '2026-09-17', 'dias_retraso': 7, 'dias_restantes': -7, 'estado': 'CRITICO', 'documentos_pendientes': ['Informe'], 'usuario': 'nuevo'}]}
-        if acc == 'cumplPanel': return {'success': True, 'hoy': '2026-09-26', 'supervisores': [], 'actividades': [], 'config': {}, 'fuente': 'azure'}
+        if acc == 'cumplPanel': return dict({'success': True, 'hoy': '2026-09-26', 'supervisores': [], 'actividades': [], 'config': {}, 'fuente': 'azure'}, **({'sede': CUMPL['sede']} if CUMPL.get('sede') else {}))   # _SEDE_CUMPL_V1
         if acc == 'cumplPendientes' and CUMPL.get('venc'): return {'success': True, 'usuario': 'ptamayo', 'nombre': 'POOL TAMAYO', 'rol': 'supervisor', 'esAdmin': False, 'hoy': '2026-09-28',
                 'config': {'aviso_proximo_dias': 2, 'critico_dias': 5, 'escalar_dias': 3, 'excelente': 90, 'regular': 70},
                 'actividades': [{'tipo': 'CASO', 'clave': 'caso_77', 'caso': 77, 'actividad': 'Investigación e informe', 'trabajador': 'JUAN', 'fecha_limite': '2026-09-22', 'dias_retraso': 6, 'dias_restantes': -6, 'estado': 'CRITICO', 'accion': 'Subir Informe', 'documentos_pendientes': ['Informe']},
@@ -591,6 +591,20 @@ with sync_playwright() as pw:
         USER.usuario = u0; if (t) t.click(); await new Promise(z => setTimeout(z, 1200)); return x; }""")
     ok('Configuracion: otro administrador la ve pero NO puede cambiar plazos ni calendario', r == 'true|true|true', r)
     ok('Configuracion: las ausencias NO aparecen como parametro editable (se gestionan en Usuarios)', pag.evaluate("() => !document.querySelector('[data-k=\"ausencias\"]') && !!document.getElementById('cumplCfgGuardar')"), 'ok')
+    # ── _SEDE_CUMPL_V1 (12-dic-2026): Control de cumplimiento por sede. El servidor entrega solo la sede elegida ('sede' en la respuesta);
+    #    si en esa sede aun no hay supervisores registrados, la pantalla lo dice con claridad ──
+    PANEL_SEDE = """async () => { const t = document.querySelector('.cumpl-tabs button[data-t="tabla"]'); if (t) t.click(); await window._cumplPanelAdmin(true); await new Promise(z => setTimeout(z, 400));
+        const a = document.getElementById('cumplSinSede'), b = document.getElementById('cumplAdminBody'), k = b.querySelector('.cumpl-kpi .n'), tb = b.querySelector('tbody');
+        return (a ? a.innerText.replace(/\\s+/g, ' ') : 'SIN AVISO') + ' || ' + (k ? k.textContent : '?') + ' || ' + (tb ? tb.innerText.replace(/\\s+/g, ' ').trim() : '?'); }"""
+    CUMPL['sede'] = 'OLMOS'
+    r = pag.evaluate(PANEL_SEDE)
+    ok('Cumplimiento por sede: en Olmos, sin supervisores registrados, avisa "Aun no hay supervisores registrados para la sede Olmos" y muestra 0', 'Aún no hay supervisores registrados para la sede Olmos' in r.split(' || ')[0] and r.split(' || ')[1] == '0' and 'Sin supervisores en la sede Olmos' in r.split(' || ')[2], r[:300])
+    CUMPL['sede'] = 'PIURA'; CUMPL['aus'] = True
+    r = pag.evaluate(PANEL_SEDE)
+    ok('Cumplimiento por sede: en Piura, con supervisores, no hay aviso y la tabla sale como siempre', r.split(' || ')[0] == 'SIN AVISO' and r.split(' || ')[1] == '2' and 'TAMAYO RODRIGUEZ POOL' in r.split(' || ')[2], r[:300])
+    CUMPL.pop('sede', None); CUMPL.pop('aus', None)
+    r = pag.evaluate(PANEL_SEDE)
+    ok('Cumplimiento por sede: viendo las dos sedes (sin eleccion) no aparece el aviso aunque no haya filas', r.split(' || ')[0] == 'SIN AVISO' and 'Sin supervisores para ese filtro' in r.split(' || ')[2], r[:300])
     # ── _AUSENCIAS_V1: insignias en la tabla del coordinador ──
     CUMPL['aus'] = True
     pag.evaluate("async () => { const t = document.querySelector('.cumpl-tabs button[data-t=\\'tabla\\']'); if (t) t.click(); await window._cumplPanelAdmin(true); }"); pag.wait_for_timeout(900)
