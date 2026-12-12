@@ -11396,14 +11396,20 @@ var require_tablas_cv = __commonJS({
       if (x === "" || x === null || x === void 0) return t === "fotos" ? [null, null] : null;
       if (t === "int") return typeof x === "number" && x % 1 === 0 ? x : mal("se esperaba numero entero, hay " + JSON.stringify(x).slice(0, 40));
       if (t === "num") return typeof x === "number" ? x : mal("se esperaba numero, hay " + JSON.stringify(x).slice(0, 40));
+      /* _TABLAS_FECHA_IMPOSIBLE_V1 (11-dic-2026): una fecha con el año mal escrito (12026, 20226...) tumbaba TODA la carga
+         con un error ilegible de la base. Ahora se lista como problema, con su fila y columna, igual que las demas validaciones. */
+      const fechaOk = (d) => {
+        const y = d.getUTCFullYear();
+        return isNaN(d.getTime()) || y < 1900 || y > 2200 ? mal("fecha con el a\xF1o mal escrito (" + (isNaN(d.getTime()) ? "no es una fecha" : y) + ")") : d;
+      };
       if (t === "fecha") {
         if (!esFecha(x) || !x.$d) return mal("se esperaba fecha, hay " + JSON.stringify(x).slice(0, 40));
-        return new Date(x.$d);
+        return fechaOk(new Date(x.$d));
       }
       if (t === "fechaflex") {
-        if (esFecha(x) && x.$d) return new Date(x.$d);
+        if (esFecha(x) && x.$d) return fechaOk(new Date(x.$d));
         const m = String(x).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 5)) : mal("se esperaba fecha de cierre, hay " + JSON.stringify(x).slice(0, 40));
+        return m ? fechaOk(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 5))) : mal("se esperaba fecha de cierre, hay " + JSON.stringify(x).slice(0, 40));
       }
       if (t === "dni") {
         const s2 = String(x);
