@@ -12000,7 +12000,11 @@ var require_sede_guardar = __commonJS({
     var rechazo = () => ({ success: false, otra_sede: true, error: SD.MSG_OTRA_SEDE });
     var noRegistra = (sd) => ({ success: false, otra_sede: true, error: "No puedes registrar para la sede " + NOMBRE[otra(sd)] + " desde tu usuario." });
     var sinSede = () => ({ success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento y NO se guardó. Intenta de nuevo en unos segundos." });
-    module.exports = { de, sedeRegistro, ajeno, rechazo, noRegistra, sinSede };
+    /* _SEDE_MOD2_V1 (12-dic-2026): registro descrito por empresa, fundo o sector, usuario que lo registro y supervisor (los que tenga) */
+    var COLS4 = { empresa: "empresa", fundo: "fundo", usuario: "usuario", supervisor: "supervisor" };
+    var esOlmosReg = (sd, reg) => SD.esOlmos({ empresa: TXT(reg.empresa), fundo: TXT(reg.fundo), usuario: TXT(reg.usuario), supervisor: TXT(reg.supervisor) }, sd.o, COLS4);
+    var ajenoReg = (sd, reg) => !!sd && (esOlmosReg(sd, reg || {}) ? "OLMOS" : "PIURA") !== sd.modo;
+    module.exports = { de, sedeRegistro, ajeno, rechazo, noRegistra, sinSede, esOlmosReg, ajenoReg };
   }
 });
 
@@ -78780,6 +78784,27 @@ var require_fus_guardar2 = __commonJS({
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
         }
+        /* _SEDE_MOD2_V1 (12-dic-2026): las escrituras respetan la sede del usuario (shared/sede-guardar.js). Respuesta 200 = definitiva: la pantalla no la reintenta por Google. */
+        {
+          const SG = require_sede_guardar(), bG = req.body || {}, sqlG = require_db().sql;
+          const resG = (X) => { context.res = { status: 200, body: X }; };
+          try {
+            const sdG = await SG.de(pool, t.usuario);
+            if (sdG) {
+              if (accion === "saveFusion") {
+                if (SG.ajenoReg(sdG, { empresa: bG.sector, fundo: bG.sector, usuario: String(t.usuario) })) { resG(SG.noRegistra(sdG)); return; }
+              } else if (accion === "updateFusion") {
+                const idG = String(bG.id == null ? "" : bG.id).trim().slice(0, 40);
+                const fG = idG ? (await pool.request().input("id", sqlG.NVarChar(40), idG).query("SELECT * FROM dbo.Fusiones_Buses WHERE LTRIM(RTRIM(id)) = @id ORDER BY fila")).recordset : [];
+                if (fG.length && SG.ajenoReg(sdG, { empresa: fG[0].sector, fundo: fG[0].sector, usuario: fG[0].usuario, supervisor: fG[0].supervisor })) { resG(SG.rechazo()); return; }
+              }
+            }
+          } catch (eS) {
+            context.log.error("[fus-guardar] sede: " + eS.message);
+            resG(SG.sinSede());
+            return;
+          }
+        }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };
       } catch (err) {
@@ -80240,6 +80265,27 @@ var require_mant_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { ok: false, apagado: true, msg: "Guardado en Azure apagado" } };
           return;
+        }
+        /* _SEDE_MOD2_V1 (12-dic-2026): las escrituras respetan la sede del usuario (shared/sede-guardar.js). Respuesta 200 = definitiva: la pantalla no la reintenta por Google. */
+        {
+          const SG = require_sede_guardar(), bG = req.body || {}, sqlG = require_db().sql;
+          const resG = (X) => { context.res = { status: 200, body: Object.assign({ ok: false }, X, { msg: X.error }) }; };
+          try {
+            const sdG = await SG.de(pool, t.usuario);
+            if (sdG) {
+              if (accion === "guardarSolicitudMantenimiento") {
+                if (SG.ajenoReg(sdG, { empresa: bG.empresa, usuario: String(t.usuario) })) { resG(SG.noRegistra(sdG)); return; }
+              } else {
+                const idG = String(bG.id == null ? "" : bG.id).trim().slice(0, 40);
+                const fG = idG ? (await pool.request().input("id", sqlG.NVarChar(40), idG).query("SELECT * FROM dbo.Mant_Registro WHERE LTRIM(RTRIM(id_solicitud)) = @id ORDER BY fila")).recordset : [];
+                if (fG.length && SG.ajenoReg(sdG, { empresa: fG[0].empresa, usuario: fG[0].usuario_solicitante })) { resG(SG.rechazo()); return; }
+              }
+            }
+          } catch (eS) {
+            context.log.error("[mant-guardar] sede: " + eS.message);
+            resG(SG.sinSede());
+            return;
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };
@@ -83192,6 +83238,32 @@ var require_mod = __commonJS({
     }
     var COLS_SD = { empresa: "empresa", fundo: null, usuario: "usuario", supervisor: null };
     var deSede = (sd, empresa, usuario) => SD.esOlmos({ empresa: TXT(empresa), usuario: TXT(usuario) }, sd.o, COLS_SD) === (sd.modo === "OLMOS");
+    /* _SEDE_MOD2_V1 (12-dic-2026, decision de Joel: "todos los modulos deben separar por sede") — Fusiones, Solicitudes de edicion,
+       Solicitudes de acceso, Mantenimiento, responsables en rango y la copia del inventario anterior se entregan por sede.
+       Regla de siempre: empresa, fundo o sector de Olmos, o registrado / solicitado por un usuario de Olmos (por usuario o por nombre).
+       Quien ve las dos sedes recibe la sede que eligio (o todo); las llamadas internas, todo. */
+    var SEDE_MODS2 = { fus: 1, sol: 1, acc: 1, mant: 1, resp: 1, inv: 1 };
+    var SG2 = require_sede_guardar();
+    var regDeSede = (sd, reg) => SG2.esOlmosReg(sd, reg) === (sd.modo === "OLMOS");
+    function salidaDeSede(sd, modulo, out) {
+      if (!sd || !SEDE_MODS2[modulo] || !out || typeof out !== "object") return out;
+      if (modulo === "inv") return sd.modo === "OLMOS" ? { success: true, otra_sede: true, productos: [], receta: [], responsables: [], meta: { total: 0, descripcion: "" }, stock: [], canastasArmadas: 0, canastasEntregadas: 0, historialArmados: [], historialEntregas: [], historialIngresos: [] } : out;
+      if (!Array.isArray(out.data)) return out;
+      const R = Object.assign({}, out);
+      if (modulo === "fus") R.data = out.data.filter((x) => regDeSede(sd, { empresa: x.sector, fundo: x.sector, usuario: x.usuario, supervisor: x.supervisor }));
+      else if (modulo === "sol") R.data = out.data.filter((x) => (SG2.esOlmosReg(sd, { empresa: x.empresa, fundo: x.fundo, usuario: x.solicitado_por, supervisor: x.supervisor }) || SG2.esOlmosReg(sd, { supervisor: x.solicitado_por })) === (sd.modo === "OLMOS"));
+      else if (modulo === "acc") R.data = out.data.filter((x) => regDeSede(sd, { usuario: x.usuario, supervisor: x.nombre }));
+      else if (modulo === "mant") {
+        R.data = out.data.filter((x) => regDeSede(sd, { empresa: x.empresa, usuario: x.solicitante }));
+        if (out.estadosExtra && typeof out.estadosExtra === "object") {
+          const ids = {};
+          R.data.forEach((x) => { ids[x.id] = 1; });
+          R.estadosExtra = {};
+          Object.keys(out.estadosExtra).forEach((k) => { if (ids[k]) R.estadosExtra[k] = out.estadosExtra[k]; });
+        }
+      } else if (modulo === "resp") R.data = out.data.filter((x) => regDeSede(sd, { supervisor: x }));
+      return R;
+    }
     function colDe(enc, nombre) {
       for (let i = 0; i < (enc || []).length; i++) if (TXT(enc[i]).trim().toUpperCase() === nombre) return i;
       return -1;
@@ -83483,7 +83555,7 @@ var require_mod = __commonJS({
       req._interno = !!(_uSeg && _uSeg.interno);
       let clave = "";
       try {
-        clave = modulo + "/" + accion + "|" + SD.vistaPedida() + "|" + JSON.stringify(req.body || {}).slice(0, modulo === "ces" ? 2e5 : 2e3);
+        clave = modulo + "/" + accion + "|" + SD.vistaPedida() + "|" + (SEDE_MODS2[modulo] && req._sedeU ? String(req._sedeU.usuario).toLowerCase() + "|" : "") + JSON.stringify(req.body || {}).slice(0, modulo === "ces" ? 2e5 : 2e3);   /* _SEDE_MOD2_V1: dos usuarios no comparten respuesta en los modulos que van por sede */
       } catch (e) {
         clave = "";
       }
@@ -83596,7 +83668,7 @@ var require_mod = __commonJS({
         } catch (e) {
         }
         let sd = null;
-        if (modulo === "horas" || modulo === "cap") {
+        if (modulo === "horas" || modulo === "cap" || SEDE_MODS2[modulo]) {
           try {
             sd = await sedeMod(await getPool(), req);
           } catch (eSd) {
@@ -83641,7 +83713,7 @@ var require_mod = __commonJS({
             return;
           }
           out2.fuente = "azure";
-          context.res = { status: 200, body: out2 };
+          context.res = { status: 200, body: salidaDeSede(sd, modulo, out2) };
           return;
         }
         if (modulo === "sup" && accion === "getSupervisores" || modulo === "casosaux" && accion === "getMotivosCasos") {
@@ -83671,7 +83743,7 @@ var require_mod = __commonJS({
           context.res = { status: 503, body: { success: false, error: "Modulo aun no migrado a Azure" } };
           return;
         }
-        const out = await m[fn](req.body || {});
+        const out = salidaDeSede(sd, modulo, await m[fn](req.body || {}));
         out.fuente = "azure";
         context.res = { status: 200, body: out };
       } catch (e) {
@@ -84873,6 +84945,25 @@ var require_sol_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        /* _SEDE_MOD2_V1 (12-dic-2026): las escrituras respetan la sede del usuario (shared/sede-guardar.js). Respuesta 200 = definitiva: la pantalla no la reintenta por Google. */
+        {
+          const SG = require_sede_guardar(), bG = req.body || {}, sqlG = require_db().sql;
+          const resG = (X) => { context.res = { status: 200, body: X }; };
+          try {
+            const sdG = await SG.de(pool, t.usuario);
+            if (sdG) {
+              if (accion === "resolverSolicitud") {
+                const nG = parseInt(bG.fila, 10) - 1;
+                const fG = nG >= 1 ? (await pool.request().input("f", sqlG.Int, nG).query("SELECT * FROM dbo.Solicitudes_Edicion WHERE fila = @f")).recordset : [];
+                if (fG.length && (SG.esOlmosReg(sdG, { empresa: fG[0].empresa, fundo: fG[0].fundo, usuario: fG[0].solicitado_por, supervisor: fG[0].supervisor }) || SG.esOlmosReg(sdG, { supervisor: fG[0].solicitado_por })) !== (sdG.modo === "OLMOS")) { resG(SG.rechazo()); return; }
+              }
+            }
+          } catch (eS) {
+            context.log.error("[sol-guardar] sede: " + eS.message);
+            resG(SG.sinSede());
+            return;
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };
