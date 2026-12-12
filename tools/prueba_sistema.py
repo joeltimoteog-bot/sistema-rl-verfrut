@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -163,6 +163,17 @@ def resp_azure(url, post=''):
         acc = url.split('/api/fus/guardar/')[1].split('?')[0]
         FUSG['llamadas'].append(acc)
         return {'success': True, 'fuente': 'azure', 'id': 'FUS-0013'} if acc == 'saveFusion' else {'success': True, 'fuente': 'azure', 'message': 'Fusión actualizada'}
+    if '/api/kpi/' in url:   # _SEDE_KPI_V1: tablero de KPIs; con SEDEP['kpi'] = 'OLMOS' responde como el servidor real a una sede sin personal
+        acc = url.split('/api/kpi/')[1].split('?')[0]
+        per = [] if SEDEP['kpi'] == 'OLMOS' else [{'usuario': 'ptamayo', 'nombre': 'POOL TAMAYO RODRIGUEZ', 'empresa': 'RAPEL', 'puesto': 'Supervisor GH', 'tipo': 'SUP', 'nota': 4.2, 'cumpl': 0.9, 'kpis': []}]
+        if acc == 'tablero':
+            d = {'success': True, 'fuente': 'azure', 'puedeEditar': True, 'calculado': '2026-12-12T20:00:00.000Z', 'hoy': '2026-12-12', 'periodo': {'ini': '2026-10-01', 'fin': '2027-03-31'},
+                 'rango': {'desde': '2026-10-01', 'hasta': '2026-12-12'}, 'personas': per, 'alertas': [], 'definiciones': [], 'cierres': [], 'hora_cierre': '23:59'}
+            if SEDEP['kpi']: d['sede'] = SEDEP['kpi']
+            return d
+        if acc == 'serie': return {'success': True, 'desde': '2026-10-01', 'hasta': '2026-12-12', 'serie': [], 'parcial': False, 'calculados': 0}
+        if acc == 'capPlanListar': return {'success': True, 'plan': [], 'personas': per}
+        return {'success': True}
     if '/api/e360/guardar/' in url:
         acc = url.split('/api/e360/guardar/')[1].split('?')[0]
         E360G['llamadas'].append(acc); E360G['cuerpos'].append(post)
@@ -1989,6 +2000,24 @@ with sync_playwright() as pw:
     pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
+
+    # ───────── KPIs por sede (_SEDE_KPI_V1, 12-dic-2026) ─────────
+    pk = ctx.new_page(); errk = []
+    pk.on('pageerror', lambda e: errk.append(str(e)[:300]))
+    pk.on('request', lambda q: SEDEP['kpi_cab'].append(q.url.split('/api/kpi/')[1].split('?')[0] + ':' + q.headers.get('x-rl-sede', '')) if '/api/kpi/' in q.url and q.method == 'POST' else None)
+    SEDEP['kpi'] = None; SEDEP['kpi_cab'].clear()
+    pk.goto(BASE + 'frontend/pages/kpis.html', wait_until='load'); pk.wait_for_timeout(3000)
+    r = pk.evaluate("() => (typeof window.RLSedeVista) + ' || ' + (typeof window.RLSedeModulo) + ' || ' + document.getElementById('msg').innerText.replace(/\\s+/g, ' ') + ' || ' + /POOL TAMAYO/i.test(document.body.innerText)")
+    ok('KPIs: sin sede elegida todo sigue igual (se ve el personal, sin aviso) y la pagina ya trae sede-vista y sede-modulo', r.startswith('object || object ||  || ') and r.endswith('true') and 'tablero:' in SEDEP['kpi_cab'], r + ' | ' + ','.join(SEDEP['kpi_cab'][:4]))
+    SEDEP['kpi'] = 'OLMOS'; SEDEP['kpi_cab'].clear()
+    pk.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pk.reload(wait_until='load'); pk.wait_for_timeout(3000)
+    r = pk.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); return document.getElementById('msg').innerText.replace(/\\s+/g, ' ') + ' || ' + /POOL TAMAYO/i.test(document.body.innerText) + ' || ' + (c ? c.tagName + ':' + c.value : 'sin selector'); }")
+    ok('KPIs por sede: con Olmos elegida pide Olmos, avisa "Aun no hay supervisores ni asistentes registrados para la sede Olmos", no muestra a nadie de Piura y tiene el selector',
+       'Aún no hay supervisores ni asistentes registrados para la sede Olmos' in r and ' || false || ' in r and r.endswith('SELECT:OLMOS') and 'tablero:OLMOS' in SEDEP['kpi_cab'] and 'tablero:' not in SEDEP['kpi_cab'], r[:300] + ' | ' + ','.join(SEDEP['kpi_cab'][:4]))
+    ok('KPIs por sede sin errores de JavaScript', not errk, '; '.join(errk[:3]))
+    SEDEP['kpi'] = None
+    pk.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pk.close()
 
     # ───────── CALCULO REMUNERATIVO y LOGIN ─────────
     # ── Login: pedir acceso temporal fuera de horario va a Azure con las horas pedidas (_USR_AZURE_V1) ──

@@ -80315,6 +80315,27 @@ var require_kpi = __commonJS({
     var CACHE_MS = 6e4;
     var fechaOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? String(s) : null;
     var serieMemo = null;
+    /* ═══ _SEDE_KPI_V1 (12-dic-2026, decision de Joel: en Olmos solo lo de Olmos) — KPIs POR SEDE ═══
+       La sede es la de la PERSONA medida (shared/sede-personas.js). El CALCULO NO CAMBIA: se calcula igual que siempre y de lo
+       calculado se entregan solo las personas de la sede (quien ve las dos recibe la que eligio). Lo del equipo se arma con las
+       mismas formulas ya escritas aqui: promedio de la nota y del cumplimiento de las personas (como cerrarMes) y suma de
+       numerador / denominador por KPI (como la serie diaria). Recalcular y cerrar el mes NO se filtran: siempre con todos. */
+    var SPK = require_sede_personas();
+    var LECTURAS_SEDE = ["tablero", "serie", "informe", "capPlanListar"];
+    var promK = (a, k, dec) => { const v = a.filter((p) => p[k] != null); if (!v.length) return null; const x = v.reduce((t, p) => t + Number(p[k]), 0) / v.length, f = Math.pow(10, dec); return Math.round(x * f) / f; };
+    function serieSede(serie, okU) {
+      return (serie || []).map((dia) => {
+        const per = {}, eq = {};
+        Object.keys(dia.personas || {}).forEach((u) => {
+          if (!okU[u]) return;
+          per[u] = dia.personas[u];
+          Object.keys(per[u]).forEach((cod) => { const v = per[u][cod]; eq[cod] = eq[cod] || { num: 0, den: 0 }; eq[cod].num += v[0]; eq[cod].den += v[1]; });
+        });
+        return Object.assign({}, dia, { equipo: eq, personas: per });
+      });
+    }
+    var mapaU = (lista) => { const m = {}; (lista || []).forEach((p) => { if (p && p.usuario) m[p.usuario] = true; }); return m; };
+    var NOM_SEDE = (m) => m === "OLMOS" ? "Olmos" : "Piura";
     async function datosBase(pool, context, forzar) {
       if (!forzar && base.B && Date.now() - base.t < CACHE_MS) return base;
       try {
@@ -80340,16 +80361,43 @@ var require_kpi = __commonJS({
         const pool = await getPool();
         await KDB.asegurarTablas(pool);
         const b = req.body || {};
+        let fS = null;   /* _SEDE_KPI_V1: null = sin filtro (ve las dos sedes y no eligio una) */
+        if (LECTURAS_SEDE.indexOf(accion) >= 0) {
+          try {
+            const sdK = await SPK.de(pool, quien);
+            fS = sdK && !sdK.todo ? sdK : null;
+          } catch (eS) {
+            context.log.warn("[kpi] SIN_SEDE_KPI " + accion + ": " + eS.message);
+            return res(503, SPK.SIN_SEDE);
+          }
+        }
+        const deSede = (p) => !fS || fS.persona(p);
         if (accion === "tablero") {
           const c = await datosBase(pool, context);
           const d = KDB.calcularCon(c.B, KDB.hoyLima(), fechaOk(b.desde), fechaOk(b.hasta));
-          const al = await KDB.alertas(pool, 150);
+          let al = await KDB.alertas(pool, 150);
           let cie = [];
           try {
             cie = await KDB.cierres(pool);
           } catch (e) {
           }
           delete d.avisos;
+          if (fS) {   /* _SEDE_KPI_V1 */
+            d.personas = (d.personas || []).filter(deSede);
+            const perL = c.B.personas || [];   /* la alerta es de la sede de su persona (por usuario; si no trae usuario, por su nombre); sin persona = Piura */
+            al = al.filter((a) => { const u = String(a.usuario || "").trim().toLowerCase(), pa = u ? perL.filter((x) => x.usuario === u)[0] : null;
+              if (pa) return fS.persona(pa); if (u) return fS.persona({ usuario: u, nombre: a.nombre }); if (String(a.nombre || "").trim()) return fS.nombre(a.nombre); return fS.modo === "PIURA"; });
+            const cieS = [];
+            for (const x of cie) {
+              let inf = null;
+              try { inf = await KDB.informeMes(pool, x.mes); } catch (e) { inf = null; }
+              const todas = inf && inf.personas || [], per = todas.filter(deSede);
+              if (!per.length) { cieS.push(Object.assign({}, x, { nota_equipo: null, cumpl_equipo: null, sin_personal: true })); continue; }   /* el mes sigue cerrado (no se ofrece cerrarlo otra vez), sin cifras de la otra sede */
+              cieS.push(per.length === todas.length ? x : Object.assign({}, x, { nota_equipo: promK(per, "nota", 2), cumpl_equipo: promK(per, "cumpl", 4) }));
+            }
+            cie = cieS;
+            d.sede = fS.modo;
+          }
           return res(200, Object.assign(
             { success: true, fuente: "azure", puedeEditar: K.EDITORES.indexOf(quien) >= 0, calculado: new Date(c.t).toISOString() },
             d,
@@ -80379,13 +80427,24 @@ var require_kpi = __commonJS({
             }
             serie.push(serieMemo.dias[d]);
           }
+          if (fS) return res(200, { success: true, desde: d0, hasta, serie: serieSede(serie, mapaU((c.B.personas || []).filter(deSede))), parcial, calculados: nuevos, sede: fS.modo });   /* _SEDE_KPI_V1 */
           return res(200, { success: true, desde: d0, hasta, serie, parcial, calculados: nuevos });
         }
         if (accion === "informe") {
           const mes = String(b.mes || "");
           const inf = await KDB.informeMes(pool, mes);
           if (!inf) return res(200, { success: false, error: "El mes " + mes + " a\xFAn no est\xE1 cerrado" });
+          if (fS) {   /* _SEDE_KPI_V1: del cierre guardado, solo las personas de la sede */
+            const per = (inf.personas || []).filter(deSede);
+            if (!per.length) return res(200, { success: false, sede: fS.modo, sin_personal: true, error: "El cierre de " + mes + " no tiene personal de la sede " + NOM_SEDE(fS.modo) });
+            return res(200, Object.assign({ success: true }, inf, { personas: per, serie: serieSede(inf.serie, mapaU(per)), sede: fS.modo }));
+          }
           return res(200, Object.assign({ success: true }, inf));
+        }
+        if (accion === "capPlanListar" && fS) {   /* _SEDE_KPI_V1: personas de la sede; del plan, lo que toca a alguien de la sede (un grupo como "asist" cuenta si la sede tiene personal) */
+          const todasP = await KDB.personas(pool), perS = todasP.filter(deSede), uS = mapaU(perS), uT = mapaU(todasP);
+          const plan = (await KDB.capPlan(pool)).filter((x) => perS.length > 0 && (x.personas || []).some((v) => uS[v] || !uT[v]));
+          return res(200, { success: true, plan, personas: perS.map((p) => ({ usuario: p.usuario, nombre: p.nombre, tipo: p.tipo })), sede: fS.modo });
         }
         if (accion === "capPlanListar") return res(200, { success: true, plan: await KDB.capPlan(pool), personas: (await KDB.personas(pool)).map((p) => ({ usuario: p.usuario, nombre: p.nombre, tipo: p.tipo })) });
         if (K.EDITORES.indexOf(quien) < 0) return res(403, { success: false, error: "Solo el Coordinador de RR.LL. puede hacer este cambio" });
@@ -80410,6 +80469,9 @@ var require_kpi = __commonJS({
           const u = String(b2.usuario || "").trim().toLowerCase();
           const per = await KDB.personas(pool);
           if (!per.some((p) => p.usuario === u)) return res(200, { success: false, error: "La persona no esta en la lista de KPIs" });
+          let sdR = null;   /* _SEDE_KPI_V1 */
+          try { sdR = await SPK.deReal(pool, quien); } catch (eS) { return res(200, SPK.SIN_SEDE); }
+          if (sdR && !sdR.persona(per.filter((p) => p.usuario === u)[0])) return res(200, { success: false, otra_sede: true, error: require_sede().MSG_OTRA_SEDE });
           const n = parseFloat(String(b2.nota).replace(",", "."));
           if (isNaN(n) || n < 0 || n > 20) return res(200, { success: false, error: "La nota debe estar entre 0 y 20" });
           const constancia = String(b2.constancia || "").trim();

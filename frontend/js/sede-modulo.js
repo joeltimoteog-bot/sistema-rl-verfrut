@@ -19,7 +19,8 @@
   var NOMBRE = { PIURA: 'Piura', OLMOS: 'Olmos' };
   function usuario() { try { var u = JSON.parse(sessionStorage.getItem('user') || 'null'); return u && u.usuario ? String(u.usuario).toLowerCase() : ''; } catch (e) { return ''; } }
   function lugar() {
-    var tb = document.querySelector('.topbar'); if (!tb) return null;
+    var tb = document.querySelector('.topbar');
+    if (!tb) { var m = document.querySelector('[data-sede-modulo]'); return m ? { padre: m, antes: m.firstChild } : null; }   /* _SEDE_KPI_V1 (12-dic): paginas sin .topbar (KPIs) marcan el lugar con data-sede-modulo */
     var u = tb.querySelector('.topbar-user'); if (u) return { padre: tb, antes: u };
     var r = tb.querySelector('.tb-r'); if (r) return { padre: r, antes: r.firstChild };
     return { padre: tb, antes: null };
