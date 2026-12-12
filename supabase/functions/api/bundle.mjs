@@ -11581,7 +11581,16 @@ var require_tablas_cv = __commonJS({
         if (_leyendo.p === p) _leyendo = { ver: null, p: null };
       }
     }
-    module.exports = { COLS, TABLA, asegurarTablas, armarCarga, casoDeFila, visitaDeFila, esReciente, leerCV };
+    /* _TABLAS_NO_BORRAR_V1 (11-dic-2026): N\xB0 que estan en la tabla de Supabase y NO vienen en la hoja que se quiere cargar */
+    function faltantes(tipo, filas, nrosTabla) {
+      const i = (COLS[tipo].filter((c) => c[0] === "nro")[0] || [0, 0])[1], enHoja = {};
+      (filas || []).forEach((r) => {
+        const v = r && r[i];
+        if (v !== "" && v !== null && v !== void 0) enHoja[String(v).trim()] = 1;
+      });
+      return (nrosTabla || []).filter((n) => n !== null && n !== void 0 && String(n).trim() !== "" && !enHoja[String(n).trim()]).map((n) => String(n).trim());
+    }
+    module.exports = { COLS, TABLA, asegurarTablas, armarCarga, casoDeFila, visitaDeFila, esReciente, leerCV, faltantes };
   }
 });
 
@@ -84478,6 +84487,22 @@ var require_tablas_cv2 = __commonJS({
           if (!Array.isArray(filas)) return res(400, { success: false, error: "Faltan filas" });
           const { T: carga, problemas } = TC.armarCarga(tipo, filas);
           if (problemas.length) return res(400, { success: false, error: problemas.length + " celda(s) no caben en su columna: no se cargo nada", problemas: problemas.slice(0, 60) });
+          /* _TABLAS_NO_BORRAR_V1 (11-dic-2026): con Supabase como base (azure_primero = 1) los casos y visitas se guardan primero AQUI.
+             Esta carga borra la tabla y la vuelve a llenar con la hoja: si a la hoja le falta un registro (la copia no llego, o dos
+             guardados seguidos), lo borraria de Supabase. Ahora, si la hoja no trae algun N\xB0 que la tabla si tiene, NO se recarga.
+             Apagar: CV_Estado clave 'tablas_guardia' = 'off'. */
+          const est = {};
+          (await pool.request().query("SELECT clave, valor FROM dbo.CV_Estado WHERE clave IN ('azure_primero', 'tablas_guardia')")).recordset.forEach((x) => {
+            est[x.clave] = x.valor;
+          });
+          if (est.azure_primero === "1" && est.tablas_guardia !== "off") {
+            const enTabla = (await pool.request().query(`SELECT nro FROM ${T} WHERE nro IS NOT NULL`)).recordset.map((x) => x.nro);
+            const faltan = TC.faltantes(tipo, filas, enTabla);
+            if (faltan.length) {
+              context.log.warn("[tablas-cv] " + tipo + "/cargar protegido: la hoja no trae N\xB0 " + faltan.slice(0, 20).join(", "));
+              return res(409, { success: false, protegido: true, faltan: faltan.slice(0, 50), error: "La hoja no tiene " + faltan.length + " registro(s) que si estan en Supabase (N\xB0 " + faltan.slice(0, 10).join(", ") + "): no se recarga la tabla, para no borrarlos." });
+            }
+          }
           const tx = new sql.Transaction(pool);
           await tx.begin();
           try {
