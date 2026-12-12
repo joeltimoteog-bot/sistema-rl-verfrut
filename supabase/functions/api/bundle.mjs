@@ -80649,7 +80649,13 @@ var require_mod_cap = __commonJS({
         rq.input("idc", sql.NVarChar(60), idc);
         w += " AND LTRIM(RTRIM(ISNULL(id_capacitacion, ''))) = @idc";
       }
-      const ligera = !!b.soloLista && !idc;
+      /* _CAP_EXPORTAR_PARTES_V1 (11-dic-2026): ids = lista de capacitaciones (hasta 80) para exportar por partes sin traer todo el rango de golpe */
+      const ids = !idc && Array.isArray(b.ids) ? b.ids.map((x) => String(x == null ? "" : x).trim()).filter(Boolean).slice(0, 80) : [];
+      if (ids.length) {
+        ids.forEach((x, i) => rq.input("i" + i, sql.NVarChar(60), x));
+        w += " AND LTRIM(RTRIM(ISNULL(id_capacitacion, ''))) IN (" + ids.map((x, i) => "@i" + i).join(", ") + ")";
+      }
+      const ligera = !!b.soloLista && !idc && !ids.length;
       let totales = null;
       if (ligera) {
         totales = {};
@@ -80665,6 +80671,7 @@ var require_mod_cap = __commonJS({
         sal.soloLista = true;
         sal.data.forEach((x) => { const n = totales[String(x.ID_CAPACITACION == null ? "" : x.ID_CAPACITACION).trim()]; if (n) x.N_ASISTENTES = n; });
       }
+      if (ids.length && sal && sal.success) sal.porIds = true;
       return sal;
     }
     module.exports = { crear, capExportarSql };

@@ -1376,6 +1376,36 @@ with sync_playwright() as pw:
     ok('Capacitaciones: al corregir la hora de inicio, el término y el total se ajustan solos; tras guardar queda el botón "Generar formato actualizado" con los datos nuevos',
        r['auto'] == '09:30|2.0' and r['cambios'] == {'horaInicio': '07:30', 'horaFin': '09:30', 'totalHoras': '2.0'} and '1212' in r['aviso'] and r['sigueAbierto'] and 'Generar formato actualizado' in r['txtBt']
        and r['regen'] == ['CAP-ED|07:30|09:30|2.0|TEMA'] and r['fin'] == 1 and r['cerrado'], json.dumps(r, ensure_ascii=False))
+    # ── _CAP_EXPORTAR_PARTES_V1 (11-dic): Exportar pide la lista ligera y luego las nominas por partes ──
+    r = pag.evaluate("""async () => {
+        const f0 = window.fetch; const ped = []; let modo = 'nuevo';
+        const N = { 'CAP-X': 1212, 'CAP-Y': 1300, 'CAP-Z': 3 };
+        const fila = (id, i, n) => ({ ID_CAPACITACION: id, FECHA_CAPACITACION: '2026-09-30', TEMA: 'T ' + id, DNI: String(70000000 + i), N_ASISTENTES: n });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u);
+          if (url.indexOf('exportarCapacitaciones') < 0) return f0.apply(this, arguments);
+          const b = JSON.parse((o && o.body) || '{}'); ped.push(b); let d;
+          if (modo === 'viejo') d = { success: true, data: [fila('CAP-Z', 0), fila('CAP-Z', 1), fila('CAP-Z', 2)] };
+          else if (b.ids) { let data = []; b.ids.forEach(id => { for (let i = 0; i < N[id]; i++) data.push(fila(id, i)); }); d = { success: true, porIds: true, data }; }
+          else if (b.soloLista) d = { success: true, soloLista: true, data: Object.keys(N).map(id => fila(id, 0, N[id])) };
+          else d = { success: false, error: 'pedido completo: no debe ocurrir' };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const hojas = []; const w0 = (typeof XLSX !== 'undefined' && XLSX.writeFile) ? XLSX.writeFile : null;
+        if (w0) XLSX.writeFile = (wb, nombre) => { hojas.push(nombre + ':' + XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }).length); };
+        const c0 = URL.createObjectURL; if (!w0) URL.createObjectURL = (bl) => { hojas.push('csv:' + bl.size); return 'blob:x'; };
+        try {
+          const pon = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+          pon('expDesde', '2026-09-30'); pon('expHasta', '2026-09-30');
+          await exportarCSV();
+          const fb1 = document.getElementById('expFeedback').textContent, n1 = ped.length, tandas = ped.filter(b => b.ids).map(b => b.ids.join('+')), lista = ped[0] && ped[0].soloLista === true, completos = ped.filter(b => !b.ids && !b.soloLista).length;
+          modo = 'viejo'; ped.length = 0; await exportarCSV();
+          const fb2 = document.getElementById('expFeedback').textContent, n2 = ped.length;
+          return { fb1, n1, tandas, lista, completos, fb2, n2, hojas };
+        } finally { window.fetch = f0; if (w0) XLSX.writeFile = w0; URL.createObjectURL = c0; } }""")
+    ok('Capacitaciones: Exportar pide primero la lista ligera y luego las nóminas por partes (máx. 2 500 asistentes por pedido), y junta todo en un solo Excel',
+       r['lista'] and r['tandas'] == ['CAP-X', 'CAP-Y+CAP-Z'] and r['completos'] == 0 and '2515 registros exportados' in r['fb1'] and r['n1'] == 3, json.dumps(r, ensure_ascii=False)[:400])
+    ok('Capacitaciones: Exportar sigue funcionando si el servidor aún no conoce el modo por partes', '3 registros exportados' in r['fb2'] and r['n2'] == 1, r['fb2'])
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

@@ -2182,7 +2182,10 @@ async function exportarCSV() {
   const fb = document.getElementById('expFeedback');
   if (fb) fb.textContent = '⏳ Exportando...';
   try {
-    const d = await apiPost({
+    /* _CAP_EXPORTAR_PARTES_V1 (11-dic-2026): antes se pedian de golpe todas las nominas del rango; un dia con 16 000
+       asistentes pesaba 13 MB y el servidor se caia. Ahora: 1) lista ligera (una fila por capacitacion, con su total),
+       2) las nominas se piden por partes (hasta 2 500 asistentes o 60 capacitaciones por pedido) y se juntan aqui. */
+    const base = {
       action:  'exportarCapacitaciones',
       empresa: v('expEmpresa'),
       desde:   v('expDesde'),
@@ -2190,11 +2193,27 @@ async function exportarCSV() {
       supervisor: v('expSupervisor'),          /* _CAP_EXPORT_SUP_V1 */
       usuario: USER.usuario,
       rol:     USER.rol
-    });
-    if (!d.success) throw new Error(d.error || 'Error servidor');
-    if (!d.data || !d.data.length) { if (fb) fb.textContent = '⚠️ Sin datos para ese rango'; return; }
+    };
+    const l = await apiPost(Object.assign({ soloLista: true }, base));
+    if (!l.success) throw new Error(l.error || 'Error servidor');
+    let rows;
+    if (l.soloLista !== true) rows = l.data || [];   /* servidor anterior: ya vino todo junto */
+    else {
+      const caps = (l.data || []).map(x => ({ id: String(x.ID_CAPACITACION == null ? '' : x.ID_CAPACITACION).trim(), n: Number(x.N_ASISTENTES) || 1 })).filter(c => c.id);
+      const tandas = []; let act = [], suma = 0;
+      caps.forEach(c => { if (act.length && (suma + c.n > 2500 || act.length >= 60)) { tandas.push(act); act = []; suma = 0; } act.push(c.id); suma += c.n; });
+      if (act.length) tandas.push(act);
+      rows = [];
+      for (let i = 0; i < tandas.length; i++) {
+        if (fb) fb.textContent = '⏳ Exportando… parte ' + (i + 1) + ' de ' + tandas.length + ' (' + rows.length + ' registros)';
+        const d = await apiPost(Object.assign({ ids: tandas[i] }, base));
+        if (!d.success) throw new Error(d.error || 'Error servidor');
+        if (d.porIds !== true) throw new Error('el servidor no reconoció la exportación por partes; recarga la página (Ctrl+F5) e intenta de nuevo');
+        rows = rows.concat(d.data || []);
+      }
+    }
+    if (!rows.length) { if (fb) fb.textContent = '⚠️ Sin datos para ese rango'; return; }
 
-    const rows   = d.data;
     /* _CAP_EXPORT_XLSX_V1 (08-oct-2026): antes salia un .csv con comas y el Excel en
        espanol lo mostraba todo en la columna A. Ahora sale un .xlsx real: cada dato en su
        columna, con TODOS los encabezados (incluye los que solo tienen algunas filas,
