@@ -126,9 +126,9 @@
     var at = B.atenciones || {}, vi = B.visitas || {}, fu = B.fusiones || {}, ca = B.casos || {}, ce = B.capEti || {}, ev = B.evalEti || {}, bs = B.bienestar || {}, ho = B.horas || {}, kp = B.kpis || {};
     var x = cabecera(razon, (P.tipo === 'anio' ? 'INFORME ANUAL' : P.tipo === 'rango' ? 'INFORME DEL PERIODO' : 'INFORME MENSUAL') + ' · ' + alcTxt.toUpperCase(), P.nom + ' · emitido el ' + fF(J.hoy || hoy()));
 
-    x += h2('Generalidades') + '<table class="x-kv"><tbody>' + [['Periodo', esc(P.nom) + ' · ' + fF(P.desde) + ' al ' + fF(P.hasta)], ['Empresa', esc(razon)], ['Alcance', esc(alcTxt)],
+    x += h2('Generalidades') + '<table class="x-kv"><tbody>' + [['Periodo', esc(P.nom) + ' · ' + fF(P.desde) + ' al ' + fF(P.hasta)], ['Empresa', esc(razon)], ['Alcance', esc(alcTxt)]].concat(J.alcance.sede ? [['Sede', '<b>' + (J.alcance.sede === 'OLMOS' ? 'Olmos' : 'Piura') + '</b> · el informe incluye solo los registros de esta sede']] : []).concat([   /* _SEDE_GH_V1 (12-dic-2026) */
       ['Área', 'Gestión Humana · Relaciones Laborales'], ['Fuente de datos', 'Sistema RR.LL., Capacitaciones y Evaluaciones ETI y Bienestar Social · base de datos Supabase'],
-      ['Emitido por', esc(EMISOR.nom) + ' · ' + esc(EMISOR.cargo)]].map(function (r) { return '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+      ['Emitido por', esc(EMISOR.nom) + ' · ' + esc(EMISOR.cargo)]]).map(function (r) { return '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
 
     /* resumen ejecutivo: una casilla por bloque disponible */
     var C = [];
@@ -342,7 +342,7 @@
     var J = ULT.J, B = J.bloques || {}, wb = XLSX.utils.book_new(), p = function (x) { return x == null ? '' : Math.round(x * 1000) / 10; };
     var hoja = function (nom, filas) { XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas.length > 1 ? filas : filas.concat([[SIN]])), nom.slice(0, 31)); };
     var kn = function (L, t1, t2) { return [[t1, t2 || 'Cantidad']].concat((L || []).map(function (x) { return [x.k, x.n]; })); };
-    var R = [[TITULO_DOC], ['Código', COD_DOC], ['Periodo', ULT.P.nom], ['Desde', fF(ULT.P.desde)], ['Hasta', fF(ULT.P.hasta)], ['Alcance', ULT.alcTxt], ['Emitido por', EMISOR.nom + ' · ' + EMISOR.cargo], ['Emitido el', fF(J.hoy || hoy())], []];
+    var R = [[TITULO_DOC], ['Código', COD_DOC], ['Periodo', ULT.P.nom], ['Desde', fF(ULT.P.desde)], ['Hasta', fF(ULT.P.hasta)], ['Alcance', ULT.alcTxt]].concat(J.alcance && J.alcance.sede ? [['Sede', J.alcance.sede === 'OLMOS' ? 'Olmos' : 'Piura']] : []).concat([['Emitido por', EMISOR.nom + ' · ' + EMISOR.cargo], ['Emitido el', fF(J.hoy || hoy())], []]);
     var at = B.atenciones || {}, vi = B.visitas || {}, fu = B.fusiones || {}, ca = B.casos || {}, ce = B.capEti || {}, ev = B.evalEti || {}, bs = B.bienestar || {}, ho = B.horas || {}, kp = B.kpis || {};
     var falta = function (nom, b) { R.push([nom, 'No disponible: ' + ((b && b.motivo) || '')]); };
     if (at.ok) { R.push(['Atenciones', at.total], ['Atenciones finalizadas', at.finalizadas], ['Atenciones en proceso', at.enProceso]);

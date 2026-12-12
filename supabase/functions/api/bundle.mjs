@@ -9473,6 +9473,11 @@ var require_tsql2pg = __commonJS({
       const cte = st.match(/^\s*WITH\s+(\w+)\s+AS\s*\(\s*SELECT\s+(\w+)\s*,\s*(\w+)\s*=\s*ROW_NUMBER\s*\(\s*\)\s*OVER\s*\(([^)]*)\)\s*FROM\s+([\w.\[\]]+)\s*\)\s*UPDATE\s+\1\s+SET\s+\2\s*=\s*\3\s*$/i);
       if (cte) {
         const t = cte[5].replace(/^dbo\./i, "").replace(/[\[\]]/g, "");
+        /* _RENUM_ROWNUM_V1 (12-dic-2026): `fila` tiene indice unico y Postgres renumera en el orden en que recorre las filas: en un solo paso
+           podia chocar ("duplicate key") segun ese orden. En dos pasos no choca en ningun orden: primero todas a su numero final en negativo,
+           luego a positivo. Mismo resultado: filas 1..n seguidas en el mismo orden. Solo para la columna `fila` (siempre positiva). */
+        if (/^fila$/i.test(cte[2])) return { sql: "UPDATE " + t + " SET fila = 0 - fila WHERE fila < 0", pendiente,
+          previas: ["UPDATE " + t + " SET fila = 0 - x__." + cte[3] + " FROM (SELECT ctid AS c__, ROW_NUMBER() OVER (" + cte[4] + ") AS " + cte[3] + " FROM " + t + ") x__ WHERE " + t + ".ctid = x__.c__"] };
         return { sql: "UPDATE " + t + " SET " + cte[2] + " = x__." + cte[3] + " FROM (SELECT ctid AS c__, ROW_NUMBER() OVER (" + cte[4] + ") AS " + cte[3] + " FROM " + t + ") x__ WHERE " + t + ".ctid = x__.c__", pendiente };
       }
       const lt = st.match(/^\s*SET\s+LOCK_TIMEOUT\s+(-?\d+)\s*$/i);
@@ -79406,6 +79411,21 @@ var require_informe_gh = __commonJS({
       const porSector = EMP_SECTOR[secKey(sector)] || "", porEmpresa = empresa ? empKey(empresa) : "";
       return (sectorPrimero ? porSector || porEmpresa : porEmpresa || porSector) === A.empresa;
     }
+    /* ═══ _SEDE_GH_V1 (12-dic-2026, decision de Joel: con Olmos elegida, nada de Piura) — INFORME GENERAL POR SEDE ═══
+       A.sede = "" (las dos) | "OLMOS" | "PIURA": la sede con la que se responde (shared/sede.js: quien ve las dos recibe la que eligio).
+       Cada cuadro usa LA MISMA regla de sede que su modulo: Atenciones (empresa, fundo, quien registro, supervisor), Casos y Visitas
+       (idem con registrado_por), Fusiones (sector, usuario, supervisor), Capacitaciones ETI (sede / empresa / sector del documento o
+       usuario de Olmos), Evaluaciones ETI (empresa y sector), Bienestar (empresa, fundo, creado por, sede; en Olmos el hostigamiento
+       sale de su tabla propia), Horas (empresa y quien registro) y KPIs (sede de la persona). Sin sede elegida nada cambia. */
+    var SDG = require_sede();
+    var deSedeGH = (A, esO) => !A.sede || !!esO === (A.sede === "OLMOS");
+    var RE_OLMOS_GH = new RegExp("(" + SDG.EMPRESAS_OLMOS.join("|") + ")");
+    var COLS_CV_GH = { empresa: "empresa", fundo: "fundo", usuario: "registrado_por", supervisor: "supervisor" };
+    var COLS_US_GH = { empresa: "empresa", fundo: "fundo", usuario: "usuario", supervisor: "supervisor" };
+    var USR_ETI_GH = ["usuario", "creadoPor", "usuarioSup", "asignado", "creadoPorUsuario"];
+    var cvOlmosGH = (A, x, fundo) => SDG.esOlmos({ empresa: x.empresa, fundo, registrado_por: x.registrado_por, supervisor: x.supervisor }, A.o, COLS_CV_GH) || A.o.nombres.indexOf(SDG._N(x.registrado_por)) >= 0;
+    var etiOlmosGH = (A, x) => RE_OLMOS_GH.test(SDG._N([x.sede, x.emp, x.empresa, x.sector].filter(Boolean).join(" "))) || USR_ETI_GH.some((k) => A.o.usuarios.indexOf(String(x[k] || "").trim().toLowerCase()) >= 0);
+    var bsOlmosGH = (A, f) => SDG.esOlmos(f, A.o, { empresa: "empresa", fundo: "fundo", usuario: "created_by", supervisor: null }) || !!(f && f.sede && SDG._N(f.sede).indexOf("OLMOS") >= 0) || !!(f && f.usuario && !f.created_by && A.o.usuarios.indexOf(String(f.usuario).trim().toLowerCase()) >= 0);
     function sesion(req) {
       const h = String(req.headers && (req.headers.authorization || req.headers.Authorization) || "");
       if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
@@ -79417,14 +79437,15 @@ var require_informe_gh = __commonJS({
     }
     async function bAtenciones(pool, P, A) {
       const r = await pool.request().input("d", sql.Date, P.desde).input("h", sql.Date, masDias(P.hasta, 1)).query(`
-    SELECT anio, mes, empresa, fundo, supervisor, detalle_documento, estado, COUNT(*) AS n
+    SELECT anio, mes, empresa, fundo, supervisor, detalle_documento, estado,${A.sede ? " usuario_sistema," : ""} COUNT(*) AS n
     FROM dbo.Atenciones
     WHERE fecha_atencion >= @d AND fecha_atencion < @h
-    GROUP BY anio, mes, empresa, fundo, supervisor, detalle_documento, estado`);
+    GROUP BY anio, mes, empresa, fundo, supervisor, detalle_documento, estado${A.sede ? ", usuario_sistema" : ""}`);
       const tipo = new Cuenta(), resp = new Cuenta(), emp = new Cuenta(), est = new Cuenta(), mes = new Cuenta(), sec = new Cuenta();
       let total = 0;
       r.recordset.forEach((x) => {
         if (!enAlcance(A, x.empresa, x.fundo, false)) return;
+        if (A.sede && !deSedeGH(A, SDG.esOlmos(x, A.o, null))) return;
         const n = Number(x.n) || 0;
         total += n;
         tipo.mas(x.detalle_documento, n);
@@ -79460,6 +79481,7 @@ var require_informe_gh = __commonJS({
       d.visitas.forEach((v) => {
         const f = diaLima(v.fecha_inicio) || diaLima(v.fecha_reg);
         if (!(f >= P.desde && f <= P.hasta) || !enAlcance(A, v.empresa, v.fundo, false)) return;
+        if (A.sede && !deSedeGH(A, cvOlmosGH(A, v, v.fundo))) return;
         const inf = /^https?:/i.test(String(v.enlace_informe || "")) ? 1 : 0, ret = (Number(v.dias_retraso) || 0) > 0 ? 1 : 0;
         total++;
         conInforme += inf;
@@ -79478,6 +79500,7 @@ var require_informe_gh = __commonJS({
       d.casos.forEach((c) => {
         const f = diaLima(c.fecha_reg);
         if (!c.nro || !(f >= P.desde && f <= P.hasta) || !enAlcance(A, c.empresa, c.sector, false)) return;
+        if (A.sede && !deSedeGH(A, cvOlmosGH(A, c, c.fundo || c.sector))) return;
         const inf = /^https?:/i.test(String(c.enlace_informe || "")) ? 1 : 0, ret = (Number(c.dias_retraso) || 0) > 0 ? 1 : 0;
         total++;
         conInforme += inf;
@@ -79506,13 +79529,14 @@ var require_informe_gh = __commonJS({
     }
     async function bFusiones(pool, P, A) {
       const r = await pool.request().input("d", sql.DateTime2, /* @__PURE__ */ new Date(masDias(P.desde, -1) + "T00:00:00Z")).input("h", sql.DateTime2, /* @__PURE__ */ new Date(masDias(P.hasta, 2) + "T00:00:00Z")).query(`
-    SELECT fecha, sector, supervisor, cant_buses, total_trab, motivo, estado
+    SELECT fecha, sector, supervisor, cant_buses, total_trab, motivo, estado${A.sede ? ", usuario" : ""}
     FROM dbo.Fusiones_Buses WHERE fecha >= @d AND fecha < @h`);
       const sup = new Cuenta(), sec = new Cuenta(), mot = new Cuenta(), est = new Cuenta();
       let total = 0, buses = 0, trab = 0;
       r.recordset.forEach((x) => {
         const f = diaLima(x.fecha);
         if (!(f >= P.desde && f <= P.hasta) || !enAlcance(A, "", x.sector, true)) return;
+        if (A.sede && !deSedeGH(A, SDG.esOlmos({ empresa: x.sector, fundo: x.sector, usuario: x.usuario, supervisor: x.supervisor }, A.o, COLS_US_GH))) return;
         total++;
         buses += num(x.cant_buses);
         trab += num(x.total_trab);
@@ -79532,8 +79556,8 @@ var require_informe_gh = __commonJS({
         pg.query(`SELECT id, datos FROM eti.programaciones_eti`)
       ]);
       const hoy = hoyLima();
-      const CAP = qc.rows.map((x) => x.datos || {}).filter((x) => !(x.eliminado || x.anulado || x.eliminada) && enAlcance(A, x.empresa, x.sector, true));
-      const PRG = qp.rows.map((x) => x.datos || {}).filter((x) => /CAPACITACI/i.test(x.tema || "") && enAlcance(A, x.empresa, x.sector, true)).map((x) => {
+      const CAP = qc.rows.map((x) => x.datos || {}).filter((x) => !(x.eliminado || x.anulado || x.eliminada) && enAlcance(A, x.empresa, x.sector, true) && (!A.sede || deSedeGH(A, etiOlmosGH(A, x))));
+      const PRG = qp.rows.map((x) => x.datos || {}).filter((x) => /CAPACITACI/i.test(x.tema || "") && enAlcance(A, x.empresa, x.sector, true) && (!A.sede || deSedeGH(A, etiOlmosGH(A, x)))).map((x) => {
         const f = Array.isArray(x.fechas) && x.fechas.length ? x.fechas.slice() : [x.fechaProgramada, x.fechaFin || x.fechaProgramada].filter(Boolean);
         return {
           sector: x.sector,
@@ -79594,6 +79618,7 @@ var require_informe_gh = __commonJS({
       let n = 0, sr = 0, apr = 0, regs = 0;
       filas.forEach((f) => {
         if (!enAlcance(A, f.empresa, f.sector, false)) return;
+        if (A.sede && !deSedeGH(A, RE_OLMOS_GH.test(SDG._N((f.empresa || "") + " " + (f.sector || ""))))) return;
         n += f.n;
         sr += f.sr;
         apr += f.apr;
@@ -79645,7 +79670,12 @@ var require_informe_gh = __commonJS({
         const d = diaLima(f);
         return d >= P.desde && d <= P.hasta;
       };
-      const [acc, des, sub, que, hos] = await Promise.all(["bs_accidentes_casos", "bs_descansos", "bs_subsidios", "bs_quejas", "bs_hostigamiento"].map(objetos));
+      let [acc, des, sub, que, hos] = await Promise.all(["bs_accidentes_casos", "bs_descansos", "bs_subsidios", "bs_quejas", "bs_hostigamiento"].map(objetos));
+      if (A.sede) {   /* _SEDE_GH_V1 */
+        const fS = (L) => L ? L.filter((o) => deSedeGH(A, bsOlmosGH(A, o))) : L;
+        acc = fS(acc); des = fS(des); sub = fS(sub); que = fS(que); hos = fS(hos);
+        if (A.sede === "OLMOS") { const hO = await objetos("bs_hostigamiento_olmos"); if (hO) hos = (hos || []).concat(hO); }
+      }
       const out = { accidentes: null, descansos: null, subsidios: null, quejas: null, hostigamiento: null };
       if (acc) {
         const L = acc.filter((o) => en(o.dia_accidente) && enAlcance(A, o.empresa, o.fundo, false)), t = new Cuenta(), e = new Cuenta();
@@ -79699,6 +79729,7 @@ var require_informe_gh = __commonJS({
       r.recordset.forEach((x) => {
         const f = diaLima(x.fecha_registro);
         if (!(f >= P.desde && f <= P.hasta) || !enAlcance(A, x.empresa, "", false)) return;
+        if (A.sede && !deSedeGH(A, SDG.esOlmos({ empresa: x.empresa, usuario: x.registrado_por }, A.o, { empresa: "empresa", fundo: null, usuario: "usuario", supervisor: null }))) return;
         if (String(x.estado || "").toLowerCase() === "rechazado") {
           rech++;
           return;
@@ -79730,6 +79761,7 @@ var require_informe_gh = __commonJS({
       const B = await KDB.cargar(pool);
       const d = KDB.calcularCon(B, KDB.hoyLima(), P.desde < K.PERIODO.ini ? K.PERIODO.ini : P.desde, P.hasta);
       const personas = (d.personas || []).filter((p) => {
+        if (A.sede && A.persona && !A.persona(p)) return false;
         if (A.sector) return (p.sectores || []).some((s) => secKey(s) === A.sector);
         if (A.empresa) return empKey(p.empresa) === A.empresa;
         return true;
@@ -79762,8 +79794,20 @@ var require_informe_gh = __commonJS({
         if ((Date.parse(P.hasta) - Date.parse(P.desde)) / 864e5 > MAX_DIAS) return res(400, { success: false, error: "El periodo m\xE1ximo es de un a\xF1o" });
         const empresa = ["RAPEL", "VERFRUT"].indexOf(U(b.empresa)) >= 0 ? U(b.empresa) : "";
         const sector = b.sector ? secKey(String(b.sector).slice(0, 80)) : "";
-        const A = { empresa: sector ? "" : empresa, sector };
+        const A = { empresa: sector ? "" : empresa, sector, sede: "" };
         const pool = await getPool();
+        try {   /* _SEDE_GH_V1 */
+          const mS = await SDG.modo(pool, { usuario: t.usuario });
+          if (mS === "OLMOS" || mS === "PIURA") {
+            A.sede = mS;
+            A.o = await SDG.olmos(pool);
+            const sp = await require_sede_personas().de(pool, t.usuario);
+            A.persona = sp && !sp.todo ? sp.persona : null;
+          }
+        } catch (eS) {
+          context.log.warn("[informe-gh] SIN_SEDE_GH: " + eS.message);
+          return res(503, { success: false, sin_sede: true, error: "No se pudo comprobar la sede en este momento. Intenta de nuevo en unos segundos." });
+        }
         const B = async (fn) => {
           const t0 = Date.now();
           try {
@@ -79795,7 +79839,7 @@ var require_informe_gh = __commonJS({
           hoy: hoyLima(),
           emitidoPor: SOLO_USUARIO,
           periodo: P,
-          alcance: { empresa: A.empresa, sector: A.sector, empresaDelSector: A.sector ? EMP_SECTOR[A.sector] || "" : "" },
+          alcance: Object.assign({ empresa: A.empresa, sector: A.sector, empresaDelSector: A.sector ? EMP_SECTOR[A.sector] || "" : "" }, A.sede ? { sede: A.sede } : {}),
           bloques: { atenciones, visitas, fusiones, casos, capEti, evalEti, bienestar, horas, kpis }
         });
       } catch (err) {

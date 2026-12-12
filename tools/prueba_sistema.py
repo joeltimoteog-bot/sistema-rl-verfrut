@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -163,6 +163,12 @@ def resp_azure(url, post=''):
         acc = url.split('/api/fus/guardar/')[1].split('?')[0]
         FUSG['llamadas'].append(acc)
         return {'success': True, 'fuente': 'azure', 'id': 'FUS-0013'} if acc == 'saveFusion' else {'success': True, 'fuente': 'azure', 'message': 'Fusión actualizada'}
+    if '/api/informe-gh/datos' in url:   # _SEDE_GH_V1: Informe General de GH; con SEDEP['gh'] responde como el servidor a una sede elegida
+        nd = {'ok': False, 'motivo': 'simulado'}
+        alc = {'empresa': '', 'sector': '', 'empresaDelSector': ''}
+        if SEDEP['gh']: alc['sede'] = SEDEP['gh']
+        return {'success': True, 'version': 1, 'generado': '2026-12-12T20:00:00.000Z', 'hoy': '2026-12-12', 'emitidoPor': 'jtimoteo', 'periodo': {'desde': '2026-11-01', 'hasta': '2026-11-30'}, 'alcance': alc,
+                'bloques': {k: nd for k in ['atenciones', 'visitas', 'fusiones', 'casos', 'capEti', 'evalEti', 'bienestar', 'horas', 'kpis']}}
     if '/api/kpi/' in url:   # _SEDE_KPI_V1: tablero de KPIs; con SEDEP['kpi'] = 'OLMOS' responde como el servidor real a una sede sin personal
         acc = url.split('/api/kpi/')[1].split('?')[0]
         per = [] if SEDEP['kpi'] == 'OLMOS' else [{'usuario': 'ptamayo', 'nombre': 'POOL TAMAYO RODRIGUEZ', 'empresa': 'RAPEL', 'puesto': 'Supervisor GH', 'tipo': 'SUP', 'nota': 4.2, 'cumpl': 0.9, 'kpis': []}]
@@ -2000,6 +2006,26 @@ with sync_playwright() as pw:
     pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
+
+    # ───────── Informe General de GH por sede (_SEDE_GH_V1, 12-dic-2026) ─────────
+    pg2 = ctx.new_page(); errg = []
+    pg2.on('pageerror', lambda e: errg.append(str(e)[:300]))
+    pg2.on('request', lambda q: SEDEP['gh_cab'].append(q.headers.get('x-rl-sede', '')) if '/informe-gh/datos' in q.url and q.method == 'POST' else None)
+    pg2.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pg2.wait_for_timeout(4000)
+    VER_GH = """async () => { window.rlInformeGeneralGH.cerrar && window.rlInformeGeneralGH.cerrar(); window.rlInformeGeneralGH.abrir(); await new Promise(z => setTimeout(z, 300));
+        const R = document.getElementById('rlInformeGH'), raiz = (R && R.shadowRoot) || R; raiz.querySelector('#ver').click(); await new Promise(z => setTimeout(z, 2500));
+        const filas = Array.from(raiz.querySelectorAll('.x-kv tr')).map(t => t.innerText.replace(/\\s+/g, ' ').trim()); return filas.filter(t => /^Sede/.test(t)).join('|') + ' || ' + filas.length + ' || ' + /generalidades/i.test(raiz.querySelector('#out').innerText); }"""
+    SEDEP['gh'] = None; SEDEP['gh_cab'].clear()
+    r = pg2.evaluate(VER_GH)
+    ok('Informe General GH: sin sede elegida el documento sale como siempre (sin fila "Sede") y no manda sede al servidor', r.startswith(' || ') and r.endswith('true') and SEDEP['gh_cab'] == [''], r + ' | ' + ','.join(SEDEP['gh_cab']))
+    SEDEP['gh'] = 'OLMOS'; SEDEP['gh_cab'].clear()
+    pg2.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pg2.reload(wait_until='load'); pg2.wait_for_timeout(4000)
+    r = pg2.evaluate(VER_GH)
+    ok('Informe General GH por sede: con Olmos elegida pide Olmos al servidor y el documento lleva la fila "Sede Olmos · solo los registros de esta sede"', r.startswith('Sede Olmos') and 'solo los registros de esta sede' in r and r.endswith('true') and SEDEP['gh_cab'] == ['OLMOS'], r + ' | ' + ','.join(SEDEP['gh_cab']))
+    ok('Informe General GH por sede sin errores de JavaScript', not errg, '; '.join(errg[:3]))
+    SEDEP['gh'] = None
+    pg2.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pg2.close()
 
     # ───────── KPIs por sede (_SEDE_KPI_V1, 12-dic-2026) ─────────
     pk = ctx.new_page(); errk = []
