@@ -43,3 +43,12 @@ alter table rl.inve_cierres enable row level security;
 insert into rl.inve_eventos (id, titulo, anio, tipo, desde, hasta, estado, creado_por)
 values (0, 'Día del Trabajo', 2026, 'BOLSA', date '2026-04-27', date '2026-05-15', 'ANTERIOR', 'sistema')
 on conflict (id) do nothing;
+
+-- _INV_SEDE_V1 (12-dic-2026): cada evento es de una sede (Piura u Olmos). Lo que ya existe queda en Piura.
+alter table rl.inve_eventos add column if not exists sede text not null default 'PIURA';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'inve_eventos_sede_chk') then
+    alter table rl.inve_eventos add constraint inve_eventos_sede_chk check (sede in ('PIURA', 'OLMOS'));
+  end if;
+end $$;
+create index if not exists inve_eventos_sede on rl.inve_eventos (sede);

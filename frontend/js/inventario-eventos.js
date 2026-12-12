@@ -11,6 +11,10 @@
    · Configuración (eventos y qué lleva la canasta): solo Joel o quien él autorice (casilla inv_config).
    Todo se guarda en Supabase (rutas inve/…; la dirección lleva el nombre antiguo y el enrutador la
    lleva a Supabase). Lo registrado antes queda en las pestañas "Evento anterior", solo de consulta.
+   · _INV_SEDE_V1 (12-dic-2026, decisión de Joel): cada evento es de una sede (Piura u Olmos). Cada usuario entra a su
+     sede; quien ve las dos elige a cuál entra («¿A qué sede quieres ingresar?») y todo lo que registra va a esa sede.
+     La sede la decide el servidor; aquí solo se muestra y se envía la elegida. Lo anterior (pestañas «Evento anterior»)
+     es de Piura y no se muestra en Olmos. Responsables y quién autoriza: usuarios del sistema, o se escribe otro nombre.
    Volver a la pantalla anterior en un equipo: localStorage.rl_inv_eventos = 'off'.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -18,7 +22,10 @@
   try { if (localStorage.getItem('rl_inv_eventos') === 'off') return; } catch (e) {}
   if (window._invEv) return;
   var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/inve/';
-  var S = { est: null, id: null, fecha: null, tab: 'inicio', recetaEd: null };
+  var S = { est: null, id: null, fecha: null, tab: 'inicio', recetaEd: null, sede: '' };
+  var SEDE_NOMBRE = { PIURA: 'Piura', OLMOS: 'Olmos' };
+  /* sede con la que se entra: la elegida aquí en esta sesión; si no, la que se eligió al ingresar al sistema */
+  try { var _sd = String(sessionStorage.getItem('rl_inv_sede') || sessionStorage.getItem('rl_sede_vista') || '').toUpperCase(); if (SEDE_NOMBRE[_sd]) S.sede = _sd; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var f = function (n) { var x = Number(n) || 0; return x.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
@@ -33,12 +40,13 @@
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var reloj = setTimeout(function () { try { ctrl && ctrl.abort(); } catch (e) {} }, 25000);
     try {
-      var op = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok() }, body: JSON.stringify(cuerpo || {}) };
+      var op = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok() }, body: JSON.stringify(Object.assign({ sede: S.sede || '' }, cuerpo || {})) };
       if (ctrl) op.signal = ctrl.signal;
       var r = await fetch(BASE + accion, op), j = {};
       try { j = await r.json(); } catch (e) { j = {}; }
       clearTimeout(reloj);
       if (r.status === 401) return { success: false, error: 'Tu sesión venció. Vuelve a ingresar al sistema.' };
+      if (r.status === 403 && j && j.otra_sede) return { success: false, otra_sede: true, error: j.error || 'No cuenta con acceso a la información de la otra sede.' };
       if (r.status === 403) return { success: false, restringido: true, error: (j && j.error) || RESTRINGIDO };
       if (r.status !== 200) return { success: false, error: (j && j.error) || 'El servidor no respondió. Intenta de nuevo en unos segundos.' };
       return j;
@@ -55,11 +63,51 @@
 
   async function cargar(id) {
     var j = await api('estado', { evento_id: id == null ? S.id : id });
-    if (!j.success) { aviso('evAl-inicio', 'err', j.error); return false; }
+    if (!j.success) {
+      if (!S.est) {   /* primera carga sin respuesta: se dice en la pestaña, con botón para reintentar */
+        var c0 = $('tab-ev-' + S.tab);
+        if (c0) { c0.innerHTML = '<div class="card" id="evSinCarga"><div class="alert alert-err">' + esc(j.error || 'No se pudo cargar.') + '</div><button class="btn btn-gray btn-sm" id="evReintentar" type="button">Reintentar</button></div>'; var br = $('evReintentar'); if (br) br.addEventListener('click', function () { c0.innerHTML = '<div class="card"><div class="empty">⏳ Cargando...</div></div>'; cargar(null); }); }
+      } else aviso('evAl-inicio', 'err', j.error);
+      return false;
+    }
     S.est = j; S.id = j.evento ? j.evento.id : null;
+    S.sede = SEDE_NOMBRE[j.sede] ? j.sede : '';   /* la sede la dice el servidor */
     if (!S.fecha) S.fecha = hoy();
+    sedeArmazon();
     pintar();
     return true;
+  }
+  /* ───────────── _INV_SEDE_V1: sede Piura / Olmos ───────────── */
+  function sedeElegir(sd) {
+    sd = SEDE_NOMBRE[sd] ? sd : '';
+    S.sede = sd; S.id = null; S.est = null; S.nuevo = false; S.recetaEd = null; S.verCierre = false;
+    try { if (sd) sessionStorage.setItem('rl_inv_sede', sd); else { sessionStorage.removeItem('rl_inv_sede'); } } catch (e) {}
+    TABS.forEach(function (t) { var c = $('tab-ev-' + t[0]); if (c) c.innerHTML = '<div class="card"><div class="empty">⏳ Cargando...</div></div>'; });   /* nada de la otra sede queda en pantalla */
+    sedeArmazon();
+    return cargar(null);
+  }
+  /* lo anterior a los eventos es de Piura: sus pestañas solo se muestran estando en Piura; el título dice la sede */
+  function sedeArmazon() {
+    var enPiura = S.sede === 'PIURA';
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs .tab-btn'), function (b) {
+      var oc = String(b.getAttribute('onclick') || '');
+      if (/'resumen'|'reportes'/.test(oc)) b.style.display = enPiura ? '' : 'none';
+    });
+    if (!enPiura && !/^ev-/.test(String((document.querySelector('.tab-content.on') || {}).id || '').replace(/^tab-/, ''))) { try { ir(S.tab || 'inicio'); } catch (e) {} }
+    var t = document.querySelector('.topbar-title');
+    if (t) { if (!t.dataset.base) t.dataset.base = t.textContent; t.textContent = t.dataset.base + (S.sede ? ' · Sede ' + SEDE_NOMBRE[S.sede] : ''); }
+  }
+  function pSede(c) {
+    c.innerHTML = '<div class="card" id="evSedeCard" style="text-align:center;padding:32px 20px"><div style="font-size:38px">📍</div>' +
+      '<div style="font-size:18px;font-weight:800;color:#0a2463;margin-top:6px">¿A qué sede quieres ingresar?</div>' +
+      '<div style="color:#475569;margin:8px auto 18px;font-size:14px;line-height:1.5;max-width:560px">Cada sede lleva sus propios eventos (Navidad, Día del Trabajo, Día de la Madre u otra actividad). Todo lo que registres quedará en la sede que elijas.</div>' +
+      '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn btn-primary ev-sede-btn" data-sede="PIURA" style="min-width:170px;padding:14px 18px;font-size:15px;justify-content:center;text-align:center">Sede Piura</button>' +
+      '<button class="btn btn-primary ev-sede-btn" data-sede="OLMOS" style="min-width:170px;padding:14px 18px;font-size:15px;justify-content:center;text-align:center">Sede Olmos</button></div><div id="evAl-sede" style="margin-top:12px"></div></div>';
+    enlazarSede(c);
+  }
+  function enlazarSede(c) {
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-sede-btn'), function (b) { b.addEventListener('click', function () { b.disabled = true; sedeElegir(b.dataset.sede); }); });
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-sede-cambiar'), function (b) { b.addEventListener('click', function () { sedeElegir(''); }); });
   }
   async function enviar(accion, cuerpo, alId, okMsg, btn) {
     var txt0 = btn ? btn.innerHTML : '';
@@ -115,13 +163,14 @@
     }).join('');
     var estado = !e ? '' : e.estado === 'ABIERTO' ? '<span class="badge badge-ok">Abierto</span>' : e.estado === 'CERRADO' ? '<span class="badge badge-blue">Cerrado · solo consulta</span>' : '<span class="badge badge-warn">Evento anterior · solo consulta</span>';
     var fechas = e && e.desde ? ' · armado y entrega del ' + dma(e.desde) + (e.hasta ? ' al ' + dma(e.hasta) : '') : '';
-    return '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center">' +
+    var sede = S.sede ? '<span class="badge badge-blue ev-sede-chip" title="Todo lo que se registra aquí es de esta sede">📍 Sede ' + esc(SEDE_NOMBRE[S.sede]) + '</span>' + (E.puedeElegir ? '<button class="btn btn-gray btn-sm ev-sede-cambiar" type="button">Cambiar de sede</button>' : '') : '';
+    return '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center">' + sede +
       '<label class="lbl" style="margin:0" for="evSel-' + alId + '">Evento</label>' +
       '<select id="evSel-' + alId + '" class="ev-sel" style="min-width:240px;max-width:100%">' + (e ? '' : '<option value="">— Elige un evento —</option>') + ops + '</select>' + estado +
       '<span style="color:#64748b;font-size:13px">' + esc(fechas) + '</span></div><div id="' + alId + '" style="margin-top:8px"></div></div>';
   }
   function sinEvento() {
-    return '<div class="card"><div class="empty">Todavía no hay un evento abierto.<br>' + (S.est && S.est.config ? 'Créalo en la pestaña ⚙️ Configuración.' : 'Pide a Joel Timoteo que cree el evento para empezar a registrar.') + '</div></div>';
+    return '<div class="card"><div class="empty">Todavía no hay un evento abierto' + (S.sede ? ' en la sede ' + esc(SEDE_NOMBRE[S.sede]) : '') + '.<br>' + (S.est && S.est.config ? 'Créalo en la pestaña ⚙️ Configuración.' : 'Pide a Joel Timoteo que cree el evento para empezar a registrar.') + '</div></div>';
   }
   function soloConsulta() {
     var e = ev(); if (!e || e.estado === 'ABIERTO') return '';
@@ -333,6 +382,7 @@
     var n = S.nuevo || !e, x = n ? { titulo: '', anio: new Date().getFullYear(), tipo: 'CANASTA', desde: '', hasta: '', previstas: '' } : e;
     var h = cabecera('evAl-cfg') + '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="card-title" style="margin:0">' + (n ? '➕ Crear evento' : '✏️ Datos del evento') + '</div>' +
       (n ? (e ? '<button class="btn btn-gray btn-sm" id="cfCancelar">Cancelar</button>' : '') : '<button class="btn btn-primary btn-sm" id="cfNuevo">➕ Crear otro evento</button>') + '</div><div class="grid3" style="margin-top:12px">' +
+      (n && S.sede ? '<div class="fg full" id="cfSedeNota" style="color:#0a2463;font-weight:700;font-size:13px">📍 Este evento se creará en la sede ' + esc(SEDE_NOMBRE[S.sede]) + '. Solo lo verá y lo usará esa sede.</div>' : '') +
       '<div class="fg full"><label class="lbl">Título del evento *</label><input type="text" id="cfTit" value="' + esc(x.titulo) + '" placeholder="Ej: Entrega de canasta navideña"></div>' +
       '<div class="fg"><label class="lbl">Año *</label><input type="number" id="cfAnio" min="2020" max="2100" value="' + esc(x.anio) + '"></div>' +
       '<div class="fg"><label class="lbl">Qué se entrega *</label><select id="cfTipo"><option value="CANASTA"' + (x.tipo === 'CANASTA' ? ' selected' : '') + '>Canasta</option><option value="BOLSA"' + (x.tipo === 'BOLSA' ? ' selected' : '') + '>Bolsa de víveres</option><option value="OTRO"' + (x.tipo === 'OTRO' ? ' selected' : '') + '>Otro</option></select></div>' +
@@ -358,9 +408,9 @@
     if (!window.jspdf || !window.jspdf.jsPDF) { aviso('evAl-ent', 'err', 'No se pudo cargar el generador de PDF. Recarga la página (Ctrl+F5).'); return; }
     var d = diaDe(e, S.fecha), j = e.jornadas.filter(function (x) { return x.fecha === S.fecha; })[0] || {}, dons = e.donaciones.filter(function (x) { return x.fecha === S.fecha; }), u = usr();
     var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 15, y = 16;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90); doc.text('UNIFRUTTI · RAPEL y VERFRUT · RELACIONES LABORALES', M, y);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90); doc.text(S.sede === 'OLMOS' ? 'UNIFRUTTI · SEDE OLMOS · RELACIONES LABORALES' : 'UNIFRUTTI · RAPEL y VERFRUT · RELACIONES LABORALES', M, y);
     doc.setFontSize(16); doc.setTextColor(10, 36, 99); doc.text('Reporte de entrega de ' + unidad(2), M, y + 8);
-    doc.setFontSize(10); doc.setTextColor(30); doc.text(e.titulo + ' ' + e.anio, M, y + 14);
+    doc.setFontSize(10); doc.setTextColor(30); doc.text(e.titulo + ' ' + e.anio + (S.sede ? ' · Sede ' + SEDE_NOMBRE[S.sede] : ''), M, y + 14);
     doc.text('Día: ' + dma(S.fecha) + (j.cerrado ? '  (día cerrado)' : '  (día abierto: cifras preliminares)'), W - M, y + 14, { align: 'right' });
     doc.setDrawColor(10, 36, 99); doc.setLineWidth(0.6); doc.line(M, y + 17, W - M, y + 17); y += 23;
     var tabla = function (head, body, opt) { doc.autoTable(Object.assign({ startY: y, head: [head], body: body, margin: { left: M, right: M }, styles: { fontSize: 10, cellPadding: 2 }, headStyles: { fillColor: [10, 36, 99] }, theme: 'grid' }, opt || {})); y = doc.lastAutoTable.finalY + 7; };
@@ -379,11 +429,12 @@
     });
     doc.setFontSize(8); doc.setTextColor(110);
     doc.text('Documento confidencial de uso interno. No compartir con personas no autorizadas. Generado por el Sistema RR.LL. · ' + (u.nombre || u.usuario || '') + ' · ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }), M, 287);
-    doc.save('Reporte_entrega_' + String(e.titulo).replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+/g, '_') + '_' + S.fecha + '.pdf');
+    doc.save('Reporte_entrega_' + String(e.titulo).replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+/g, '_') + (S.sede ? '_' + SEDE_NOMBRE[S.sede] : '') + '_' + S.fecha + '.pdf');
   }
 
   /* ───────────── eventos de la pantalla ───────────── */
   function enlazar(c) {
+    enlazarSede(c);
     var on = function (id, evn, fn) { var el = $(id); if (el) el.addEventListener(evn, fn); };
     Array.prototype.forEach.call(c.querySelectorAll('.ev-sel'), function (s) { s.addEventListener('change', function () { if (s.value === '') return; S.nuevo = false; S.recetaEd = null; S.verCierre = false; cargar(parseInt(s.value, 10)); }); });
     Array.prototype.forEach.call(c.querySelectorAll('.ev-ir'), function (b) { b.addEventListener('click', async function () { await cargar(parseInt(b.dataset.id, 10)); ir('inicio'); var k = $('evCierre'); if (k && k.scrollIntoView) k.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); });
@@ -447,6 +498,7 @@
     var dl = $('evRespList');
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
     dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+    if (S.est && S.est.elegirSede) { var cs = $('tab-ev-' + S.tab); if (cs) pSede(cs); return; }   /* _INV_SEDE_V1: primero la sede */
     ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, config: pConfig })[S.tab]();
   }
 
@@ -457,7 +509,7 @@
     ir('inicio');
     await cargar(null);
   }
-  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api };
+  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api, sede: sedeElegir };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(iniciar, 0); }); else setTimeout(iniciar, 0);
   console.log('[_INV_EVENTOS_V1] listo: inventario por eventos');
 })();

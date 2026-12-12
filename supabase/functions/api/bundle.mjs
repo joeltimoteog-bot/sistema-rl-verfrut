@@ -79417,6 +79417,21 @@ var require_inv_guardar2 = __commonJS({
           context.res = { status: 503, body: { success: false, apagado: true, error: "Inventario en Azure apagado" } };
           return;
         }
+        /* _INV_SEDE_V1 (12-dic-2026, decision de Joel): lo registrado en el inventario anterior es de la sede Piura.
+           A un usuario de Olmos se le responde vacio (con 200, para que la pantalla no lo busque en Google) y no registra ahi.
+           Si la sede no se puede comprobar no se entrega nada. Quien ve las dos sedes y los de Piura: como siempre. */
+        let sedeInv = null;
+        try {
+          sedeInv = await require_sede().modoReal(pool, { usuario: String(t.usuario).trim().toLowerCase() });
+        } catch (eS) {
+          sedeInv = null;
+        }
+        if (sedeInv !== "TODO" && sedeInv !== "PIURA") {
+          context.res = { status: 200, body: sedeInv === "OLMOS" && accion === "invGetAll"
+            ? { success: true, otra_sede: true, productos: [], receta: [], responsables: [], meta: { total: 0, descripcion: "" }, stock: [], canastasArmadas: 0, canastasEntregadas: 0, historialArmados: [], historialEntregas: [], historialIngresos: [], fuente: "azure" }
+            : { success: false, otra_sede: sedeInv === "OLMOS", error: sedeInv === "OLMOS" ? "No cuenta con acceso a la información de la sede Piura." : "No se pudo comprobar tu sede. Intenta de nuevo en unos segundos." } };
+          return;
+        }
         if (accion === "invGetAll") {
           const T = await H.leerTodo(pool);
           if (!T) {
@@ -79446,8 +79461,21 @@ var require_inv_eventos = __commonJS({
        El saldo que queda al final se justifica (cierres) y recien entonces el evento se cierra.
        Tablas nuevas rl.inve_* (Postgres directo). Lo registrado antes de los eventos es el evento 0, solo de consulta.
        Toda escritura va en una transaccion: se aplica el cambio, se revisan las cuentas (ningun stock ni saldo negativo) y si no
-       cuadra se deshace. Configurar (crear o cerrar eventos, receta) es solo de jtimoteo o de quien tenga la casilla inv_config. */
+       cuadra se deshace. Configurar (crear o cerrar eventos, receta) es solo de jtimoteo o de quien tenga la casilla inv_config.
+       _INV_SEDE_V1 (12-dic-2026, decision de Joel): cada evento es de UNA sede (Piura u Olmos) y cada sede ve solo sus eventos.
+       La sede sale del usuario (regla de siempre, shared/sede.js); quien ve las dos (jtimoteo y alcance GENERAL) elige a cual
+       entra y todo lo que registra va a esa sede. El evento anterior (0) es de Piura. Sectores de Olmos = sus 5 empresas.
+       Las listas de responsables y de quien autoriza son los usuarios activos del sistema de esa sede (y los que ven las dos);
+       la pantalla deja escribir otro nombre. */
     var DUENO = "jtimoteo";
+    var SEDES = ["PIURA", "OLMOS"];
+    var SEDE_NOMBRE = { PIURA: "Piura", OLMOS: "Olmos" };
+    var SECTORES_OLMOS = ["Bomarea", "Pirona", "Mosqueta", "Hefei", "Lefkada"];
+    var EMPRESAS_OLMOS = ["OLMOS", "BOMAREA", "PIRONA", "MOSQUETA", "HEFEI", "LEFKADA"];
+    var NORM = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+    class OtraSede extends Error {}
+    /* sede con la que se trabaja: la del usuario; quien ve las dos, la que eligio ("" = aun no elige) */
+    var sedeDe = (real, b) => { if (SEDES.indexOf(real) >= 0) return real; const p = String(b && b.sede || "").trim().toUpperCase(); return SEDES.indexOf(p) >= 0 ? p : ""; };
     var low = (v) => String(v == null ? "" : v).trim().toLowerCase();
     var txt = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n || 200);
     var esFecha = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s && +s.slice(0, 4) >= 2020 && +s.slice(0, 4) <= 2100;
@@ -79469,7 +79497,7 @@ var require_inv_eventos = __commonJS({
       } catch (e) { return false; }
     }
     async function evento(q, id) {
-      const r = await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado FROM rl.inve_eventos WHERE id = $1", [id]);
+      const r = await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado, sede FROM rl.inve_eventos WHERE id = $1", [id]);
       return r.rows[0] || null;
     }
     /* dias del evento: armadas, entregadas (lista, tickets, donaciones, cierres) y saldo que se arrastra */
@@ -79525,17 +79553,33 @@ var require_inv_eventos = __commonJS({
       if (D.saldo < 0) no("No se puede: se entregaría más de lo armado (faltarían " + -D.saldo + ").");
       return { P, D };
     }
-    async function estado(q, b, usuario) {
-      const config = await puedeConfig(q, usuario);
-      const evs = (await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado FROM rl.inve_eventos ORDER BY (estado = 'ABIERTO') DESC, anio DESC, id DESC")).rows;
+    /* usuarios activos del sistema para las listas de responsables / quien autoriza: los de la sede y los que ven las dos. Solo nombres. */
+    async function usuariosSede(q, sede) {
+      let rs;
+      const cond = " FROM rl.usuarios WHERE activo::text IN ('1', 'true', 't') AND coalesce(eliminado::text, '') IN ('', '0', 'false', 'f') AND coalesce(btrim(nombre::text), '') <> ''";
+      try { rs = (await q.query("SELECT btrim(nombre::text) AS n, coalesce(empresa::text, '') AS e, coalesce(alcance::text, '') AS a, lower(btrim(usuario::text)) AS u" + cond)).rows; }
+      catch (e) { rs = (await q.query("SELECT btrim(nombre::text) AS n, coalesce(empresa::text, '') AS e, '' AS a, lower(btrim(usuario::text)) AS u" + cond)).rows; }
+      const vistos = {}, out = [];
+      rs.forEach((x) => {
+        const olmos = EMPRESAS_OLMOS.indexOf(NORM(x.e)) >= 0, ambas = x.u === DUENO || NORM(x.a) === "GENERAL";
+        if (!ambas && olmos !== (sede === "OLMOS")) return;
+        const n = String(x.n).replace(/\s+/g, " ").trim(), k = NORM(n);
+        if (n && !vistos[k]) { vistos[k] = 1; out.push(n); }
+      });
+      return out.sort((a, b2) => a.localeCompare(b2, "es"));
+    }
+    async function estado(q, b, usuario, real) {
+      const config = await puedeConfig(q, usuario), sede = sedeDe(real, b), puedeElegir = SEDES.indexOf(real) < 0;
+      if (!sede) return { success: true, elegirSede: true, sede: "", puedeElegir, config, eventos: [], evento: null, sectores: [], responsables: [] };
+      const evs = (await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado, sede FROM rl.inve_eventos WHERE sede = $1 ORDER BY (estado = 'ABIERTO') DESC, anio DESC, id DESC", [sede])).rows;
       for (const e of evs) { const D = await dias(q, e.id); e.armadas = D.armadas; e.entregadas = D.entregadas; e.cierres = D.cierres; e.saldo = D.saldo; }
       let id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10);
       if (isNaN(id) || !evs.some((e) => e.id === id)) { const ab = evs.find((e) => e.estado === "ABIERTO"); id = ab ? ab.id : null; }
-      const out = { success: true, config, eventos: evs, evento: null, sectores: [], responsables: [] };
-      try {   /* listas del modulo anterior (sectores y responsables): solo nombres, para elegir */
-        out.sectores = (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
-        out.responsables = (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_responsables WHERE coalesce(btrim(nombre::text), '') <> '' ORDER BY 1")).rows.map((x) => x.n);
+      const out = { success: true, sede, puedeElegir, config, eventos: evs, evento: null, sectores: [], responsables: [] };
+      try {   /* sectores para marcar: Piura, los del modulo anterior; Olmos, sus 5 empresas */
+        out.sectores = sede === "OLMOS" ? SECTORES_OLMOS.slice() : (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
       } catch (eL) {}
+      try { out.responsables = await usuariosSede(q, sede); } catch (eU) {}
       if (id == null) return out;
       const D = await dias(q, id), P = await productos(q, id);
       out.evento = Object.assign({}, evs.find((e) => e.id === id), {
@@ -79554,8 +79598,10 @@ var require_inv_eventos = __commonJS({
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
 
-    async function escribir(c, accion, b, usuario) {
-      const u = low(usuario);
+    async function escribir(c, accion, b, usuario, real) {
+      const u = low(usuario), sede = sedeDe(real, b), fijo = SEDES.indexOf(real) >= 0;
+      if (!sede) no("Elige primero a qué sede quieres ingresar: Piura u Olmos.");
+      const deOtra = (e) => { if (e.sede !== sede) { if (fijo) throw new OtraSede(); no("Ese evento es de la sede " + (SEDE_NOMBRE[e.sede] || e.sede) + ". Cambia de sede para trabajar en él."); } };
       if (accion === "eventoGuardar") {
         const titulo = txt(b.titulo, 120), anio = parseInt(b.anio, 10), tipo = TIPOS.indexOf(String(b.tipo || "").toUpperCase()) >= 0 ? String(b.tipo).toUpperCase() : "CANASTA";
         if (titulo.length < 3) no("Escribe el título del evento.");
@@ -79568,17 +79614,19 @@ var require_inv_eventos = __commonJS({
         if (b.id === 0 || b.id === "0" || b.id) {
           const id = parseInt(b.id, 10), e = await evento(c, id);
           if (!e) no("Evento no encontrado.");
+          deOtra(e);
           await c.query("UPDATE rl.inve_eventos SET titulo = $2, anio = $3, tipo = $4, desde = $5, hasta = $6, previstas = $7 WHERE id = $1", [id, titulo, anio, tipo, desde, hasta, prev]);
           return { id };
         }
-        const dup = await c.query("SELECT 1 FROM rl.inve_eventos WHERE lower(btrim(titulo)) = lower($1) AND anio = $2", [titulo, anio]);
-        if (dup.rows.length) no("Ya existe un evento con ese título y año.");
-        const r = await c.query("INSERT INTO rl.inve_eventos (titulo, anio, tipo, desde, hasta, previstas, creado_por) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int AS id", [titulo, anio, tipo, desde, hasta, prev, u]);
+        const dup = await c.query("SELECT 1 FROM rl.inve_eventos WHERE lower(btrim(titulo)) = lower($1) AND anio = $2 AND sede = $3", [titulo, anio, sede]);
+        if (dup.rows.length) no("Ya existe un evento con ese título y año en la sede " + SEDE_NOMBRE[sede] + ".");
+        const r = await c.query("INSERT INTO rl.inve_eventos (titulo, anio, tipo, desde, hasta, previstas, creado_por, sede) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id::int AS id", [titulo, anio, tipo, desde, hasta, prev, u, sede]);
         return { id: r.rows[0].id };
       }
       const id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10);
       const ev = isNaN(id) ? null : await evento(c, id);
       if (!ev) no("Elige primero el evento.");
+      deOtra(ev);
       await c.query("SELECT pg_advisory_xact_lock(820412, $1)", [id]);
       const abierto = ev.estado === "ABIERTO", anterior = id === 0;
       const soloAbierto = () => { if (!abierto) no(anterior ? "El evento anterior es solo de consulta." : "El evento está cerrado: es solo de consulta."); };
@@ -79691,14 +79739,15 @@ var require_inv_eventos = __commonJS({
       no("Acción desconocida.");
     }
 
-    async function ejecutar(pg, accion, b, usuario) {
+    async function ejecutar(pg, accion, b, usuario, real) {
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
-      if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario) };
+      if (real !== "TODO" && SEDES.indexOf(real) < 0) return { status: 503, body: { success: false, error: "No se pudo comprobar tu sede. Intenta de nuevo en unos segundos." } };
+      if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario, real) };
       if (CONFIG[accion] && !await puedeConfig(pg, usuario)) return { status: 403, body: { success: false, restringido: true, error: "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo." } };
       const c = await pg.connect();
       try {
         await c.query("BEGIN");
-        const r = await escribir(c, accion, b || {}, usuario);
+        const r = await escribir(c, accion, b || {}, usuario, real);
         const idRev = accion === "eventoGuardar" ? null : (b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10));
         if (idRev != null && !isNaN(idRev) && accion !== "eventoReabrir" && accion !== "jornadaReabrir") await revisar(c, idRev);
         await c.query("COMMIT");
@@ -79706,6 +79755,7 @@ var require_inv_eventos = __commonJS({
       } catch (e) {
         try { await c.query("ROLLBACK"); } catch (e2) {}
         if (e instanceof Aviso) return { status: 200, body: { success: false, error: e.message } };
+        if (e instanceof OtraSede) return { status: 403, body: { success: false, otra_sede: true, error: "No cuenta con acceso a la información de la otra sede." } };
         throw e;
       } finally { c.release(); }
     }
@@ -79719,7 +79769,12 @@ var require_inv_eventos = __commonJS({
       try {
         const t = token(req);
         if (!t || !t.usuario) { context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } }; return; }
-        const r = await ejecutar(require_db().pgDirecto(), accion, req.body || {}, String(t.usuario));
+        let real = null;   /* _INV_SEDE_V1: sede verdadera del usuario (TODO = ve las dos); si no se puede saber, no se entrega nada */
+        try {
+          const SD = require_sede(), pool = await require_db().getPool();
+          real = await Promise.race([SD.modoReal(pool, { usuario: low(t.usuario) }), new Promise((_, rj) => setTimeout(() => rj(new Error("sede: tiempo agotado")), 6e3))]);
+        } catch (eS) { context.log.error("[inv-eventos] sede: " + eS.message); real = null; }
+        const r = await ejecutar(require_db().pgDirecto(), accion, req.body || {}, String(t.usuario), real);
         context.res = { status: r.status, headers: { "Content-Type": "application/json" }, body: r.body };
       } catch (err) {
         context.log.error("[inv-eventos] " + accion + ": " + err.message);

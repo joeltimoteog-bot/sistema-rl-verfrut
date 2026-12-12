@@ -1527,7 +1527,7 @@ with sync_playwright() as pw:
         const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
         const E5 = { id: 5, titulo: 'Canasta <img src=x onerror=window.__xss=1> navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', desde: '2026-12-16', hasta: '2026-12-20', previstas: 12000, armadas: 4000, entregadas: 3800, cierres: 0, saldo: 200 };
         const E0 = { id: 0, titulo: 'Día del Trabajo', anio: 2026, tipo: 'BOLSA', estado: 'ANTERIOR', armadas: 3656, entregadas: 3447, cierres: 0, saldo: 209 };
-        const est = () => ({ success: true, config, eventos: [E5, E0], sectores: ['El Papayo', 'Los Olivares'], responsables: ['Ana'], evento: Object.assign({}, E5, {
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config, eventos: [E5, E0], sectores: ['El Papayo', 'Los Olivares'], responsables: ['Ana'], evento: Object.assign({}, E5, {
           dias: [{ fecha: hoy, saldo_anterior: 0, armadas: 4000, stock_dia: 4000, lista: 2000, tickets: 1500, donaciones: 300, entregadas: 3800, cierres: 0, saldo: 200 }],
           productos: [{ producto: 'Panetón', unidad: 'unidad', por_canasta: 1, pedido: 30000, recibido: 15000, usado: 4000, salidas: 0, stock: 11000, falta: 15000, alcanza: 11000, en_receta: true },
                       { producto: 'Leche', unidad: 'lata', por_canasta: 2, pedido: null, recibido: 9000, usado: 8000, salidas: 0, stock: 1000, falta: null, alcanza: 500, en_receta: true }],
@@ -1584,6 +1584,61 @@ with sync_playwright() as pw:
     ok('Inventario: las pestañas quedan a la vista al bajar la página (justo debajo de la barra azul, se pueden pulsar) y al cambiar de pestaña vuelve arriba',
        fj.get('pos') == 'sticky' and fj.get('y0', 0) >= 1000 and fj.get('barra') == 0 and fj.get('tabs') == fj.get('alto') and fj.get('encima') and fj.get('y1') == 0 and fj.get('activa') and fj.get('oculta'), json.dumps(fj, ensure_ascii=False))
     ok('Inventario por eventos: un título con código no se ejecuta (se muestra como texto)', r.get('xss') is False, str(r.get('xss')))
+    # ── _INV_SEDE_V1 (12-dic): sede Piura / Olmos en el inventario; responsables = usuarios del sistema o texto libre ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.sede) return { sin: true };
+        const f0 = window.fetch; const ped = []; let elige = true;
+        const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const EP = { id: 5, titulo: 'Canasta navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 100, entregadas: 0, cierres: 0, saldo: 100 };
+        const EO = { id: 9, titulo: 'Canasta navideña Olmos', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 50, entregadas: 0, cierres: 0, saldo: 50 };
+        const det = e => Object.assign({}, e, { dias: [{ fecha: hoy, saldo_anterior: 0, armadas: e.armadas, stock_dia: e.armadas, lista: 0, tickets: 0, donaciones: 0, entregadas: 0, cierres: 0, saldo: e.armadas }],
+          productos: [{ producto: 'Panetón', unidad: 'unidad', por_canasta: 1, pedido: null, recibido: 500, usado: e.armadas, salidas: 0, stock: 500 - e.armadas, falta: null, alcanza: 500 - e.armadas, en_receta: true }],
+          max_armables: 500 - e.armadas, receta: [{ producto: 'Panetón', cantidad: 1, unidad: 'unidad', pedido: null }], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [] });
+        const est = sd => sd === 'OLMOS' ? { success: true, sede: 'OLMOS', puedeElegir: elige, config: true, eventos: [EO], sectores: ['Bomarea', 'Pirona', 'Mosqueta', 'Hefei', 'Lefkada'], responsables: ['Dora Aguilar', 'Joel Timoteo', 'Óscar de Olmos'], evento: det(EO) }
+          : sd === 'PIURA' ? { success: true, sede: 'PIURA', puedeElegir: elige, config: true, eventos: [EP], sectores: ['El Papayo'], responsables: ['Joel Timoteo', 'Jorge Chávez Córdova'], evento: det(EP) }
+          : { success: true, elegirSede: true, sede: '', puedeElegir: true, config: true, eventos: [], evento: null, sectores: [], responsables: [] };
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0]; let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          ped.push(Object.assign({ _acc: acc }, b));
+          return new Response(JSON.stringify(acc === 'estado' ? est(b.sede) : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), pon = (id, v, ev) => { const e = g(id); e.value = v; e.dispatchEvent(new Event(ev || 'input', { bubbles: true })); };
+        const viejas = () => [...document.querySelectorAll('.tabs .tab-btn')].filter(b => /'(resumen|reportes)'/.test(b.getAttribute('onclick') || '')).map(b => b.style.display === 'none');
+        const espera = ms => new Promise(z => setTimeout(z, ms));
+        try {
+          try { sessionStorage.removeItem('rl_inv_sede'); sessionStorage.removeItem('rl_sede_vista'); sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {}
+          window._invEv.ir('inicio'); await window._invEv.sede('');
+          const a = { pregunta: (g('tab-ev-inicio').innerText || '').replace(/\\s+/g, ' '), botones: [...document.querySelectorAll('.ev-sede-btn')].map(b => b.dataset.sede).join(','), viejas: viejas().join(','), pidioSede: ped[ped.length - 1].sede,
+                      sinDatos: !document.querySelector('.ev-sel') };
+          window._invEv.ir('entrega'); const enOtra = !!document.querySelector('#tab-ev-entrega .ev-sede-btn');
+          document.querySelector('#tab-ev-entrega .ev-sede-btn[data-sede=OLMOS]').click(); await espera(400);
+          const o = { pidio: ped[ped.length - 1].sede, chip: (document.querySelector('#tab-ev-entrega .ev-sede-chip') || {}).textContent || '', cambiar: !!document.querySelector('#tab-ev-entrega .ev-sede-cambiar'), viejas: viejas().join(','),
+                      titulo: document.querySelector('.topbar-title').textContent, guardada: sessionStorage.getItem('rl_inv_sede'), sectores: [...document.querySelectorAll('.en-sec')].map(x => x.value).join(','),
+                      lista: [...document.querySelectorAll('#evRespList option')].map(x => x.value).join('|'), eventos: [...document.querySelectorAll('#tab-ev-entrega .ev-sel option')].map(x => x.textContent).join('|') };
+          pon('enLista', '10'); pon('enResp', 'Persona Que No Es Usuaria'); pon('enAut', 'Óscar de Olmos'); g('enBtn').click(); await espera(400);
+          const jor = ped.filter(b => b._acc === 'jornadaGuardar').pop() || {};
+          window._invEv.ir('config'); g('cfNuevo').click(); const nota = (g('cfSedeNota') || {}).textContent || '';
+          pon('cfTit', 'Día de la Madre'); g('cfGuardar').click(); await espera(400); const nuevoEv = ped.filter(b => b._acc === 'eventoGuardar').pop() || {};
+          document.querySelector('#tab-ev-config .ev-sede-cambiar').click(); await espera(300); const vuelve = !!document.querySelector('#tab-ev-config .ev-sede-btn') && !sessionStorage.getItem('rl_inv_sede');
+          await window._invEv.sede('PIURA'); window._invEv.ir('inicio');
+          const p = { chip: (document.querySelector('#tab-ev-inicio .ev-sede-chip') || {}).textContent || '', viejas: viejas().join(','), titulo: document.querySelector('.topbar-title').textContent, eventos: [...document.querySelectorAll('#tab-ev-inicio .ev-sel option')].map(x => x.textContent).join('|') };
+          elige = false; await window._invEv.cargar(null); const fijo = { chip: (document.querySelector('#tab-ev-inicio .ev-sede-chip') || {}).textContent || '', cambiar: !!document.querySelector('#tab-ev-inicio .ev-sede-cambiar') };
+          return { a, enOtra, o, jor, nota, nuevoEv, vuelve, p, fijo };
+        } finally { window.fetch = f0; } }""")
+    a_, o_, p_ = r.get('a') or {}, r.get('o') or {}, r.get('p') or {}
+    ok('Inventario por sede: quien ve las dos sedes debe elegir primero («¿A qué sede quieres ingresar?» Sede Piura / Sede Olmos, en cualquier pestaña); sin elegir no se muestra ningún evento ni las pestañas de lo anterior',
+       '¿A qué sede quieres ingresar?' in a_.get('pregunta', '') and a_.get('botones') == 'PIURA,OLMOS' and a_.get('viejas') == 'true,true' and a_.get('pidioSede') == '' and a_.get('sinDatos') and r.get('enOtra'), json.dumps(a_, ensure_ascii=False)[:400])
+    ok('Inventario por sede: al elegir Olmos se piden y muestran solo eventos de Olmos, con la etiqueta «Sede Olmos» (también en el título), sus 5 sectores y sin las pestañas de lo anterior (que son de Piura); la elección se recuerda en la sesión',
+       o_.get('pidio') == 'OLMOS' and 'Sede Olmos' in o_.get('chip', '') and o_.get('cambiar') and o_.get('viejas') == 'true,true' and 'Sede Olmos' in o_.get('titulo', '') and o_.get('guardada') == 'OLMOS'
+       and o_.get('sectores') == 'Bomarea,Pirona,Mosqueta,Hefei,Lefkada' and o_.get('eventos') == 'Canasta navideña Olmos 2026', json.dumps(o_, ensure_ascii=False)[:500])
+    ok('Inventario por sede: lo que se registra y el evento que se crea llevan la sede elegida (Olmos); al crear se avisa en qué sede queda',
+       r.get('jor', {}).get('sede') == 'OLMOS' and r['jor'].get('evento_id') == 9 and r.get('nuevoEv', {}).get('sede') == 'OLMOS' and 'sede Olmos' in r.get('nota', ''), json.dumps([r.get('jor'), r.get('nuevoEv'), r.get('nota')], ensure_ascii=False)[:400])
+    ok('Inventario: responsable y quién autoriza se eligen de los usuarios del sistema o se escribe otro nombre (se guarda tal cual)',
+       o_.get('lista') == 'Dora Aguilar|Joel Timoteo|Óscar de Olmos' and r.get('jor', {}).get('responsable') == 'Persona Que No Es Usuaria' and r['jor'].get('autoriza') == 'Óscar de Olmos', json.dumps([o_.get('lista'), r.get('jor')], ensure_ascii=False)[:300])
+    ok('Inventario por sede: «Cambiar de sede» vuelve a preguntar; en Piura se ven sus eventos y las pestañas de lo anterior; quien es de una sola sede ve su sede sin botón para cambiar',
+       r.get('vuelve') and 'Sede Piura' in p_.get('chip', '') and p_.get('viejas') == 'false,false' and 'Sede Piura' in p_.get('titulo', '') and p_.get('eventos') == 'Canasta navideña 2026'
+       and 'Sede Piura' in r.get('fijo', {}).get('chip', '') and r['fijo'].get('cambiar') is False, json.dumps([r.get('vuelve'), p_, r.get('fijo')], ensure_ascii=False)[:400])
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
