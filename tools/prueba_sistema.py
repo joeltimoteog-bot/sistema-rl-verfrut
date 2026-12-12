@@ -1557,7 +1557,15 @@ with sync_playwright() as pw:
           const secs = [...document.querySelectorAll('.en-sec')].map(x => x.value + ':' + x.checked).join(',');
           window._invEv.ir('config'); const cfgNo = txt('tab-ev-config'), sinForm = !g('cfTit');
           config = true; await window._invEv.cargar(5); window._invEv.ir('config'); const conForm = !!g('cfTit') && !!g('reGuardar'), filasReceta = document.querySelectorAll('.re-in[data-k=producto]').length;
-          return { nuevas, viejas, anterior, ini: ini.replace(/\\s+/g, ' ').slice(0, 1400), tot, rec, prev: prev.replace(/\\s+/g, ' '), maxArm: /máximo/.test(maxArm) && /500/.test(maxArm), s0, s1, s2, secs, cfgNo: cfgNo.replace(/\\s+/g, ' '), sinForm, conForm, filasReceta,
+          /* _INV_TABS_FIJAS_V1: pestañas a la vista al bajar; al cambiar de pestaña vuelve arriba */
+          const tb = document.querySelector('.tabs'), top = document.querySelector('.topbar'); document.body.style.minHeight = '4000px';
+          window._invEv.ir('entrega'); window.scrollTo(0, 1500); await new Promise(z => setTimeout(z, 150));
+          const fj = { pos: getComputedStyle(tb).position, y0: Math.round(window.scrollY), tabs: Math.round(tb.getBoundingClientRect().top), barra: Math.round(top.getBoundingClientRect().top), alto: Math.round(top.getBoundingClientRect().height),
+                       encima: (() => { const r = g('evBtn-recepcion').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && e.id === 'evBtn-recepcion'; })() };
+          g('evBtn-recepcion').click(); await new Promise(z => setTimeout(z, 150));
+          fj.y1 = Math.round(window.scrollY); fj.activa = g('tab-ev-recepcion').classList.contains('on') || getComputedStyle(g('tab-ev-recepcion')).display !== 'none'; fj.oculta = getComputedStyle(g('tab-ev-entrega')).display === 'none';
+          document.body.style.minHeight = '';
+          return { fj, nuevas, viejas, anterior, ini: ini.replace(/\\s+/g, ' ').slice(0, 1400), tot, rec, prev: prev.replace(/\\s+/g, ' '), maxArm: /máximo/.test(maxArm) && /500/.test(maxArm), s0, s1, s2, secs, cfgNo: cfgNo.replace(/\\s+/g, ' '), sinForm, conForm, filasReceta,
                    xss: !!window.__xss || !!document.querySelector('#tab-ev-inicio img, #tab-ev-config img'), estados: ped.filter(b => b._acc === 'estado').length };
         } finally { window.fetch = f0; } }""")
     ok('Inventario por eventos: pestañas nuevas (Evento, Recepción, Armar, Entrega del día, Configuración); las de registro anteriores quedan ocultas y queda "Evento anterior" de consulta',
@@ -1572,6 +1580,9 @@ with sync_playwright() as pw:
        r.get('s0') == '200' and r.get('s1') == '100' and r.get('s2') == 'faltan 100' and r.get('secs') == 'El Papayo:true,Los Olivares:false', json.dumps([r.get('s0'), r.get('s1'), r.get('s2'), r.get('secs')], ensure_ascii=False))
     ok('Inventario por eventos: Configuración restringida para quien no está autorizado (aviso de llamar a Joel Timoteo); con autorización muestra el evento y qué lleva la canasta',
        r.get('sinForm') and 'restringida' in r.get('cfgNo', '') and 'Joel Timoteo' in r['cfgNo'] and r.get('conForm') and r.get('filasReceta') == 2, r.get('cfgNo', '')[:200])
+    fj = r.get('fj') or {}
+    ok('Inventario: las pestañas quedan a la vista al bajar la página (justo debajo de la barra azul, se pueden pulsar) y al cambiar de pestaña vuelve arriba',
+       fj.get('pos') == 'sticky' and fj.get('y0', 0) >= 1000 and fj.get('barra') == 0 and fj.get('tabs') == fj.get('alto') and fj.get('encima') and fj.get('y1') == 0 and fj.get('activa') and fj.get('oculta'), json.dumps(fj, ensure_ascii=False))
     ok('Inventario por eventos: un título con código no se ejecuta (se muestra como texto)', r.get('xss') is False, str(r.get('xss')))
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()

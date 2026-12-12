@@ -93,6 +93,13 @@
       var d = document.createElement('div'); d.className = 'tab-content'; d.id = 'tab-ev-' + t[0];
       tabs.parentNode.insertBefore(d, tabs.nextSibling);
     });
+    /* _INV_TABS_FIJAS_V1 (12-dic): las pestañas quedan fijas arriba (estilo en inventario.html). Al cambiar de pestaña con la
+       página ya bajada, vuelve al inicio para que se vea el comienzo de esa pestaña; en el celular deja a la vista el botón elegido. */
+    tabs.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('.tab-btn') : null; if (!b) return;
+      try { if (window.scrollY > 0) window.scrollTo(0, 0); } catch (e) {}
+      try { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+    });
     return true;
   }
   function ir(t) {
