@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Informe Gerencial · Evaluación 360° · Sistema RR.LL.</title>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=19"></script>
+<script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_MODULO_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   /* _E360_INFORME_V1 (08-nov-2026) — informe gerencial mensual de la Evaluación 360°. Datos: Supabase (e360Reporte). Imprimir = PDF. */
@@ -94,7 +95,9 @@
   function pintar(d) {
     ULTIMO = d;
     var R = d.resumen, h = [];
-    $('sub').textContent = 'Periodo ' + d.mes + ' · ' + R.evaluados + ' de ' + R.equipo + ' evaluados · generado ' + new Date(d.generado).toLocaleString('es-PE');
+    var sdN = d.sede === 'OLMOS' ? 'Olmos' : d.sede === 'PIURA' ? 'Piura' : '';   /* _SEDE_E360_V1 (12-dic-2026): el informe sale de la sede con la que respondio el servidor */
+    $('sub').textContent = (sdN ? 'Sede ' + sdN + ' · ' : '') + 'Periodo ' + d.mes + ' · ' + R.evaluados + ' de ' + R.equipo + ' evaluados · generado ' + new Date(d.generado).toLocaleString('es-PE');
+    if (sdN && !R.equipo) h.push('<div class="nota" id="infSinSede">ℹ️ <b>Aún no hay supervisores ni asistentes registrados para la sede ' + sdN + '.</b> Cuando se registren, su evaluación aparecerá en este informe.</div>');
     var delta = (R.promedio != null && R.promedio_anterior != null) ? Math.round((R.promedio - R.promedio_anterior) * 10) / 10 : null;
     h.push('<h2>1. Resumen ejecutivo</h2><div class="kpis">'
       + '<div class="k"><div class="t">Equipo evaluado</div><div class="v">' + R.evaluados + '<small style="font-size:14px;color:#64748b"> / ' + R.equipo + '</small></div><div class="d">' + (R.pendientes.length ? R.pendientes.length + ' pendiente(s)' : 'evaluación completa') + '</div></div>'

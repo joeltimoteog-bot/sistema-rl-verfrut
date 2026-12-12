@@ -12008,6 +12008,59 @@ var require_sede_guardar = __commonJS({
   }
 });
 
+// shared/sede-personas.js
+var require_sede_personas = __commonJS({
+  "shared/sede-personas.js"(exports, module) {
+    "use strict";
+    /* ═══ _SEDE_PERSONAS_V1 (12-dic-2026, decision de Joel: en Olmos solo lo de Olmos) — SEDE DE LA PERSONA EVALUADA ═══
+       Para lo que se registra SOBRE un supervisor o asistente de Gestion Humana (Evaluacion 360, Informes integrales): la sede es la
+       de la PERSONA EVALUADA, no la de quien evalua (un evaluador de Olmos con alcance general tambien evalua a gente de Piura).
+       Una persona es de Olmos si su usuario es de Olmos (empresa de Olmos en Gestion de Usuarios), si su empresa en la lista de
+       personas (KPI_Personas) es de Olmos, o si su nombre es el de un usuario de Olmos. Un registro es de Olmos si su empresa o
+       sector son de Olmos o si la persona evaluada es de Olmos. Los nombres se comparan estricto: todas las palabras del nombre
+       mas corto deben estar en el mas largo (minimo dos palabras de 3 letras o mas).
+       de() = lecturas (respeta la sede elegida por quien ve las dos); deReal() = escrituras (sede verdadera; null = ve las dos).
+       Las dos lanzan si la sede no se puede comprobar. Apagar todo el filtro de sedes (emergencia): secreto SEDE_FILTRO=off. */
+    var SD = require_sede();
+    var COLS_EMP = { empresa: "empresa", fundo: "sector", usuario: null, supervisor: null };
+    var pal = (s) => SD._N(s).replace(/[^A-Z ]/g, " ").split(" ").filter((w) => w.length > 2);
+    function mismaPersona(a, b) {
+      const A = pal(a), B = pal(b);
+      if (A.length < 2 || B.length < 2) return false;
+      const corta = A.length <= B.length ? A : B, larga = corta === A ? B : A;
+      return corta.every((w) => larga.indexOf(w) >= 0);
+    }
+    async function armar(pool, m) {
+      if (m !== "OLMOS" && m !== "PIURA") throw new Error("sede desconocida: " + m);
+      const o = await SD.olmos(pool), quiere = m === "OLMOS";
+      const nombres = (o.todos || []).filter((x) => x.olmos && x.nombre).map((x) => x.nombre);
+      let personas = [];
+      try { personas = await require_kpi_db().personas(pool); } catch (e) { personas = []; }
+      const nUsr = nombres.slice();
+      const perOlmos = (p) => !!p && (o.usuarios.indexOf(String(p.usuario || "").trim().toLowerCase()) >= 0 || SD.esOlmos({ empresa: p.empresa }, null, COLS_EMP) || nUsr.some((n) => mismaPersona(n, p.nombre)));
+      personas.forEach((p) => {
+        if (!perOlmos(p)) return;
+        if (p.nombre) nombres.push(p.nombre);
+        (p.alias || []).forEach((a) => { if (a) nombres.push(a); });
+      });
+      const nombreOlmos = (n) => { const t = String(n == null ? "" : n).trim(); return !!t && nombres.some((x) => mismaPersona(x, t)); };
+      const regOlmos = (r) => !!r && (SD.esOlmos({ empresa: r.empresa, sector: r.sector }, null, COLS_EMP) || nombreOlmos(r.supervisor));
+      return { m, todo: false, modo: m, persona: (p) => perOlmos(p) === quiere, registro: (r) => regOlmos(r) === quiere, nombre: (n) => nombreOlmos(n) === quiere };
+    }
+    var usr = (u) => String(u == null ? "" : u).trim().toLowerCase();
+    async function de(pool, usuario) {
+      const u = usr(usuario), m = u ? await SD.modo(pool, { usuario: u }) : "TODO";
+      return m === "TODO" ? { m, todo: true } : armar(pool, m);
+    }
+    async function deReal(pool, usuario) {
+      const u = usr(usuario), m = u ? await SD.modoReal(pool, { usuario: u }) : "TODO";
+      return m === "TODO" ? null : armar(pool, m);
+    }
+    var SIN_SEDE = { success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos." };
+    module.exports = { de, deReal, mismaPersona, SIN_SEDE };
+  }
+});
+
 // shared/modulos-guard.js
 var require_modulos_guard = __commonJS({
   "shared/modulos-guard.js"(exports, module) {
@@ -77635,14 +77688,18 @@ var require_e360_asistente = __commonJS({
       });
       return out;
     }
-    async function pendientes(pool, usuario) {
+    async function pendientes(pool, usuario, deSede) {   /* _SEDE_E360_V1: deSede(persona) = es de la sede con la que se responde */
       const prog = await programa(pool), h = hoyLima();
       const arrastre = h.d < prog.dia_inicio;
       const ref = arrastre ? new Date(Date.UTC(h.y, h.m - 1, 1)) : new Date(Date.UTC(h.y, h.m, 1));
       const periodo = ref.getUTCFullYear() + "-" + p2(ref.getUTCMonth() + 1);
       const ultimo = new Date(Date.UTC(h.y, h.m + 1, 0)).getUTCDate();
-      const personas = (await KPI.personas(pool)).filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
-      const hechas = await evaluacionesDe(pool, periodo);
+      let personas = (await KPI.personas(pool)).filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
+      let hechas = await evaluacionesDe(pool, periodo);
+      if (deSede) {   /* _SEDE_E360_V1: solo las personas de la sede y las evaluaciones de esas personas */
+        personas = personas.filter(deSede);
+        hechas = hechas.filter((e) => personas.some((p) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a))));
+      }
       const pend = personas.filter((p) => !hechas.some((e) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)))).map((p) => ({ usuario: p.usuario, nombre: String(p.nombre || "").toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "" }));
       const yo = String(usuario || "").toLowerCase();
       return {
@@ -77681,11 +77738,14 @@ var require_e360_asistente = __commonJS({
       return d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1);
     };
     var prom = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null;
-    async function reporte(pool, periodoPedido) {
+    async function reporte(pool, periodoPedido, deSede) {   /* _SEDE_E360_V1 */
       const h = hoyLima(), periodo = /^\d{4}-\d{2}$/.test(String(periodoPedido || "")) ? String(periodoPedido) : h.y + "-" + p2(h.m + 1);
       const ant = periodoAnterior(periodo);
-      const [evs, evsAnt, personas] = await Promise.all([evaluacionesDe(pool, periodo), evaluacionesDe(pool, ant), KPI.personas(pool)]);
-      const equipo = personas.filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
+      const [evs0, evsAnt0, personas] = await Promise.all([evaluacionesDe(pool, periodo), evaluacionesDe(pool, ant), KPI.personas(pool)]);
+      let equipo = personas.filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
+      if (deSede) equipo = equipo.filter(deSede);
+      const deEquipo = (e) => equipo.some((p) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)));
+      const evs = deSede ? evs0.filter(deEquipo) : evs0, evsAnt = deSede ? evsAnt0.filter(deEquipo) : evsAnt0;   /* _SEDE_E360_V1: solo el equipo de la sede */
       const buscaEv = (lista, p) => lista.find((e) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)));
       const filas = equipo.map((p) => {
         const e = buscaEv(evs, p), a = buscaEv(evsAnt, p);
@@ -77917,8 +77977,27 @@ var require_e360_guardar2 = __commonJS({
         }
         const pool = await getPool();
         await CG.asegurarTablas(pool);
+        /* ═══ _SEDE_E360_V1 (12-dic-2026, decision de Joel: en Olmos solo lo de Olmos; si no hay nada, vacio) — EVALUACION 360 POR SEDE ═══
+           La sede es la de la PERSONA EVALUADA (shared/sede-personas.js). Lista, pendientes e informe gerencial: solo la sede del
+           usuario; quien ve las dos recibe la que eligio (o las dos). La respuesta filtrada lleva "sede". La programacion
+           (dia de inicio y evaluadores) es comun. Guardar / eliminar: un usuario de una sola sede no evalua ni elimina
+           evaluaciones de personas de la otra (200 definitivo). Sede no comprobable: 503 en lecturas; no se guarda en escrituras. */
+        const SPE = require_sede_personas();
+        let sdE = null;
+        if (accion === "getEvaluaciones360" || accion === "e360Reporte" || accion === "e360Pendientes") {
+          try { sdE = await SPE.de(pool, t.usuario); } catch (eS) {
+            context.log.error("[e360-guardar] sede: " + eS.message);
+            context.res = { status: 503, body: SPE.SIN_SEDE };
+            return;
+          }
+        }
         if (accion === "getEvaluaciones360") {
-          context.res = { status: 200, body: filtrarE360(await getEvaluaciones360(pool, req.body || {}), await alcanceE360(pool, t, AS)) };
+          const outE = filtrarE360(await getEvaluaciones360(pool, req.body || {}), await alcanceE360(pool, t, AS));
+          if (!sdE.todo && outE && outE.success && Array.isArray(outE.data)) {
+            outE.data = outE.data.filter(sdE.registro);
+            outE.sede = sdE.m;
+          }
+          context.res = { status: 200, body: outE };
           return;
         }
         if (accion === "e360Reporte") {
@@ -77927,11 +78006,15 @@ var require_e360_guardar2 = __commonJS({
             context.res = { status: 403, body: { success: false, error: "Solo los evaluadores autorizados ven el informe gerencial." } };
             return;
           }
-          context.res = { status: 200, body: await AS.reporte(pool, (req.body || {}).periodo) };
+          const outR = await AS.reporte(pool, (req.body || {}).periodo, sdE.todo ? null : sdE.persona);
+          if (!sdE.todo && outR) outR.sede = sdE.m;
+          context.res = { status: 200, body: outR };
           return;
         }
         if (accion === "e360Pendientes") {
-          context.res = { status: 200, body: await AS.pendientes(pool, String(t.usuario)) };
+          const outP = await AS.pendientes(pool, String(t.usuario), sdE.todo ? null : sdE.persona);
+          if (!sdE.todo && outP) outP.sede = sdE.m;
+          context.res = { status: 200, body: outP };
           return;
         }
         if (accion === "e360Programa") {
@@ -77947,6 +78030,27 @@ var require_e360_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        {   /* _SEDE_E360_V1: guardar / eliminar solo evaluaciones de personas de la sede del usuario */
+          const SGE = require_sede_guardar(), bE = req.body || {};
+          let sdW;
+          try { sdW = await SPE.deReal(pool, t.usuario); } catch (eS) {
+            context.log.error("[e360-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SGE.sinSede() };
+            return;
+          }
+          if (sdW && accion === "saveEvaluacion360" && bE.supervisor && !sdW.registro({ empresa: bE.empresa, sector: bE.sector, supervisor: bE.supervisor })) {
+            context.res = { status: 200, body: SGE.noRegistra(sdW) };
+            return;
+          }
+          if (sdW && accion === "deleteEvaluacion360" && bE.id) {
+            const TE = await TH.leer(pool, "e360_evaluaciones");
+            const fE = TE && (TE.filas || []).filter((x) => x && S(x[0]) === String(bE.id))[0];
+            if (fE && !sdW.registro({ empresa: S(fE[4]), sector: S(fE[5]), supervisor: S(fE[3]) })) {
+              context.res = { status: 200, body: SGE.rechazo() };
+              return;
+            }
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };
@@ -79125,14 +79229,52 @@ var require_inf_guardar2 = __commonJS({
           context.res = { status: 503, body: { success: false, apagado: true, error: "Informes integrales en Azure apagado" } };
           return;
         }
+        /* ═══ _SEDE_INF_V1 (12-dic-2026) — INFORMES INTEGRALES POR SEDE: la sede es la del supervisor del informe (shared/sede-personas.js).
+           Lista por sede (con "sede"); guardar / actualizar: un usuario de una sola sede no toca informes de supervisores de la otra.
+           Sede no comprobable: 200 con sin_sede, sin lista y sin guardar (un 503 mandaria la pantalla a Google). */
+        const SPI = require_sede_personas();
+        const txI = (v) => v && typeof v === "object" && typeof v.$s === "string" ? v.$s : String(v == null ? "" : v);
         if (accion === "getInformesIntegrales") {
           const T = await TH.leer(pool, H.CLAVE);
           if (!T) {
             context.res = { status: 503, body: { success: false, error: "Tabla de informes aun no cargada" } };
             return;
           }
-          context.res = { status: 200, body: H.getInformesIntegrales(T, req.body || {}) };
+          const outI = H.getInformesIntegrales(T, req.body || {});
+          try {
+            const sdI = await SPI.de(pool, t.usuario);
+            if (!sdI.todo && outI && outI.success && Array.isArray(outI.data)) {
+              outI.data = outI.data.filter((x) => sdI.registro({ supervisor: x && x.supervisor }));
+              outI.sede = sdI.m;
+            }
+          } catch (eS) {
+            context.log.error("[inf-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: Object.assign({ data: [] }, SPI.SIN_SEDE) };
+            return;
+          }
+          context.res = { status: 200, body: outI };
           return;
+        }
+        {
+          const SGI = require_sede_guardar(), bI = req.body || {};
+          let sdW;
+          try { sdW = await SPI.deReal(pool, t.usuario); } catch (eS) {
+            context.log.error("[inf-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SGI.sinSede() };
+            return;
+          }
+          if (sdW && accion === "saveInformeIntegral" && bI.supervisor && !sdW.registro({ supervisor: bI.supervisor })) {
+            context.res = { status: 200, body: SGI.noRegistra(sdW) };
+            return;
+          }
+          if (sdW && accion === "updateInformeIntegral" && bI.id) {
+            const TW = await TH.leer(pool, H.CLAVE);
+            const fI = TW && (TW.filas || []).filter((x) => x && txI(x[0]).trim() === String(bI.id).trim())[0];
+            if (fI && !sdW.registro({ supervisor: txI(fI[3]) })) {
+              context.res = { status: 200, body: SGI.rechazo() };
+              return;
+            }
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };

@@ -29,11 +29,11 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
-E360G = {'modo': 'ok', 'llamadas': [], 'auth': [], 'cuerpos': []}   # _E360_AZURE_V1  ok | rechazo | caido | 503
+E360G = {'modo': 'ok', 'llamadas': [], 'auth': [], 'cuerpos': [], 'sede': []}   # _E360_AZURE_V1  ok | rechazo | caido | 503
 MANTG = {'modo': 'ok', 'llamadas': [], 'auth': [], 'cuerpos': []}   # _MANT_AZURE_V1  ok | rechazo | caido | 503
 HORASG = {'modo': 'ok', 'llamadas': [], 'auth': [], 'cuerpos': []}   # _HORAS_AZURE_PRIMERO_V1  ok | rechazo | caido | 503
 
@@ -166,6 +166,9 @@ def resp_azure(url, post=''):
     if '/api/e360/guardar/' in url:
         acc = url.split('/api/e360/guardar/')[1].split('?')[0]
         E360G['llamadas'].append(acc); E360G['cuerpos'].append(post)
+        if acc == 'getEvaluaciones360' and SEDEP['e360'] == 'OLMOS': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_E360_V1
+        if acc == 'e360Reporte' and SEDEP['e360'] == 'OLMOS':   # respuesta real del servidor para una sede sin personal (tomada de la prueba del servidor)
+            return {'success': True, 'periodo': '2026-12', 'mes': 'diciembre 2026', 'periodo_anterior': '2026-11', 'generado': '2026-12-12T20:17:54.671Z', 'fuente': 'supabase', 'resumen': {'equipo': 0, 'evaluados': 0, 'pendientes': [], 'promedio': None, 'promedio_anterior': None, 'niveles': {}, 'porEmpresa': [], 'mejor': None, 'menor': None, 'con_brechas': 0, 'kpis_bajo_meta': 0}, 'competencias': [], 'ranking': [], 'plan_mejora': [], 'pendientes': [], 'sede': 'OLMOS'}
         if E360G['modo'] == 'rechazo': return {'success': False, 'error': 'Sin permisos: solo administradores pueden eliminar evaluaciones'}
         if acc == 'saveEvaluacion360': return {'success': True, 'id': 'EVA-1', 'accion': 'creada', 'periodo': '2026-09', 'fuente': 'azure'}
         return {'success': True, 'mensaje': 'Evaluación archivada correctamente', 'fuente': 'azure'}
@@ -243,6 +246,7 @@ def resp_azure(url, post=''):
         return {'success': True, 'total': 2, 'data': [
             {'id': 1, 'nro': 500, 'dni': '11111111', 'nombre': 'A', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'},
             {'id': 2, 'nro': 500, 'dni': '22222222', 'nombre': 'B', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'}]}
+    if '/api/inf/getInformesIntegrales' in url and SEDEP['e360'] == 'OLMOS': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_INF_V1
     if '/api/alm/getAlmuerzos' in url:   # _SEDE_ALM_V1
         if SEDEP['alm'] == 'OLMOS': return {'success': True, 'colaboradores': [], 'fuente': 'azure', 'sede': 'OLMOS'}
         if SEDEP['alm'] == 'error': return {'success': False, 'sin_sede': True, 'error': 'No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.', 'colaboradores': []}
@@ -321,6 +325,7 @@ def enrutar(route):
             return route.fulfill(status=200, body=json.dumps({'success': True, 'encontrados': 0, 'trabajadores': [], 'otra_sede': True, 'aviso_sede': 'No cuenta con acceso a la información de la sede Piura.'}), headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
         if '/api/e360/guardar/' in url:
             E360G['auth'].append(req.headers.get('authorization', ''))
+            E360G['sede'].append(url.split('/api/e360/guardar/')[1].split('?')[0] + ':' + req.headers.get('x-rl-sede', ''))   # _SEDE_E360_V1: con que sede se pidio cada accion
             if E360G['modo'] == 'caido':
                 E360G['llamadas'].append('caido')
                 return route.abort()
@@ -1935,6 +1940,53 @@ with sync_playwright() as pw:
     E360G['modo'] = 'ok'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiGet({action:'getEvaluaciones360', empresa:'AMBAS'}); return d && d.success; }""")
     ok('Evaluacion 360: la lista sale de Supabase y NO de Google (_LECTURAS_SB_V1)', r is True and 'getEvaluaciones360' in E360G['llamadas'] and 'getEvaluaciones360' not in RED['google'], 'azure: ' + ','.join(E360G['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    # ── _SEDE_E360_V1 y _SEDE_INF_V1 (12-dic-2026): Evaluacion 360 e Informes integrales por sede ──
+    r = pag.evaluate("() => HISTORIAL_KEY + ' || ' + (typeof window.RLSedeVista) + ' || ' + (typeof window.RLSedeModulo) + ' || ' + !!document.getElementById('e360SinSede')")
+    ok('Evaluacion 360: sin sede elegida todo sigue igual (misma copia local, sin aviso) y la pagina ya trae sede-vista y sede-modulo', r == 'eval360_historial || object || object || false', r)
+    SEDEP['e360'] = 'OLMOS'; E360G['sede'].clear()
+    pag.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pag.reload(wait_until='load'); pag.wait_for_timeout(3500)
+    r = pag.evaluate("""async () => { await cargarEvaluacionesAPI(); await new Promise(z => setTimeout(z, 300)); const av = document.getElementById('e360SinSede'); window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl');
+        return (av ? av.innerText.replace(/\\s+/g, ' ') : 'SIN AVISO') + ' || ' + (document.getElementById('eval_supervisor').options.length - 1) + ' || ' + HISTORIAL_KEY + ' || ' + getHistorial().length + ' || ' + (c ? c.tagName + ':' + c.value : 'sin selector'); }""")
+    ok('Evaluacion 360 por sede: con Olmos elegida pide Olmos, avisa "Aun no hay supervisores registrados para la sede Olmos", la lista de supervisores queda vacia (ni la lista fija de Piura), usa su propia copia local y muestra el selector',
+       'Aún no hay supervisores registrados para la sede Olmos' in r.split(' || ')[0] and r.split(' || ')[1] == '0' and r.split(' || ')[2] == 'eval360_historial_OLMOS' and r.split(' || ')[3] == '0' and r.split(' || ')[4] == 'SELECT:OLMOS' and 'getEvaluaciones360:OLMOS' in E360G['sede'] and 'getEvaluaciones360:' not in E360G['sede'], r[:300] + ' | sede: ' + ','.join(E360G['sede'][:6]))
+    r = pag.evaluate("""() => { _supsUsuarios.push({ nombre: 'Zoila Supervisora Bomarea', empresa: '', sector: '', usuario: 'zsup', olmos: true }); poblarSelectSupervisores(); _e360AvisoSede();
+        const o = Array.from(document.getElementById('eval_supervisor').options).slice(1).map(x => x.value).join(','); const av = !!document.getElementById('e360SinSede');
+        _e360Sede = 'PIURA'; const p = getSupervisores().map(x => x.nombre); _e360Sede = 'OLMOS';
+        return o + ' || ' + av + ' || ' + (p.indexOf('ZOILA SUPERVISORA BOMAREA') < 0) + ' || ' + (p.indexOf('POOL TAMAYO RODRÍGUEZ') >= 0); }""")
+    ok('Evaluacion 360 por sede: cuando Olmos tenga usuarios, en Olmos salen solo ellos (sin aviso) y en Piura no aparecen', r == 'ZOILA SUPERVISORA BOMAREA || false || true || true', r)
+    r = pag.evaluate("""async () => { if (!document.getElementById('tbInformes')) { const t = document.createElement('table'); t.innerHTML = '<tbody id="tbInformes"></tbody>'; document.body.appendChild(t); }
+        await cargarInformesGuardados(); const v = document.getElementById('infVacio'); return v ? v.innerText : 'SIN AVISO: ' + document.getElementById('tbInformes').innerText.slice(0, 80); }""")
+    ok('Informes integrales por sede: con Olmos elegida y sin informes dice "Aun no hay informes guardados para la sede Olmos"', 'Aún no hay informes guardados para la sede Olmos' in r, r[:200])
+    r = pag.evaluate("""async () => { const sel = document.getElementById('eval_supervisor'); const n0 = sel.options.length;
+        const o = document.createElement('option'); o.value = 'PERSONA PUESTA A MANO'; o.textContent = o.value; sel.appendChild(o); sel.value = o.value;
+        await cargarEvaluacionesAPI(); await new Promise(z => setTimeout(z, 200));
+        const sigue = sel.value === 'PERSONA PUESTA A MANO'; sel.value = ''; if (o.parentNode) o.remove(); return sigue + ' || ' + (sel.options.length === n0); }""")
+    ok('Evaluacion 360 por sede: un refresco de la lista con la misma sede NO rearma "Supervisor evaluado" (no se pierde lo elegido en medio de una evaluacion)', r == 'true || true', r)
+    pa = ctx.new_page(); erra = []
+    pa.on('pageerror', lambda e: erra.append(str(e)[:300]))
+    pa.goto(BASE + 'frontend/pages/evaluacion360.html?asistente=1', wait_until='load'); pa.wait_for_timeout(2500)
+    r = pa.evaluate("""() => { const sel = document.getElementById('eval_supervisor'); const o = document.createElement('option'); o.value = 'PERSONA DEL ASISTENTE'; o.textContent = o.value; o.dataset.empresa = 'RAPEL'; sel.appendChild(o); sel.value = o.value;
+        poblarSelectSupervisores(); return sel.value + ' || ' + Array.from(sel.options).filter(x => x.value === 'PERSONA DEL ASISTENTE').length; }""")
+    ok('Evaluacion 360: en el asistente guiado, rearmar la lista no quita a la persona que el asistente puso en el formulario', r == 'PERSONA DEL ASISTENTE || 1' and not erra, r + ' | ' + '; '.join(erra[:2]))
+    pa.close()
+    po = ctx.new_page(); erro = []
+    po.on('pageerror', lambda e: erro.append(str(e)[:300]))
+    po.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(dict(USUARIO, usuario='zolmos', empresa='BOMAREA'))) + '); sessionStorage.removeItem("rl_sede_vista"); localStorage.setItem("eval360_historial", ' + json.dumps(json.dumps([{'id': 'P1', 'supervisor': 'Pool Tamayo Rodríguez', 'periodo': '2026-06', 'porcentaje': 70}])) + ');')
+    po.goto(BASE + 'frontend/pages/evaluacion360.html', wait_until='load'); po.wait_for_timeout(2500)
+    r = po.evaluate("() => HISTORIAL_KEY + ' || ' + getHistorial().length + ' || ' + JSON.parse(localStorage.getItem('eval360_historial') || '[]').length + ' || ' + /TAMAYO/i.test(document.getElementById('tbRanking').innerText)")
+    ok('Evaluacion 360 por sede: un usuario de Olmos no lee la copia local que dejo en el equipo alguien de Piura (usa la suya, vacia, y no pisa la otra)', r == 'eval360_historial_OLMOS || 0 || 1 || false' and not erro, r + ' | ' + '; '.join(erro[:2]))
+    po.evaluate("() => { localStorage.removeItem('eval360_historial'); }"); po.close()
+    pi = ctx.new_page(); erri = []
+    pi.on('pageerror', lambda e: erri.append(str(e)[:300]))
+    pi.add_init_script("sessionStorage.setItem('rl_sede_vista', 'OLMOS');"); E360G['sede'].clear()
+    pi.goto(BASE + 'frontend/pages/e360-informe.html', wait_until='load'); pi.wait_for_timeout(2500)
+    r = pi.evaluate("() => (document.getElementById('sub').textContent || '') + ' || ' + (document.getElementById('infSinSede') ? document.getElementById('infSinSede').innerText : 'SIN AVISO') + ' || ' + (typeof window.RLSedeVista)")
+    ok('Informe gerencial 360 por sede: con Olmos elegida pide Olmos, el encabezado dice "Sede Olmos" y avisa que aun no hay supervisores ni asistentes de esa sede (sin error)',
+       r.split(' || ')[0].startswith('Sede Olmos · Periodo ') and 'Aún no hay supervisores ni asistentes registrados para la sede Olmos' in r.split(' || ')[1] and r.endswith('object') and E360G['sede'] == ['e360Reporte:OLMOS'] and not erri, r[:300] + ' | sede: ' + ','.join(E360G['sede'][:4]) + ' | ' + '; '.join(erri[:2]))
+    pi.close()
+    SEDEP['e360'] = None
+    pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
