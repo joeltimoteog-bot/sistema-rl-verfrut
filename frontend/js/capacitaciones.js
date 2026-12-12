@@ -188,6 +188,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const now = new Date();
   sv('capFecha', _hoyLimaCap(now));   /* _CAP_HOY_LIMA_V1: antes toISOString (UTC) -> despues de las 7 p.m. salia el dia siguiente */
   sv('capHoraInicio', now.toTimeString().slice(0, 5));
+  /* _CAP_HORA_AUTO_V1 (11-dic-2026): la hora de termino se pone sola (inicio + 2 horas) y el total se calcula; si se escribe a mano, manda lo escrito */
+  try {
+    const _hi = document.getElementById('capHoraInicio'), _ht = document.getElementById('capHoraTermino');
+    if (_hi && _ht && !_hi._capAuto) {
+      _hi._capAuto = true;
+      _hi.addEventListener('input', _capTerminoAuto);
+      _ht.addEventListener('input', () => { delete _ht.dataset.auto; });
+    }
+    if (_ht && !_ht.value) _capTerminoAuto();
+  } catch (e) {}
 
   // Feedback visual en checkboxes de tipo
   document.querySelectorAll('#capTipoGroup .check-item input[type=checkbox]').forEach(cb => {
@@ -566,8 +576,21 @@ function capAbrirEditar(c, alTerminar) {
   document.body.appendChild(d);
   const al = document.getElementById('edAlerta');
   const aviso = (m, ok) => { al.innerHTML = '<div style="background:' + (ok ? '#dcfce7' : '#fef2f2') + ';border:1.5px solid ' + (ok ? '#86efac' : '#fecaca') + ';color:' + (ok ? '#166534' : '#dc2626') + ';border-radius:8px;padding:8px 11px;font-size:12.5px">' + m + '</div>'; };
-  document.getElementById('edCancelar').onclick = () => d.remove();
-  d.onclick = e => { if (e.target === d) d.remove(); };
+  let guardado = false;
+  const cerrar = () => { d.remove(); if (guardado && typeof alTerminar === 'function') alTerminar(); };
+  document.getElementById('edCancelar').onclick = cerrar;
+  d.onclick = e => { if (e.target === d) cerrar(); };
+  /* _CAP_HORA_AUTO_V1: al cambiar la hora de inicio, la de termino se mueve sola (misma duracion; 2 horas si no tenia) y el total se recalcula */
+  try {
+    const eI = document.getElementById('ed_horaInicio'), eF = document.getElementById('ed_horaFin'), eT = document.getElementById('ed_totalHoras');
+    const a0 = _capMin(ini.horaInicio), b0 = _capMin(ini.horaFin), dur = (a0 != null && b0 != null && b0 > a0) ? b0 - a0 : CAP_DURACION_MIN;
+    let finManual = false;
+    const total = () => { const a = _capMin(eI.value), b = _capMin(eF.value); if (eT && a != null && b != null && b > a) eT.value = ((b - a) / 60).toFixed(1); };
+    if (eI && eF) {
+      eI.addEventListener('input', () => { if (!finManual && eI.value) eF.value = _capSumarMin(eI.value, dur); total(); });
+      eF.addEventListener('input', () => { finManual = true; total(); });
+    }
+  } catch (e) {}
   document.getElementById('edGuardar').onclick = async () => {
     const cambios = {};
     _CAP_CAMPOS_ED.forEach(f => {
@@ -585,8 +608,18 @@ function capAbrirEditar(c, alTerminar) {
     try {
       const r = await apiPost({ action: 'editarCapacitacion', idCapacitacion: c.id, cambios: cambios, usuario: USER.usuario, rol: USER.rol });
       if (!r || !r.success) { aviso((r && r.error) || 'No se pudo guardar'); btn.disabled = false; btn.textContent = '💾 Guardar cambios'; return; }
-      aviso('✔ Cambios guardados (' + Object.keys(cambios).length + ' dato(s)).', true);
-      setTimeout(() => { d.remove(); if (typeof mostrarFeedback === 'function') mostrarFeedback('ok', '✅ Capacitación corregida. Si necesitas el PDF, usa "Regenerar formato".'); if (typeof alTerminar === 'function') alTerminar(); }, 800);
+      /* _CAP_EDITAR_PDF_V1 (11-dic-2026): tras guardar, queda a un clic el formato R-SC-01 con los datos corregidos */
+      guardado = true;
+      Object.keys(cambios).forEach(k => { c[k === 'totalHoras' ? 'horas' : k] = cambios[k]; });
+      const nAs = r.asistentesActualizados ? ' Se actualizaron ' + r.asistentesActualizados + ' asistente(s).' : '';
+      aviso('✔ Cambios guardados (' + Object.keys(cambios).length + ' dato(s)).' + nAs, true);
+      if (typeof mostrarFeedback === 'function') mostrarFeedback('ok', '✅ Capacitación corregida.');
+      btn.disabled = false; btn.id = 'edGenerar'; btn.textContent = '📄 Generar formato actualizado';
+      document.getElementById('edCancelar').textContent = 'Cerrar';
+      btn.onclick = async () => {
+        d.remove();
+        try { await _capRegenDesdeLista(c); } finally { if (typeof alTerminar === 'function') alTerminar(); }
+      };
     } catch (e) {
       aviso('Error de conexión: ' + e.message); btn.disabled = false; btn.textContent = '💾 Guardar cambios';
     }
@@ -1203,6 +1236,21 @@ function _calcHorasDesde(hi, ht) {
   if (a.length < 2 || b.length < 2 || isNaN(a[0]) || isNaN(b[0])) return '';
   const diff = (b[0] * 60 + b[1] - (a[0] * 60 + a[1])) / 60;
   return diff > 0 ? diff.toFixed(1) : '';
+}
+
+/* _CAP_HORA_AUTO_V1 (11-dic-2026): duracion habitual de una capacitacion = 2 horas (120 minutos) */
+var CAP_DURACION_MIN = 120;
+function _capMin(hhmm) { const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function _capSumarMin(hhmm, min) {
+  const a = _capMin(hhmm); if (a == null) return '';
+  const t = (((a + min) % 1440) + 1440) % 1440, p = n => (n < 10 ? '0' : '') + n;
+  return p(Math.floor(t / 60)) + ':' + p(t % 60);
+}
+function _capTerminoAuto() {
+  const hi = document.getElementById('capHoraInicio'), ht = document.getElementById('capHoraTermino');
+  if (!hi || !ht || !hi.value) return;
+  if (!ht.value || ht.dataset.auto === '1') { ht.value = _capSumarMin(hi.value, CAP_DURACION_MIN); ht.dataset.auto = '1'; }
+  calcHoras();
 }
 
 function calcHoras() {

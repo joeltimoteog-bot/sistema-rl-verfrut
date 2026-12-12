@@ -1339,6 +1339,43 @@ with sync_playwright() as pw:
        r['pidioLista'] and r['cards'] == 2 and r['con1212'] and r['con3'] and r['vistos'][:2] == ['CAP-Y:3:completa', 'CAP-X:1212:completa'] and r['porId'] == 'CAP-Y,CAP-X', json.dumps(r, ensure_ascii=False))
     ok('Capacitaciones: si el servidor aún no conoce el modo ligero, la búsqueda sigue funcionando como antes (sin pedidos extra)',
        r['vistos'][2:] == ['CAP-Y:3:completa'] and r['viejoPedidos'] == 1, json.dumps(r, ensure_ascii=False))
+    # ── _CAP_HORA_AUTO_V1 / _CAP_EDITAR_PDF_V1 (11-dic): termino = inicio + 2 h, y formato actualizado tras corregir ──
+    r = pag.evaluate("""async () => {
+        const hi = document.getElementById('capHoraInicio'), ht = document.getElementById('capHoraTermino'), th = document.getElementById('capHoras');
+        const pon = (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
+        const h0 = [hi.value, ht.value, th.value]; ht.value = ''; ht.dataset.auto = '1';
+        pon(hi, '06:15'); const a = ht.value + '|' + th.value;
+        pon(hi, '13:40'); const b = ht.value + '|' + th.value;
+        pon(ht, '14:10'); const c = ht.value + '|' + th.value;
+        pon(hi, '13:10'); const d = ht.value + '|' + th.value;
+        hi.value = h0[0]; ht.value = h0[1]; th.value = h0[2];
+        return { a, b, c, d }; }""")
+    ok('Capacitaciones: la hora de término se pone sola (inicio + 2 horas) y el total se calcula; si se escribe a mano, se respeta',
+       r == {'a': '08:15|2.0', 'b': '15:40|2.0', 'c': '14:10|0.5', 'd': '14:10|1.0'}, json.dumps(r))
+    r = pag.evaluate("""async () => {
+        const f0 = window.fetch; const env = [];
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          if (url.indexOf('editarCapacitacion') < 0 && b.action !== 'editarCapacitacion') return f0.apply(this, arguments);
+          env.push(b); return new Response(JSON.stringify({ success: true, idCapacitacion: b.idCapacitacion, campos: Object.keys(b.cambios || {}).length, asistentesActualizados: 1212 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g0 = window._capRegenDesdeLista; const regen = []; let fin = 0;
+        const falso = async (c) => { regen.push([c.id, c.horaInicio, c.horaFin, c.horas, c.tema].join('|')); };
+        window._capRegenDesdeLista = falso; try { _capRegenDesdeLista = falso; } catch (e) {}
+        try {
+          const cap = { id: 'CAP-ED', tema: 'TEMA', fecha: '2026-10-01', horaInicio: '06:15', horaFin: '08:15', horas: '2', empresa: 'RAPEL', tipo: 'CAPACITACIÓN', creadaPor: 'jtimoteo', total: 1212, _ligera: true, asistentes: [{ dni: '1' }] };
+          capAbrirEditar(cap, () => { fin++; });
+          const pon = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
+          pon('ed_horaInicio', '07:30');
+          const auto = document.getElementById('ed_horaFin').value + '|' + document.getElementById('ed_totalHoras').value;
+          document.getElementById('edGuardar').click(); await new Promise(z => setTimeout(z, 500));
+          const bt = document.getElementById('edGenerar'), aviso = document.getElementById('edAlerta').innerText, sigueAbierto = !!document.getElementById('modalEditCapOverlay');
+          const txtBt = bt ? bt.textContent : ''; if (bt) bt.click(); await new Promise(z => setTimeout(z, 300));
+          return { auto, cambios: env[0] && env[0].cambios, aviso, sigueAbierto, txtBt, regen, fin, cerrado: !document.getElementById('modalEditCapOverlay') };
+        } finally { window.fetch = f0; window._capRegenDesdeLista = g0; try { _capRegenDesdeLista = g0; } catch (e) {} const m = document.getElementById('modalEditCapOverlay'); if (m) m.remove(); } }""")
+    ok('Capacitaciones: al corregir la hora de inicio, el término y el total se ajustan solos; tras guardar queda el botón "Generar formato actualizado" con los datos nuevos',
+       r['auto'] == '09:30|2.0' and r['cambios'] == {'horaInicio': '07:30', 'horaFin': '09:30', 'totalHoras': '2.0'} and '1212' in r['aviso'] and r['sigueAbierto'] and 'Generar formato actualizado' in r['txtBt']
+       and r['regen'] == ['CAP-ED|07:30|09:30|2.0|TEMA'] and r['fin'] == 1 and r['cerrado'], json.dumps(r, ensure_ascii=False))
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

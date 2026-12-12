@@ -13517,6 +13517,48 @@ var require_cap_guardar = __commonJS({
       q.input("o", sql.NVarChar(sql.MAX), f.otros);
       await q.query(`UPDATE ${E.tabla} SET ${sets.join(", ")}, otros = @o WHERE id_fila = @idf`);
     }
+    /* _CAP_EDITAR_BLOQUE_V1 (11-dic-2026): al corregir una capacitacion, los asistentes se actualizan EN BLOQUE.
+       Antes era una sentencia por asistente: con 1 000-3 000 personas la correccion no terminaba y no se guardaba nada.
+       Mismo resultado que fila por fila: solo cambian las columnas corregidas y "otros"; las filas que quedan con
+       los mismos valores van juntas en una sola sentencia (de 400 en 400). */
+    async function asistentesEnBloque(tx, ca, encB, ancho, claves, cambios) {
+      const idx = [];
+      claves.forEach((k) => {
+        const c = capCol(encB, CAP_EDITABLES[k][1]);
+        if (CAP_EDITABLES[k][1] && c >= 0) idx.push([k, c]);
+      });
+      if (!idx.length || !ca.length) return 0;
+      const E = TH.ESQ.cap_asistentes, grupos = new Map();
+      for (const r of ca) {
+        const cel = TH.aCeldas("cap_asistentes", r, ancho);
+        idx.forEach((x) => {
+          cel[x[1]] = comoHoja(cambios[x[0]] == null ? "" : cambios[x[0]]);
+        });
+        const f = TH.aFila("cap_asistentes", cel);
+        const firma = JSON.stringify(idx.map((x) => x[1] < E.cols.length ? f.vals[x[1]] : null)) + "|" + (f.otros == null ? "" : f.otros);
+        let g = grupos.get(firma);
+        if (!g) grupos.set(firma, g = { f, ids: [] });
+        const idf = parseInt(r.id_fila, 10);
+        if (isFinite(idf)) g.ids.push(idf);
+      }
+      let n = 0;
+      for (const g of grupos.values()) {
+        for (let i = 0; i < g.ids.length; i += 400) {
+          const ids = g.ids.slice(i, i + 400), q = tx.request(), sets = [];
+          idx.forEach((x, j) => {
+            const c = E.cols[x[1]];
+            if (!c) return;
+            q.input("v" + j, c[1] === "f" ? sql.DateTime2(3) : c[1] === "n" ? sql.Float : sql.NVarChar(parseInt(c[1].slice(1), 10)), g.f.vals[x[1]]);
+            sets.push(c[0] + " = @v" + j);
+          });
+          q.input("o", sql.NVarChar(sql.MAX), g.f.otros);
+          sets.push("otros = @o");
+          await q.query("UPDATE " + E.tabla + " SET " + sets.join(", ") + " WHERE id_fila IN (" + ids.join(", ") + ")");
+          n += ids.length;
+        }
+      }
+      return n;
+    }
     async function editar(pool, b, usuario, rol, prueba, claveOp, clave) {
       const id = String(b.idCapacitacion || "").trim(), cambios = b.cambios || {};
       const claves = Object.keys(cambios).filter((k) => CAP_EDITABLES[k]);
@@ -13559,21 +13601,7 @@ var require_cap_guardar = __commonJS({
           await reescribirFila(tx, "cap_cabeceras", r, cel);
         }
         const ca = (await tx.request().input("id", sql.NVarChar(40), id).query("SELECT * FROM dbo.Cap_Asistentes WHERE LTRIM(RTRIM(id_capacitacion)) = @id ORDER BY fila")).recordset;
-        let nA = 0;
-        for (const r of ca) {
-          const cel = TH.aCeldas("cap_asistentes", r, eb.ancho);
-          let toca = false;
-          claves.forEach((k) => {
-            const c = capCol(encB, CAP_EDITABLES[k][1]);
-            if (!CAP_EDITABLES[k][1] || c < 0) return;
-            cel[c] = comoHoja(cambios[k] == null ? "" : cambios[k]);
-            toca = true;
-          });
-          if (toca) {
-            await reescribirFila(tx, "cap_asistentes", r, cel);
-            nA++;
-          }
-        }
+        const nA = await asistentesEnBloque(tx, ca, encB, eb.ancho, claves, cambios);
         resp.asistentesActualizados = nA;
         for (const h of hist) {
           await tx.request().input("id", sql.NVarChar(40), id).input("u", sql.NVarChar(100), u || null).input("c", sql.NVarChar(60), h[0]).input("a", sql.NVarChar(1e3), h[1].slice(0, 1e3)).input("d", sql.NVarChar(1e3), h[2].slice(0, 1e3)).query("INSERT INTO dbo.Cap_Ediciones (id_capacitacion, editado_por, campo, antes, despues) VALUES (@id, @u, @c, @a, @d)");
