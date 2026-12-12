@@ -179,10 +179,13 @@ def resp_azure(url, post=''):
         acc = url.split('/api/horas/guardar/')[1].split('?')[0]
         HORASG['llamadas'].append(acc); HORASG['cuerpos'].append(post)
         if HORASG['modo'] == 'rechazo': return {'success': False, 'error': 'Solo administradores pueden registrar'}
+        if HORASG['modo'] == 'otra_sede': return {'success': False, 'otra_sede': True, 'error': 'Este registro pertenece a otra sede. No se puede modificar desde tu usuario.'}   # _SEDE_GUARDAR_V1
         return {'success': True, 'fuente': 'azure', 'id': 'H1790000000000'}
     if '/api/cap/guardar/' in url:
         acc = url.split('/api/cap/guardar/')[1].split('?')[0]
         CAPG['llamadas'].append(acc)
+        if CAPG['modo'] == 'otra_sede': return {'success': False, 'otra_sede': True, 'error': 'Este registro pertenece a otra sede. No se puede modificar desde tu usuario.'}   # _SEDE_GUARDAR_V1
+        if CAPG['modo'] == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo determinar tu sede en este momento y NO se guardó. Intenta de nuevo en unos segundos.'}
         return {'success': True, 'fuente': 'azure', 'idCapacitacion': 'CAP-AZ-1', 'registrosGuardados': 2, 'asistentes': 2}
     if '/api/cv/guardar/' in url:
         acc = url.split('/api/cv/guardar/')[1].split('?')[0]
@@ -1249,6 +1252,12 @@ with sync_playwright() as pw:
         r = pag.evaluate("""async (b) => { const d = await apiPost(b); return (d && d.fuente) + ':' + (d && d.success); }""", {'action': acc, 'usuario': 'jtimoteo', 'id': 'H1', 'nombre': 'M ' + acc})
         ok('Horas ' + acc + ': se guarda en Azure y NO por Google', r == 'azure:true' and acc not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     ok('Horas: las 6 escrituras llegaron a Azure', HORASG['llamadas'] == ['horasRegistrar', 'horasEditar', 'horasEliminar', 'horasAprobar', 'horasAgregarMotivo', 'horasEliminarMotivo'], ','.join(HORASG['llamadas']))
+    # ── _SEDE_GUARDAR_V1 (12-dic): un registro de la otra sede no se modifica; el "no" del servidor es definitivo (no va a Google) ──
+    HORASG['modo'] = 'otra_sede'; HORASG['llamadas'].clear(); RED['google'].clear()
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'horasAprobar', usuario:'jtimoteo', id:'H-OTRA-SEDE'}); await new Promise(z => setTimeout(z, 400)); return (d && d.success) + '|' + (d && d.otra_sede) + '|' + (d && d.error); }""")
+    ok('Horas por sede: aprobar un registro de la otra sede → el servidor dice que no, se muestra su aviso y NO se guarda por Google ni se reintenta',
+       r.startswith('false|true|Este registro pertenece a otra sede') and HORASG['llamadas'] == ['horasAprobar'] and 'horasAprobar' not in RED['google'] and 'cvAplicarDesdeAzure' not in RED['google'], r + ' | azure: ' + ','.join(HORASG['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    HORASG['modo'] = 'ok'
     ok('Horas: el cuerpo lleva la huella (client_id)', all('"client_id":"hr-' in c for c in HORASG['cuerpos'][-6:]), HORASG['cuerpos'][-1][:160])
     HORASG['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate("""async () => { const b = {action:'horasRegistrar', usuario:'jtimoteo', registro:{dni:'44444444', motivo:'Permiso'}}; await apiPost(Object.assign({}, b)); await new Promise(z => setTimeout(z, 3300)); await apiPost(Object.assign({}, b)); return 'ok'; }""")
@@ -1295,6 +1304,16 @@ with sync_playwright() as pw:
     CAPG['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiPost({action:'duplicarCapacitacion', idCapacitacion:'CAP-1', tituloNuevo:'Otro titulo'}); return d && d.success ? 'OK' : 'ERROR ' + (d && (d.error || d.message)); }""")
     ok('Duplicar capacitacion: con Supabase caido NO se hace por Google y avisa', 'NO se guard' in r and 'duplicarCapacitacion' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    CAPG['modo'] = 'ok'
+    # ── _SEDE_GUARDAR_V1 (12-dic): capacitacion de la otra sede: el aviso del servidor llega tal cual, sin reintento y sin Google ──
+    CAPG['modo'] = 'otra_sede'; CAPG['llamadas'].clear(); RED['google'].clear()
+    r = pag.evaluate("""async () => { const t0 = Date.now(); const d = await apiPost({action:'editarCapacitacion', idCapacitacion:'CAP-OTRA-SEDE', cambios:{tema:'X'}}); await new Promise(z => setTimeout(z, 400)); return (d && d.success) + '|' + (d && d.otra_sede) + '|' + (d && d.error) + '|' + (Date.now() - t0 < 1900); }""")
+    ok('Capacitaciones por sede: editar una capacitación de la otra sede → se muestra el aviso del servidor (no el genérico), un solo pedido, nada por Google',
+       r.startswith('false|true|Este registro pertenece a otra sede') and r.endswith('|true') and CAPG['llamadas'] == ['editarCapacitacion'] and 'editarCapacitacion' not in RED['google'] and 'cvAplicarDesdeAzure' not in RED['google'], r + ' | azure: ' + ','.join(CAPG['llamadas']) + ' | google: ' + ','.join(RED['google']))
+    CAPG['modo'] = 'sin_sede'; CAPG['llamadas'].clear(); RED['google'].clear()
+    r = pag.evaluate("""async () => { const d = await apiPost({action:'guardarCapacitacion', actividad:{idCapacitacion:'CAP-SIN-SEDE', tema:'X', empresa:'RAPEL'}, asistentes:[{dni:'2'}]}); await new Promise(z => setTimeout(z, 400)); return (d && d.success) + '|' + (d && d.error); }""")
+    ok('Capacitaciones por sede: si el servidor no puede comprobar la sede, avisa que NO se guardó y no va a Google',
+       r.startswith('false|No se pudo determinar tu sede') and CAPG['llamadas'] == ['guardarCapacitacion'] and 'guardarCapacitacion' not in RED['google'], r + ' | azure: ' + ','.join(CAPG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     CAPG['modo'] = 'ok'
     # ── _CAP_MASIVO_V2 (11-dic): 1600 asistentes en lotes, todos con firma, fecha de la capacitacion en la firma ──
     r = pag.evaluate("""async () => {

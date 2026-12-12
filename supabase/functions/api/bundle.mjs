@@ -11971,6 +11971,39 @@ var require_sede = __commonJS({
   }
 });
 
+// shared/sede-guardar.js
+var require_sede_guardar = __commonJS({
+  "shared/sede-guardar.js"(exports, module) {
+    "use strict";
+    /* _SEDE_GUARDAR_V1 (12-dic-2026, decision de Joel: "todos los modulos deben separar por sede") — sede en las ESCRITURAS.
+       Regla de siempre (shared/sede.js): un registro es de Olmos si su empresa es de Olmos o lo registro un usuario de Olmos.
+       · Usuario de una sola sede: no modifica, elimina ni aprueba registros de la otra, ni registra para una empresa de la otra.
+       · Quien ve las dos sedes (jtimoteo y alcance GENERAL) y las llamadas internas sin usuario: sin restriccion.
+       · Si la sede no se puede comprobar: no se guarda.
+       Las respuestas van con estado 200 y success:false: es una respuesta definitiva, la pantalla no la reintenta por Google.
+       Apagar todo el filtro de sedes (emergencia): secreto SEDE_FILTRO=off. */
+    var SD = require_sede();
+    var COLS = { empresa: "empresa", fundo: null, usuario: "usuario", supervisor: null };
+    var NOMBRE = { OLMOS: "Olmos", PIURA: "Piura" };
+    var TXT = (v) => v && typeof v === "object" && typeof v.$s === "string" ? v.$s : v == null ? "" : String(v);
+    /* sede verdadera del usuario: null = ve las dos (sin restriccion). Lanza si no se puede comprobar. */
+    async function de(pool, usuario) {
+      const u = String(usuario == null ? "" : usuario).trim().toLowerCase();
+      const modo = await SD.modoReal(pool, u ? { usuario: u } : null);
+      if (modo === "TODO") return null;
+      if (modo !== "OLMOS" && modo !== "PIURA") throw new Error("sede desconocida: " + modo);
+      return { modo, o: await SD.olmos(pool) };
+    }
+    var sedeRegistro = (sd, empresa, usuario) => SD.esOlmos({ empresa: TXT(empresa), usuario: TXT(usuario) }, sd.o, COLS) ? "OLMOS" : "PIURA";
+    var ajeno = (sd, empresa, usuario) => !!sd && sedeRegistro(sd, empresa, usuario) !== sd.modo;
+    var otra = (sd) => sd.modo === "OLMOS" ? "PIURA" : "OLMOS";
+    var rechazo = () => ({ success: false, otra_sede: true, error: SD.MSG_OTRA_SEDE });
+    var noRegistra = (sd) => ({ success: false, otra_sede: true, error: "No puedes registrar para la sede " + NOMBRE[otra(sd)] + " desde tu usuario." });
+    var sinSede = () => ({ success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento y NO se guardó. Intenta de nuevo en unos segundos." });
+    module.exports = { de, sedeRegistro, ajeno, rechazo, noRegistra, sinSede };
+  }
+});
+
 // shared/modulos-guard.js
 var require_modulos_guard = __commonJS({
   "shared/modulos-guard.js"(exports, module) {
@@ -69248,6 +69281,25 @@ var require_cap_firmas = __commonJS({
         }
         const pool = await getPool();
         await asegurar(pool);
+        /* _SEDE_GUARDAR_V1 (12-dic-2026): las firmas de una capacitacion de la otra sede no se entregan ni se guardan.
+           Si la capacitacion aun no esta en la tabla (recien creada o de otro sistema) se sigue como siempre. */
+        if (accion === "listar" || accion === "guardar") {
+          const SG = require_sede_guardar();
+          try {
+            const sdG = await SG.de(pool, authUser && authUser.usuario);
+            if (sdG) {
+              const cG = (await pool.request().input("id", sql.NVarChar(40), id.slice(0, 40)).query("SELECT * FROM dbo.Cap_Cabeceras WHERE LTRIM(RTRIM(id_capacitacion)) = @id ORDER BY fila")).recordset;
+              if (cG.length && SG.ajeno(sdG, cG[0].empresa, cG[0].creada_por)) {
+                context.res = { status: 200, body: accion === "listar" ? { success: true, idCapacitacion: id, firmas: [], otra_sede: true } : SG.rechazo() };
+                return;
+              }
+            }
+          } catch (eS) {
+            context.log.error("[cap-firmas] sede: " + eS.message);
+            context.res = { status: 200, body: SG.sinSede() };
+            return;
+          }
+        }
         if (accion === "listar") {
           const r = await pool.request().input("id", sql.NVarChar(60), id).query("SELECT dni, codigo, nombre, fecha_firma, metodo, registrado_por FROM dbo.Cap_Firmas WHERE id_capacitacion = @id");
           context.res = { status: 200, body: { success: true, idCapacitacion: id, firmas: r.recordset.map((x) => ({ dni: x.dni, codigo: x.codigo || "", nombre: x.nombre || "", fecha: x.fecha_firma ? new Date(x.fecha_firma).toISOString() : "", metodo: x.metodo || "", por: x.registrado_por || "" })) } };
@@ -69317,6 +69369,30 @@ var require_cap_guardar2 = __commonJS({
         if (!await C.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        /* _SEDE_GUARDAR_V1 (12-dic-2026): guardar, reutilizar, editar y eliminar respetan la sede del usuario (shared/sede-guardar.js) */
+        {
+          const SG = require_sede_guardar(), bG = req.body || {};
+          try {
+            const sdG = await SG.de(pool, t.usuario);
+            if (sdG && accion === "guardarCapacitacion") {
+              if (SG.ajeno(sdG, bG.actividad && bG.actividad.empresa, String(t.usuario))) {
+                context.res = { status: 200, body: SG.noRegistra(sdG) };
+                return;
+              }
+            } else if (sdG) {
+              const idG = String(bG.idCapacitacion == null ? "" : bG.idCapacitacion).trim().slice(0, 40);
+              const cG = idG ? (await pool.request().input("id", require_db().sql.NVarChar(40), idG).query("SELECT * FROM dbo.Cap_Cabeceras WHERE LTRIM(RTRIM(id_capacitacion)) = @id ORDER BY fila")).recordset : [];
+              if (cG.length && SG.ajeno(sdG, cG[0].empresa, cG[0].creada_por)) {
+                context.res = { status: 200, body: SG.rechazo() };
+                return;
+              }
+            }
+          } catch (eS) {
+            context.log.error("[cap-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SG.sinSede() };
+            return;
+          }
         }
         const r = await C.ejecutar(pool, accion, req.body || {}, t.usuario, t.rol, false);
         context.res = { status: r.status, body: r.body };
@@ -78801,6 +78877,32 @@ var require_horas_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        /* _SEDE_GUARDAR_V1 (12-dic-2026): registrar, editar, eliminar y aprobar respetan la sede del usuario (shared/sede-guardar.js).
+           Recalcular jornada es solo de jtimoteo y los motivos son una lista comun: no llevan sede. */
+        if (accion === "horasRegistrar" || accion === "horasEditar" || accion === "horasEliminar" || accion === "horasAprobar") {
+          const SG = require_sede_guardar(), bG = req.body || {};
+          let sdG = null;
+          try {
+            sdG = await SG.de(pool, t.usuario);
+            if (sdG && accion === "horasRegistrar") {
+              if (SG.ajeno(sdG, bG.registro && bG.registro.empresa, String(t.usuario))) {
+                context.res = { status: 200, body: SG.noRegistra(sdG) };
+                return;
+              }
+            } else if (sdG) {
+              const idG = String(bG.id == null ? "" : bG.id).trim();
+              const rG = idG ? (await pool.request().input("id", require_db().sql.NVarChar(40), idG).query("SELECT * FROM dbo.Horas_Registros WHERE LTRIM(RTRIM(id)) = @id ORDER BY fila")).recordset : [];
+              if (rG.length && SG.ajeno(sdG, rG[0].empresa, rG[0].registrado_por)) {
+                context.res = { status: 200, body: SG.rechazo() };
+                return;
+              }
+            }
+          } catch (eS) {
+            context.log.error("[horas-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SG.sinSede() };
+            return;
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };

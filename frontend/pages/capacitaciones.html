@@ -714,9 +714,12 @@ h3{font-size:16px !important}
         } catch (e) { r = null; }
         clearTimeout(reloj);
         if (r && r.status === 200 && r.j && r.j.success) break;
+        if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede)) break;   /* _SEDE_GUARDAR_V1: respuesta definitiva del servidor */
         if (r && [400, 401, 403, 404, 503].indexOf(r.status) >= 0) break;
         if (intento < 2) await new Promise(function (z) { setTimeout(z, 1500); });
       }
+      /* _SEDE_GUARDAR_V1 (12-dic-2026): el registro es de la otra sede (o no se pudo comprobar la sede): el servidor ya dijo que no; se muestra su aviso tal cual */
+      if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede)) { console.warn('[_SEDE_GUARDAR_V1] ' + b.action + ': ' + r.j.error); return r.j; }
       if (r && r.status === 200 && r.j && r.j.success) {
         try { Promise.resolve(previo.call(self, { action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {}
         console.log('[_CAP_AZURE_PRIMERO_V1] ' + b.action + ' guardado en Supabase: ' + r.j.idCapacitacion + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : ''));
