@@ -76864,6 +76864,35 @@ var require_cv_guardar_admin = __commonJS({
           if (b.id && b.error) await pool.request().input("id", sql.Int, b.id).input("e", sql.NVarChar(500), String(b.error).slice(0, 500)).query("UPDATE dbo.CV_Ops SET error = @e WHERE id = @id");
           return res(200, { success: true });
         }
+        /* _CASOS_ALERTA_SB_V1 (12-dic-2026): la alerta diaria de casos (Apps Script) anota AQUI lo que antes solo quedaba en la hoja de Google:
+           el aviso ya enviado (ultima_alerta) y, cuando el caso ya vencio, estado RETRASADO y dias de retraso.
+           alertasCasos devuelve los avisos ya enviados por N\xB0 de caso (para no repetirlos). */
+        if (accion === "alertasCasos") {
+          const r = await pool.request().query("SELECT nro, ultima_alerta FROM dbo.Casos WHERE nro IS NOT NULL AND ultima_alerta IS NOT NULL");
+          const ua = {};
+          r.recordset.forEach((x) => {
+            const t = String(x.ultima_alerta == null ? "" : x.ultima_alerta).trim();
+            if (t) ua[String(x.nro)] = ua[String(x.nro)] ? ua[String(x.nro)] + " | " + t : t;
+          });
+          return res(200, { success: true, ua });
+        }
+        if (accion === "alertaCaso") {
+          const nro = parseInt(b.nro, 10), et = String(b.etiqueta || "").toUpperCase().trim(), fecha = String(b.fecha || "").trim();
+          if (isNaN(nro) || ["PREVIO", "VENCE", "VENCIDO"].indexOf(et) < 0 || !/^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(fecha)) {
+            return res(400, { success: false, error: "Faltan nro, etiqueta (PREVIO, VENCE o VENCIDO) o fecha" });
+          }
+          const c = await pool.request().input("n", sql.Int, nro).query("SELECT ultima_alerta FROM dbo.Casos WHERE nro = @n");
+          if (!c.recordset.length) return res(404, { success: false, error: "Caso N\xB0 " + nro + " no encontrado" });
+          const ya = String(c.recordset[0].ultima_alerta == null ? "" : c.recordset[0].ultima_alerta).trim();
+          const nuevo = ya.indexOf(et + ":") >= 0 ? ya : ((ya ? ya + " | " : "") + et + ":" + fecha).slice(0, 100);
+          if (et === "VENCIDO") {
+            const dias = Math.max(0, parseInt(b.dias_retraso, 10) || 0);
+            await pool.request().input("n", sql.Int, nro).input("u", sql.NVarChar(100), nuevo).input("e", sql.NVarChar(50), "RETRASADO").input("d", sql.Float, dias).query("UPDATE dbo.Casos SET ultima_alerta = @u, estado = @e, dias_retraso = @d WHERE nro = @n");
+            return res(200, { success: true, nro, ultima_alerta: nuevo, estado: "RETRASADO", dias_retraso: dias });
+          }
+          await pool.request().input("n", sql.Int, nro).input("u", sql.NVarChar(100), nuevo).query("UPDATE dbo.Casos SET ultima_alerta = @u WHERE nro = @n");
+          return res(200, { success: true, nro, ultima_alerta: nuevo });
+        }
         if (accion === "capEncender") {
           await ponerEstado(pool, "cap_azure_primero", "1");
           return res(200, { success: true, encendido: true });
@@ -84492,16 +84521,23 @@ var require_tablas_cv2 = __commonJS({
         if (accion === "cargar" && req.method === "POST") {
           const filas = (req.body || {}).filas;
           if (!Array.isArray(filas)) return res(400, { success: false, error: "Faltan filas" });
+          /* _TABLAS_SIN_RECARGA_V1 (12-dic-2026): con Supabase como base (azure_primero = 1) los casos y visitas se guardan y se editan AQUI;
+             la hoja de Google es solo una copia. Recargar la tabla desde la hoja podia devolver un dato antiguo (una edicion que no llego
+             a la hoja) o fallar por una celda mal escrita. En ese modo este pedido ya NO toca la tabla y responde bien (Google no reintenta).
+             Las marcas de la alerta diaria llegan por mantenimiento/cv/alertaCaso. Volver a recargar desde la hoja: CV_Estado 'tablas_recarga' = 'on'. */
+          const est = {};
+          (await pool.request().query("SELECT clave, valor FROM dbo.CV_Estado WHERE clave IN ('azure_primero', 'tablas_guardia', 'tablas_recarga')")).recordset.forEach((x) => {
+            est[x.clave] = x.valor;
+          });
+          if (est.azure_primero === "1" && est.tablas_recarga !== "on") {
+            return res(200, { success: true, tabla: T, cargados: 0, omitida: true, motivo: "Supabase es la base: la tabla no se recarga desde la hoja" });
+          }
           const { T: carga, problemas } = TC.armarCarga(tipo, filas);
           if (problemas.length) return res(400, { success: false, error: problemas.length + " celda(s) no caben en su columna: no se cargo nada", problemas: problemas.slice(0, 60) });
           /* _TABLAS_NO_BORRAR_V1 (11-dic-2026): con Supabase como base (azure_primero = 1) los casos y visitas se guardan primero AQUI.
              Esta carga borra la tabla y la vuelve a llenar con la hoja: si a la hoja le falta un registro (la copia no llego, o dos
              guardados seguidos), lo borraria de Supabase. Ahora, si la hoja no trae algun N\xB0 que la tabla si tiene, NO se recarga.
              Apagar: CV_Estado clave 'tablas_guardia' = 'off'. */
-          const est = {};
-          (await pool.request().query("SELECT clave, valor FROM dbo.CV_Estado WHERE clave IN ('azure_primero', 'tablas_guardia')")).recordset.forEach((x) => {
-            est[x.clave] = x.valor;
-          });
           if (est.azure_primero === "1" && est.tablas_guardia !== "off") {
             const enTabla = (await pool.request().query(`SELECT nro FROM ${T} WHERE nro IS NOT NULL`)).recordset.map((x) => x.nro);
             const faltan = TC.faltantes(tipo, filas, enTabla);
