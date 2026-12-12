@@ -79466,7 +79466,10 @@ var require_inv_eventos = __commonJS({
        La sede sale del usuario (regla de siempre, shared/sede.js); quien ve las dos (jtimoteo y alcance GENERAL) elige a cual
        entra y todo lo que registra va a esa sede. El evento anterior (0) es de Piura. Sectores de Olmos = sus 5 empresas.
        Las listas de responsables y de quien autoriza son los usuarios activos del sistema de esa sede (y los que ven las dos);
-       la pantalla deja escribir otro nombre. */
+       la pantalla deja escribir otro nombre.
+       _INV_CASILLAS_V1 (12-dic-2026, decision de Joel): cada parte del modulo se da por separado en Acceso a Modulos (casillas
+       inv_recepcion, inv_armar, inv_entrega, inv_reporte, inv_cierre, inv_config). Solo lo marcado: sin la casilla, esa accion
+       responde 403 y su detalle no se entrega. jtimoteo tiene todas. La pestana Evento (stock y cuenta por dia) la ve quien entra al modulo. */
     var DUENO = "jtimoteo";
     var SEDES = ["PIURA", "OLMOS"];
     var SEDE_NOMBRE = { PIURA: "Piura", OLMOS: "Olmos" };
@@ -79487,14 +79490,21 @@ var require_inv_eventos = __commonJS({
     var no = (m) => { throw new Aviso(m); };
     var SI = (v) => v === true || v === 1 || low(v) === "1" || low(v) === "true";
 
-    async function puedeConfig(q, usuario) {
-      const u = low(usuario);
-      if (!u) return false;
-      if (u === DUENO) return true;
+    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config"];
+    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración" };
+    /* que parte del modulo pide cada accion */
+    var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", armar: "armar", armadoAnular: "armar", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
+      cierreGuardar: "cierre", cierreAnular: "cierre", eventoGuardar: "config", eventoCerrar: "config", eventoReabrir: "config", recetaGuardar: "config", jornadaReabrir: "config" };
+    /* casillas del usuario (inv_<parte> en rl.permisosmodulos). Si no se pueden leer, no se da ninguna. */
+    async function permisosDe(q, usuario) {
+      const u = low(usuario), P = {};
+      PARTES.forEach((k) => { P[k] = u === DUENO; });
+      if (!u || u === DUENO) return P;
       try {
-        const r = await q.query("SELECT permitido FROM rl.permisosmodulos WHERE lower(btrim(usuario::text)) = $1 AND modulo::text = 'inv_config'", [u]);
-        return !!(r.rows.length && SI(r.rows[0].permitido));
-      } catch (e) { return false; }
+        const r = await q.query("SELECT lower(btrim(modulo::text)) AS m, permitido FROM rl.permisosmodulos WHERE lower(btrim(usuario::text)) = $1 AND lower(btrim(modulo::text)) LIKE 'inv\\_%'", [u]);
+        r.rows.forEach((x) => { const k = String(x.m).slice(4); if (PARTES.indexOf(k) >= 0) P[k] = SI(x.permitido); });
+      } catch (e) { PARTES.forEach((k) => { P[k] = false; }); }
+      return P;
     }
     async function evento(q, id) {
       const r = await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado, sede FROM rl.inve_eventos WHERE id = $1", [id]);
@@ -79569,13 +79579,13 @@ var require_inv_eventos = __commonJS({
       return out.sort((a, b2) => a.localeCompare(b2, "es"));
     }
     async function estado(q, b, usuario, real) {
-      const config = await puedeConfig(q, usuario), sede = sedeDe(real, b), puedeElegir = SEDES.indexOf(real) < 0;
-      if (!sede) return { success: true, elegirSede: true, sede: "", puedeElegir, config, eventos: [], evento: null, sectores: [], responsables: [] };
+      const permisos = await permisosDe(q, usuario), config = permisos.config, sede = sedeDe(real, b), puedeElegir = SEDES.indexOf(real) < 0;
+      if (!sede) return { success: true, elegirSede: true, sede: "", puedeElegir, config, permisos, eventos: [], evento: null, sectores: [], responsables: [] };
       const evs = (await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado, sede FROM rl.inve_eventos WHERE sede = $1 ORDER BY (estado = 'ABIERTO') DESC, anio DESC, id DESC", [sede])).rows;
       for (const e of evs) { const D = await dias(q, e.id); e.armadas = D.armadas; e.entregadas = D.entregadas; e.cierres = D.cierres; e.saldo = D.saldo; }
       let id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10);
       if (isNaN(id) || !evs.some((e) => e.id === id)) { const ab = evs.find((e) => e.estado === "ABIERTO"); id = ab ? ab.id : null; }
-      const out = { success: true, sede, puedeElegir, config, eventos: evs, evento: null, sectores: [], responsables: [] };
+      const out = { success: true, sede, puedeElegir, config, permisos, eventos: evs, evento: null, sectores: [], responsables: [] };
       try {   /* sectores para marcar: Piura, los del modulo anterior; Olmos, sus 5 empresas */
         out.sectores = sede === "OLMOS" ? SECTORES_OLMOS.slice() : (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
       } catch (eL) {}
@@ -79585,15 +79595,14 @@ var require_inv_eventos = __commonJS({
       out.evento = Object.assign({}, evs.find((e) => e.id === id), {
         dias: D.filas, productos: P.lista, max_armables: P.max,
         receta: id === 0 ? [] : (await q.query("SELECT producto, cantidad::float8 AS cantidad, unidad, pedido::float8 AS pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows,
-        recepciones: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
-        armados: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
-        jornadas: id === 0 ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
-        donaciones: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
-        cierres_lista: (await q.query("SELECT id::int AS id, tipo, producto, cantidad::float8 AS cantidad, destino, detalle, autoriza, fecha::text AS fecha, usuario FROM rl.inve_cierres WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows
+        recepciones: id === 0 || !permisos.recepcion ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        armados: id === 0 || !permisos.armar ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        jornadas: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
+        donaciones: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
+        cierres_lista: !permisos.cierre ? [] : (await q.query("SELECT id::int AS id, tipo, producto, cantidad::float8 AS cantidad, destino, detalle, autoriza, fecha::text AS fecha, usuario FROM rl.inve_cierres WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows
       });
       return out;
     }
-    var CONFIG = { eventoGuardar: 1, eventoCerrar: 1, eventoReabrir: 1, recetaGuardar: 1, jornadaReabrir: 1 };
     var ACCIONES = ["estado", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
@@ -79743,7 +79752,10 @@ var require_inv_eventos = __commonJS({
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       if (real !== "TODO" && SEDES.indexOf(real) < 0) return { status: 503, body: { success: false, error: "No se pudo comprobar tu sede. Intenta de nuevo en unos segundos." } };
       if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario, real) };
-      if (CONFIG[accion] && !await puedeConfig(pg, usuario)) return { status: 403, body: { success: false, restringido: true, error: "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo." } };
+      const parte = PIDE[accion];
+      if (!parte) return { status: 404, body: { success: false, error: "Accion desconocida" } };
+      if (!(await permisosDe(pg, usuario))[parte]) return { status: 403, body: { success: false, restringido: true, parte, error: parte === "config" ? "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo."
+        : "No tienes habilitada esta parte del inventario (" + PARTE_NOMBRE[parte] + "). Si la necesitas, llama a Joel Timoteo para que te dé acceso." } };
       const c = await pg.connect();
       try {
         await c.query("BEGIN");

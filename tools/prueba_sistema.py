@@ -878,6 +878,33 @@ with sync_playwright() as pw:
     g = [u for u in RED['gurl'] if 'permisosGuardar' in u]
     ok('Acceso: si Supabase rechaza la sesion (403), el guardado NO va a la hoja y avisa', 'NO se guard' in r['r'] and not g, r['r'] + ' | hoja: ' + str(len(g)))
     ACC['modo'] = 'ok'
+    # ── _INV_CASILLAS_V1 (12-dic): las 6 partes del Inventario de canastas se marcan en Acceso a Modulos ──
+    r = pag.evaluate("""async () => {
+        if (typeof window.accesoAbrir !== 'function') return { sin: true };
+        const f0 = window.fetch; let cuerpo = null;
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u);
+          if (url.indexOf('permisosGuardar') >= 0) { try { cuerpo = JSON.parse((o && o.body) || '{}'); } catch (e) { cuerpo = { malo: String(o && o.body).slice(0, 80) }; }
+            return new Response(JSON.stringify({ success: true, usuario: 'x', total: 1, permitidos: 1, fuente: 'azure' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+          return f0.apply(this, arguments);
+        };
+        const SEIS = ['inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config'];
+        try {
+          await window.accesoAbrir(); await new Promise(z => setTimeout(z, 700));
+          const us = [...document.querySelectorAll('#ac3Lista .u')]; if (!us.length) return { sinUsuarios: true };
+          us[us.length - 1].click(); await new Promise(z => setTimeout(z, 300));
+          const ks = [...document.querySelectorAll('#ac3Pane .mod')].map(e => e.getAttribute('data-k'));
+          const i = ks.indexOf('navInventario'), seis = ks.slice(i + 1, i + 7).join(',');
+          const et = k => { const e = document.querySelector('#ac3Pane .mod[data-k="' + k + '"] .mt'); return e ? e.textContent : ''; };
+          const antes = SEIS.map(k => { const e = document.querySelector('#ac3Pane .mod[data-k="' + k + '"]'); return !!e && e.classList.contains('on'); }).join(',');
+          const b = document.querySelector('#ac3Pane .mod[data-k="inv_armar"]'); if (b) b.click();
+          const g = document.getElementById('ac3Guardar'); if (g) g.click(); await new Promise(z => setTimeout(z, 600));
+          const m = (cuerpo && cuerpo.modulos) || {};
+          return { seis, antes, armar: et('inv_armar'), config: et('inv_config'), env: SEIS.map(k => k + ':' + m[k]).join(','), objetivo: cuerpo && cuerpo.usuarioObjetivo, n: ks.length };
+        } finally { window.fetch = f0; try { document.getElementById('ac3Ov').classList.remove('on'); } catch (e) {} } }""")
+    ok('Acceso a Módulos: debajo de Inventario aparecen sus 6 partes (Recepción, Armar, Entrega del día, Reporte, Justificar el saldo, Configuración), apagadas mientras no se marquen; al marcar Armar y guardar se envían las 6 casillas (solo Armar en sí)',
+       r.get('seis') == 'inv_recepcion,inv_armar,inv_entrega,inv_reporte,inv_cierre,inv_config' and r.get('antes') == 'false,false,false,false,false,false' and 'Armar' in r.get('armar', '') and 'Configuración' in r.get('config', '')
+       and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false' and bool(r.get('objetivo')), json.dumps(r, ensure_ascii=False)[:500])
     # _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026): con Supabase caido el horario ya NO se guarda por Google
     G404['n'] = 1; RED['google'].clear(); ACC['modo'] = 'caido'   # ruta de respaldo (Google)
     r = pag.evaluate(CARRERA.replace('8000', '15000'), {'action': 'accesoHorarioGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'horario': {'usuario': 'almartinez'}})
@@ -1639,6 +1666,54 @@ with sync_playwright() as pw:
     ok('Inventario por sede: «Cambiar de sede» vuelve a preguntar; en Piura se ven sus eventos y las pestañas de lo anterior; quien es de una sola sede ve su sede sin botón para cambiar',
        r.get('vuelve') and 'Sede Piura' in p_.get('chip', '') and p_.get('viejas') == 'false,false' and 'Sede Piura' in p_.get('titulo', '') and p_.get('eventos') == 'Canasta navideña 2026'
        and 'Sede Piura' in r.get('fijo', {}).get('chip', '') and r['fijo'].get('cambiar') is False, json.dumps([r.get('vuelve'), p_, r.get('fijo')], ensure_ascii=False)[:400])
+    # ── _INV_CASILLAS_V1 (12-dic): cada parte del inventario se ve solo si el usuario la tiene marcada ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.puede) return { sin: true };
+        const f0 = window.fetch; let PERM = {}; let r403 = false;
+        const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const E5 = { id: 5, titulo: 'Canasta navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 100, entregadas: 60, cierres: 0, saldo: 40 };
+        const E0 = { id: 0, titulo: 'Día del Trabajo', anio: 2026, tipo: 'BOLSA', estado: 'ANTERIOR', armadas: 3656, entregadas: 3447, cierres: 0, saldo: 209 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: !!PERM.config, permisos: Object.assign({ recepcion: false, armar: false, entrega: false, reporte: false, cierre: false, config: false }, PERM), eventos: [E5, E0], sectores: ['El Papayo'], responsables: ['Ana'],
+          evento: Object.assign({}, E5, { dias: [{ fecha: hoy, saldo_anterior: 0, armadas: 100, stock_dia: 100, lista: 50, tickets: 10, donaciones: 0, entregadas: 60, cierres: 0, saldo: 40 }],
+            productos: [{ producto: 'Panetón', unidad: 'unidad', por_canasta: 1, pedido: null, recibido: 500, usado: 100, salidas: 0, stock: 400, falta: null, alcanza: 400, en_receta: true }], max_armables: 400,
+            receta: [{ producto: 'Panetón', cantidad: 1, unidad: 'unidad', pedido: null }], recepciones: [], armados: [], jornadas: PERM.entrega || PERM.reporte ? [{ fecha: hoy, lista: 50, tickets: 10, sectores: 'El Papayo', responsable: 'Ana', subresponsable: '', autoriza: 'Ana', cerrado: false }] : [], donaciones: [], cierres_lista: [] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0];
+          if (acc !== 'estado' && r403) return new Response(JSON.stringify({ success: false, restringido: true, parte: 'armar', error: 'No tienes habilitada esta parte del inventario (Armar). Si la necesitas, llama a Joel Timoteo para que te dé acceso.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify(acc === 'estado' ? est() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), vis = id => { const e = g(id); return !!e && e.style.display !== 'none'; };
+        const tabs = () => ['inicio', 'recepcion', 'armar', 'entrega', 'config'].filter(t => vis('evBtn-' + t)).join(',');
+        const pon = async p => { PERM = p; await window._invEv.cargar(5); };
+        try {
+          try { sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {}
+          window._invEv.ir('recepcion'); await pon({});
+          const ini = (g('tab-ev-inicio').innerText || '').replace(/\\s+/g, ' ');
+          const nada = { tabs: tabs(), enInicio: window._invEv.S.tab, stock: /Panetón/.test(ini) && /Cuenta por día/i.test(ini), cierre: !!g('evCierre') || !!g('ciAbrir'), justificar: !!document.querySelector('#tab-ev-inicio .ev-ir'), alerta209: /209/.test(ini) };
+          window._invEv.ir('config'); nada.config = /restringida/i.test(g('tab-ev-config').innerText) && !g('cfTit');
+          await pon({ armar: true }); const arma = { tabs: tabs() }; window._invEv.ir('armar'); arma.form = !!g('arCant') && !!g('arBtn');
+          r403 = true; const ac0 = window.appConfirm; window.appConfirm = async () => true; g('arCant').value = '5'; g('arCant').dispatchEvent(new Event('input', { bubbles: true })); g('arBtn').click(); await new Promise(z => setTimeout(z, 400)); arma.aviso = (g('evAl-arm') || {}).innerText || ''; r403 = false; window.appConfirm = ac0;
+          await pon({ reporte: true }); window._invEv.ir('entrega');
+          const rep = { tabs: tabs(), pdf: !!g('enPdf'), bloqueado: !!g('enLista') && g('enLista').disabled, guardar: !!g('enBtn'), donar: !!g('doBtn'), nota: /Solo consulta/.test(g('tab-ev-entrega').innerText) };
+          await pon({ entrega: true }); window._invEv.ir('entrega');
+          const ent = { tabs: tabs(), pdf: !!g('enPdf'), editable: !!g('enLista') && !g('enLista').disabled, guardar: !!g('enBtn'), donar: !!g('doBtn'), cerrar: !!g('enCerrar') };
+          await pon({ cierre: true }); window._invEv.ir('inicio');
+          const cie = { tabs: tabs(), cierre: !!g('evCierre'), justificar: !!document.querySelector('#tab-ev-inicio .ev-ir') };
+          await pon({ recepcion: true, armar: true, entrega: true, reporte: true, cierre: true, config: true }); window._invEv.ir('config');
+          const todo = { tabs: tabs(), config: !!g('cfTit') };
+          return { nada, arma, rep, ent, cie, todo };
+        } finally { window.fetch = f0; } }""")
+    n_, a_, rp_, e_, c_, t_ = [r.get(k) or {} for k in ('nada', 'arma', 'rep', 'ent', 'cie', 'todo')]
+    ok('Inventario por casillas: con el módulo pero sin ninguna parte marcada solo se ven Evento (stock y cuenta por día, sin el cierre ni el botón de justificar) y Configuración con el aviso de restringido; si estaba en otra pestaña vuelve a Evento',
+       n_.get('tabs') == 'inicio,config' and n_.get('enInicio') == 'inicio' and n_.get('stock') and n_.get('cierre') is False and n_.get('justificar') is False and n_.get('alerta209') and n_.get('config'), json.dumps(n_, ensure_ascii=False))
+    ok('Inventario por casillas: solo Armar → aparece la pestaña Armar con su formulario y ninguna otra de registro; si el servidor rechaza, se muestra su aviso (llamar a Joel Timoteo)',
+       a_.get('tabs') == 'inicio,armar,config' and a_.get('form') and 'Joel Timoteo' in a_.get('aviso', ''), json.dumps(a_, ensure_ascii=False))
+    ok('Inventario por casillas: solo Reporte del día → ve la entrega en consulta con el botón del PDF, sin guardar ni donaciones; solo Entrega del día → registra, dona y cierra el día, sin botón de PDF',
+       rp_.get('tabs') == 'inicio,entrega,config' and rp_.get('pdf') and rp_.get('bloqueado') and not rp_.get('guardar') and not rp_.get('donar') and rp_.get('nota')
+       and e_.get('tabs') == 'inicio,entrega,config' and not e_.get('pdf') and e_.get('editable') and e_.get('guardar') and e_.get('donar') and e_.get('cerrar'), json.dumps([rp_, e_], ensure_ascii=False))
+    ok('Inventario por casillas: solo Justificar el saldo → aparece el cierre y el botón de justificar; con todo marcado se ven todas las pestañas y la configuración',
+       c_.get('tabs') == 'inicio,config' and c_.get('cierre') and c_.get('justificar') and t_.get('tabs') == 'inicio,recepcion,armar,entrega,config' and t_.get('config'), json.dumps([c_, t_], ensure_ascii=False))
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
