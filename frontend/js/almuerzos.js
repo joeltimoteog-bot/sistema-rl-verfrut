@@ -145,7 +145,10 @@ function limpiarNuevo(){
 /* ─────────── Cargar lista maestra (backend GAS) ───────────
    CARGA RÁPIDA: pinta al instante la última copia guardada en el navegador
    y refresca desde la hoja en segundo plano. */
-const ALM_CACHE_KEY = 'alm_cache_v1';
+/* _SEDE_ALM_V1 (12-dic-2026): la copia rapida es POR SEDE elegida (quien ve las dos sedes no debe ver, ni un instante, la lista
+   de la otra al cambiar de sede). _almSede = sede con la que respondio el servidor ('' = las dos); _almError = motivo si no entrego la lista. */
+const ALM_CACHE_KEY = 'alm_cache_v1' + (function(){ try{ var v = String(sessionStorage.getItem('rl_sede_vista') || '').toUpperCase(); return (v === 'PIURA' || v === 'OLMOS') ? '_' + v : ''; }catch(e){ return ''; } })();
+let _almSede = '', _almError = '';
 function _almCacheGet(){
   try{ const v = JSON.parse(sessionStorage.getItem(ALM_CACHE_KEY) || 'null'); return Array.isArray(v) && v.length ? v : null; }
   catch(e){ return null; }
@@ -166,6 +169,8 @@ async function cargarLista(){
   try{
     const d = await apiGet({ action:'getAlmuerzos', usuario: USER ? USER.usuario : '' });
     colaboradores = (d && d.colaboradores) ? d.colaboradores.map(_normalizar) : [];
+    _almSede = (d && (d.sede === 'OLMOS' || d.sede === 'PIURA')) ? d.sede : '';   /* _SEDE_ALM_V1 */
+    _almError = (d && d.success === false && d.error) ? String(d.error) : '';
     _almCacheSet(colaboradores);
   }catch(e){
     if(!cache){
@@ -282,7 +287,7 @@ function render(){
   actualizarResumen();
 
   if(!filas.length){
-    tbody.innerHTML = '<tr><td colspan="9" class="empty">'+(colaboradores.length?'Sin resultados con esos filtros':'No hay colaboradores en la lista')+'</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty" id="almVacio">'+(colaboradores.length?'Sin resultados con esos filtros':(_almError?esc(_almError):(_almSede?'Aún no hay colaboradores registrados para la sede '+(_almSede==='OLMOS'?'Olmos':'Piura')+'.':'No hay colaboradores en la lista')))+'</td></tr>';
     return;
   }
 

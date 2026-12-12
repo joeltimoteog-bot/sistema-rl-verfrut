@@ -13867,6 +13867,18 @@ var require_alm_guardar = __commonJS({
       return s;
     };
     var tiene = (u) => PERMITIDOS.indexOf(String(u || "").toLowerCase().trim()) >= 0;
+    /* ═══ _SEDE_ALM_V1 (12-dic-2026, decision de Joel: en Olmos solo lo de Olmos; si no hay nada, vacio) — ALMUERZOS POR SEDE ═══
+       La sede de un colaborador (lista) y de una fila de la bitacora sale SOLO de su empresa (Olmos / Bomarea / Pirona / Mosqueta /
+       Hefei / Lefkada = Olmos; lo demas = Piura): estas tablas no guardan quien registro al colaborador, y "enviado por" es un nombre.
+       · Lista: solo la sede del usuario; quien ve las dos recibe la que eligio (o las dos). La respuesta filtrada lleva "sede".
+       · Agregar / editar: un usuario de una sola sede no agrega ni edita colaboradores de la otra.
+       · Envio del dia: reemplaza SOLO las filas de hoy de la sede con la que se envia (antes borraba las de todos: el envio de
+         una sede habria borrado el de la otra). Viendo las dos sedes sin elegir, reemplaza todo el dia como siempre.
+       "sede" = { sd: sede verdadera del usuario (null si ve las dos), vista: TODO | PIURA | OLMOS }. Sin "sede" (pruebas internas): todo. */
+    var SDA = require_sede();
+    var SGA = require_sede_guardar();
+    var sedeEmp = (v) => SDA.esOlmos({ empresa: S(v) }, null, { empresa: "empresa", fundo: null, usuario: null, supervisor: null }) ? "OLMOS" : "PIURA";
+    var OTRA_SEDE_LISTA = { success: false, otra_sede: true, error: "La lista incluye personal de otra sede. Actualiza la p\xE1gina y vuelve a enviar." };
     var SIN_PERMISO = {
       getAlmuerzos: "Sin permisos para ver el programador de almuerzos",
       updateAlmuerzo: "Sin permisos para modificar el programador de almuerzos",
@@ -13892,10 +13904,11 @@ var require_alm_guardar = __commonJS({
       await tx.request().query(`DELETE FROM ${E.tabla} WHERE fila IN (${indices.map((i) => i + 1).join(",")});
     WITH x AS (SELECT fila, rn = ROW_NUMBER() OVER (ORDER BY fila) FROM ${E.tabla}) UPDATE x SET fila = rn;`);
     }
-    async function ejecutar(pool, accion, b, usuario, prueba, ahoraMs) {
+    async function ejecutar(pool, accion, b, usuario, prueba, ahoraMs, sede) {
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       b = b || {};
       if (accion !== "registrarEnvioAlmuerzos" && !tiene(usuario)) return { status: 200, body: { success: false, error: SIN_PERMISO[accion] } };
+      const sdA = sede && sede.sd || null, alcance = sede && (sede.vista === "OLMOS" || sede.vista === "PIURA") ? sede.vista : "TODO";   /* _SEDE_ALM_V1 */
       const clave = accion === "registrarEnvioAlmuerzos" ? K_BIT : K_LISTA, ancho = accion === "registrarEnvioAlmuerzos" ? ANCHO_BIT : ANCHO_LISTA;
       await CG.asegurarTablas(pool);
       await TH.asegurar(pool, clave);
@@ -13931,6 +13944,10 @@ var require_alm_guardar = __commonJS({
             await tx.rollback();
             return { status: 200, body: { success: false, error: "El colaborador ya est\xE1 en la lista" } };
           }
+          if (sdA && sedeEmp(c.empresa) !== sdA.modo) {   /* _SEDE_ALM_V1 */
+            await tx.rollback();
+            return { status: 200, body: String(c.empresa || "").trim() ? SGA.noRegistra(sdA) : { success: false, otra_sede: true, error: "No se pudo determinar la empresa del colaborador. B\xFAscalo por DNI e int\xE9ntalo de nuevo." } };
+          }
           const fila = [dni, c.nombre || "", c.cargo || "", c.regimen || "", c.comedor || "", c.tipo_comida || "", c.estado || "ACTIVO", c.observacion || "", c.empresa || ""];
           const celdas = fila.map((v) => CAP.comoHoja(v));
           nuevas.push(celdas);
@@ -13947,6 +13964,10 @@ var require_alm_guardar = __commonJS({
             await tx.rollback();
             return { status: 200, body: { success: false, error: "DNI no encontrado en la lista" } };
           }
+          if (sdA && sedeEmp(filas[i][8]) !== sdA.modo) {   /* _SEDE_ALM_V1 */
+            await tx.rollback();
+            return { status: 200, body: SGA.rechazo() };
+          }
           const celdas = filas[i].slice();
           celdas[4] = CAP.comoHoja(b.comedor || "");
           celdas[5] = CAP.comoHoja(b.tipo_comida || "");
@@ -13962,10 +13983,14 @@ var require_alm_guardar = __commonJS({
             await tx.rollback();
             return { status: 200, body: { success: false, error: "No lleg\xF3 el detalle de colaboradores" } };
           }
+          if (alcance !== "TODO" && lista.some((c) => sedeEmp(c && c.empresa) !== alcance)) {   /* _SEDE_ALM_V1 */
+            await tx.rollback();
+            return { status: 200, body: sdA ? SGA.noRegistra(sdA) : OTRA_SEDE_LISTA };
+          }
           const hoyTxt = dmyLima(ms), horaTxt = hmLima(ms), hoyYmd = lima(ms).toISOString().slice(0, 10);
           filas.forEach((f, i) => {
             const v = f[0], esHoy = esD(v) ? v.$d && lima(new Date(v.$d).getTime()).toISOString().slice(0, 10) === hoyYmd : String(v == null ? "" : v).trim() === hoyTxt;
-            if (esHoy) borradas.push(i);
+            if (esHoy && (alcance === "TODO" || sedeEmp(f[7]) === alcance)) borradas.push(i);   /* _SEDE_ALM_V1: solo las filas de hoy de esa sede */
           });
           await eliminarFilas(tx, K_BIT, borradas);
           const filasG = lista.map((c) => [hoyTxt, horaTxt, String(c.dni || ""), c.nombre || "", c.comedor || "", c.tipo_comida || "ALMUERZO", c.taper ? "S\xCD" : "", c.empresa || "", c.observacion || "", b.remitente_nombre || usuario || ""]);
@@ -13973,6 +13998,7 @@ var require_alm_guardar = __commonJS({
           await CAP.agregarFilas(tx, K_BIT, nuevas);
           resp = { success: true, guardados: filasG.length };
           cuerpo = { accion, hoyTxt, horaTxt, filas: filasG, usuario: String(usuario || ""), ms };
+          if (alcance !== "TODO") cuerpo.sede = alcance;
         }
         await CAP.tocarMarcas(tx, [clave]);
         resp.fuente = "azure";
@@ -13998,18 +14024,28 @@ var require_alm_guardar = __commonJS({
         throw e;
       }
     }
-    function getAlmuerzos(T, usuario) {
+    function getAlmuerzos(T, usuario, vista) {
       if (!tiene(usuario)) return { success: false, error: SIN_PERMISO.getAlmuerzos, colaboradores: [] };
       const t = (v) => S(v).trim();
-      const out = [];
+      const out = [], conSede = vista === "OLMOS" || vista === "PIURA";   /* _SEDE_ALM_V1 */
       T.filas.forEach((r) => {
         const dni = t(r[0]);
         if (!dni) return;
+        if (conSede && sedeEmp(r[8]) !== vista) return;
         out.push({ dni, nombre: t(r[1]), cargo: t(r[2]), regimen: t(r[3]), comedor: t(r[4]), tipo_comida: t(r[5]), estado: t(r[6]), observacion: t(r[7]), empresa: t(r[8]) });
       });
-      return { success: true, colaboradores: out, fuente: "azure" };
+      const resp = { success: true, colaboradores: out, fuente: "azure" };
+      if (conSede) resp.sede = vista;
+      return resp;
     }
-    module.exports = { ejecutar, encendido, getAlmuerzos, ACCIONES, LECTURAS, K_LISTA, K_BIT };
+    /* sede con la que se atiende a un usuario; lanza si no se puede comprobar */
+    async function sedeDe(pool, usuario) {
+      const u = String(usuario || "").trim().toLowerCase();
+      const vista = await SDA.modo(pool, { usuario: u });
+      if (vista !== "TODO" && vista !== "OLMOS" && vista !== "PIURA") throw new Error("sede desconocida: " + vista);
+      return { sd: await SGA.de(pool, u), vista };
+    }
+    module.exports = { ejecutar, encendido, getAlmuerzos, sedeDe, sedeEmp, ACCIONES, LECTURAS, K_LISTA, K_BIT };
   }
 });
 
@@ -14048,16 +14084,24 @@ var require_alm_guardar2 = __commonJS({
           context.res = { status: 503, body: { success: false, apagado: true, error: "Almuerzos en Azure apagado" } };
           return;
         }
+        let sedeA;   /* _SEDE_ALM_V1: si la sede no se puede comprobar no se entrega la lista ni se guarda (200: un 503 mandaria la pantalla a Google) */
+        try { sedeA = await H.sedeDe(pool, t.usuario); } catch (eS) {
+          context.log.error("[alm-guardar] sede: " + eS.message);
+          context.res = { status: 200, body: accion === "getAlmuerzos"
+            ? { success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.", colaboradores: [] }
+            : require_sede_guardar().sinSede() };
+          return;
+        }
         if (accion === "getAlmuerzos") {
           const T = await TH.leer(pool, H.K_LISTA);
           if (!T) {
             context.res = { status: 503, body: { success: false, error: "Tabla de almuerzos aun no cargada" } };
             return;
           }
-          context.res = { status: 200, body: H.getAlmuerzos(T, String(t.usuario)) };
+          context.res = { status: 200, body: H.getAlmuerzos(T, String(t.usuario), sedeA.vista) };
           return;
         }
-        const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
+        const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false, void 0, sedeA);
         context.res = { status: r.status, body: r.body };
       } catch (err) {
         context.log.error("[alm-guardar] " + accion + ": " + err.message);
@@ -84678,14 +84722,63 @@ var require_preav_guardar2 = __commonJS({
           context.res = { status: 503, body: { success: false, apagado: true, error: "Preavisos en Azure apagado" } };
           return;
         }
+        /* ═══ _SEDE_PREAV_V1 (12-dic-2026, decision de Joel: en Olmos solo lo de Olmos; si no hay nada, vacio) — CARTAS DE PREAVISO POR SEDE ═══
+           Un preaviso es de Olmos si su empresa o su sector son de Olmos o si lo registro un usuario de Olmos (regla de shared/sede.js).
+           · Lista: solo la sede del usuario; quien ve las dos recibe la que eligio (o las dos). La respuesta filtrada lleva "sede".
+           · Registrar, desenlace y apelacion: un usuario de una sola sede no toca preavisos de la otra ni registra para una empresa
+             o sector de la otra. Respuesta 200 definitiva (la pantalla no la reintenta por Google).
+           · Si la sede no se puede comprobar: no se entrega la lista ni se guarda (200 con sin_sede; un 503 mandaria la pantalla a Google). */
+        const SDp = require_sede(), SGp = require_sede_guardar();
+        const txP = (v) => v && typeof v === "object" && typeof v.$s === "string" ? v.$s : String(v == null ? "" : v);
         if (accion === "getPreavisos") {
           const T = await TH.leer(pool, H.CLAVE);
           if (!T) {
             context.res = { status: 503, body: { success: false, error: "Tabla de preavisos aun no cargada" } };
             return;
           }
-          context.res = { status: 200, body: H.getPreavisos(T, String(t.usuario)) };
+          const outP = H.getPreavisos(T, String(t.usuario));
+          if (outP && outP.success) {
+            try {
+              const mP = await SDp.modo(pool, { usuario: String(t.usuario).trim().toLowerCase() });
+              if (mP !== "TODO") {
+                if (mP !== "OLMOS" && mP !== "PIURA") throw new Error("sede desconocida: " + mP);
+                const sdP = { o: await SDp.olmos(pool) };
+                outP.preavisos = outP.preavisos.filter((p) => SGp.esOlmosReg(sdP, { empresa: p.empresa, fundo: p.sector, usuario: p.registrado_por, supervisor: p.registrado_por }) === (mP === "OLMOS"));
+                outP.sede = mP;
+              }
+            } catch (eS) {
+              context.log.error("[preav-guardar] sede: " + eS.message);
+              context.res = { status: 200, body: { success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.", preavisos: [] } };
+              return;
+            }
+          }
+          context.res = { status: 200, body: outP };
           return;
+        }
+        if (H.esAdmin(t.usuario)) {   /* quien no tiene permiso recibe el "sin permisos" de siempre */
+          let sdW;
+          try { sdW = await SGp.de(pool, t.usuario); } catch (eS) {
+            context.log.error("[preav-guardar] sede: " + eS.message);
+            context.res = { status: 200, body: SGp.sinSede() };
+            return;
+          }
+          if (sdW) {
+            const bP = req.body || {};
+            if (accion === "savePreaviso") {
+              const pP = bP.preaviso && typeof bP.preaviso === "object" ? bP.preaviso : bP;
+              if (SGp.ajenoReg(sdW, { empresa: pP.empresa, fundo: pP.sector, usuario: String(t.usuario) })) {
+                context.res = { status: 200, body: SGp.noRegistra(sdW) };
+                return;
+              }
+            } else {
+              const TW = await TH.leer(pool, H.CLAVE);
+              const fP = TW && TW.filas.filter((x) => txP(x[0]).trim() === String(bP.nro).trim())[0];
+              if (fP && SGp.ajenoReg(sdW, { empresa: txP(fP[4]), fundo: txP(fP[6]), usuario: txP(fP[14]), supervisor: txP(fP[14]) })) {
+                context.res = { status: 200, body: SGp.rechazo() };
+                return;
+              }
+            }
+          }
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };

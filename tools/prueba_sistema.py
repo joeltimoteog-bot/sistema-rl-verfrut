@@ -29,6 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
+SEDEP = {'alm': None, 'preav': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -242,6 +243,14 @@ def resp_azure(url, post=''):
         return {'success': True, 'total': 2, 'data': [
             {'id': 1, 'nro': 500, 'dni': '11111111', 'nombre': 'A', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'},
             {'id': 2, 'nro': 500, 'dni': '22222222', 'nombre': 'B', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'}]}
+    if '/api/alm/getAlmuerzos' in url:   # _SEDE_ALM_V1
+        if SEDEP['alm'] == 'OLMOS': return {'success': True, 'colaboradores': [], 'fuente': 'azure', 'sede': 'OLMOS'}
+        if SEDEP['alm'] == 'error': return {'success': False, 'sin_sede': True, 'error': 'No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.', 'colaboradores': []}
+        return {'success': True, 'fuente': 'azure', 'colaboradores': [{'dni': '11111111', 'nombre': 'ANA PIURA', 'cargo': 'ASISTENTE', 'regimen': 'AGRARIO', 'comedor': 'COMEDOR GENERAL', 'tipo_comida': 'ALMUERZO', 'estado': 'ACTIVO', 'observacion': '', 'empresa': 'RAPEL'}]}
+    if '/api/preav/getPreavisos' in url:   # _SEDE_PREAV_V1
+        if SEDEP['preav'] == 'OLMOS': return {'success': True, 'preavisos': [], 'fuente': 'azure', 'sede': 'OLMOS'}
+        if SEDEP['preav'] == 'vacio': return {'success': True, 'preavisos': [], 'fuente': 'azure'}
+        return {'success': True, 'fuente': 'azure', 'preavisos': [{'nro': 1, 'fecha_registro': '2026-12-01', 'dni': '11111111', 'nombre': 'ANA PIURA', 'empresa': 'RAPEL', 'cargo': 'OBRERO', 'sector': 'EL PAPAYO', 'tipo_falta': 'FALTA', 'hechos': 'h', 'fecha_emision': '2026-12-01', 'plazo': 6, 'fecha_limite': '2026-12-09', 'desenlace': '', 'observacion': '', 'registrado_por': 'JOEL', 'fecha_desenlace': '', 'apelado': ''}]}
     if '/api/usuarios/lista' in url:   # _PRELOAD_AZURE_V1
         RED.setdefault('usrlista', []).append(1)
         return {'success': True, 'data': resp_google('getUsuarios')['data'], 'fuente': 'azure'}
@@ -1976,6 +1985,43 @@ with sync_playwright() as pw:
             v = pag.evaluate("(typeof OFICIAL !== 'undefined' && OFICIAL) ? OFICIAL.version + '|' + P.rmv : 'sin oficiales'")
             ok('Calculo: los parametros oficiales salen de Supabase (no de la hoja de Google)', v == 'vPRUEBA-SUPABASE|1130' and 'calcParamsLeer' not in RED['google'], v + ' | google: ' + ','.join(sorted(set(RED['google']))))
         pag.close()
+
+    # ───────── _SEDE_ALM_V1 y _SEDE_PREAV_V1 (12-dic-2026): Almuerzos y Cartas de preaviso por sede ─────────
+    pag = ctx.new_page(); errores = []
+    pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
+    SEDEP['alm'] = None; SEDEV['cab'].clear()
+    pag.goto(BASE + 'frontend/pages/almuerzos.html', wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => (document.getElementById('tbody') || {}).innerText + ' || ' + ALM_CACHE_KEY + ' || ' + (sessionStorage.getItem('alm_cache_v1') || '').length + ' || ' + (typeof window.RLSedeVista) + ' || ' + (typeof window.RLSedeModulo)")
+    ok('Almuerzos: sin sede elegida carga la lista como siempre (y la pagina ya trae sede-vista y sede-modulo)', 'ANA PIURA' in r.split(' || ')[0] and r.split(' || ')[1] == 'alm_cache_v1' and int(r.split(' || ')[2]) > 10 and r.split(' || ')[3] == 'object' and r.split(' || ')[4] == 'object' and all(c == '' for c in SEDEV['cab']), r[:300] + ' | cab: ' + ','.join(SEDEV['cab']))
+    SEDEP['alm'] = 'OLMOS'; SEDEV['cab'].clear()
+    pag.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); window._vioAna = false; }")
+    pag.add_init_script("new MutationObserver(function () { try { var t = document.getElementById('tbody'); if (t && /ANA PIURA/.test(t.innerText)) sessionStorage.setItem('prueba_vio_ana', '1'); } catch (e) {} }).observe(document, { childList: true, subtree: true });")
+    pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => { const v = document.getElementById('almVacio'); window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); return (v ? v.innerText : 'SIN AVISO: ' + document.getElementById('tbody').innerText.slice(0, 80)) + ' || ' + ALM_CACHE_KEY + ' || ' + (sessionStorage.getItem('prueba_vio_ana') || 'no') + ' || ' + (c ? c.tagName + ':' + c.value : 'sin selector'); }")
+    ok('Almuerzos por sede: con Olmos elegida pide Olmos al servidor, avisa "Aun no hay colaboradores registrados para la sede Olmos", NO pinta ni un instante la lista guardada de Piura y muestra el selector', 'Aún no hay colaboradores registrados para la sede Olmos' in r.split(' || ')[0] and r.split(' || ')[1] == 'alm_cache_v1_OLMOS' and r.split(' || ')[2] == 'no' and r.split(' || ')[3] == 'SELECT:OLMOS' and 'OLMOS' in SEDEV['cab'], r[:300] + ' | cab: ' + ','.join(SEDEV['cab']))
+    SEDEP['alm'] = 'error'
+    r = pag.evaluate("async () => { await cargarLista(); const v = document.getElementById('almVacio'); return v ? v.innerText : 'SIN AVISO'; }")
+    ok('Almuerzos por sede: si el servidor no puede comprobar la sede, la pantalla lo dice (no muestra una lista)', 'No se pudo determinar tu sede' in r, r[:200])
+    SEDEP['alm'] = None
+    ok('Almuerzos por sede sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    pag.close()
+    pag = ctx.new_page(); errores = []
+    pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
+    SEDEP['preav'] = None; SEDEV['cab'].clear()
+    pag.goto(BASE + 'frontend/pages/preaviso.html', wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => (document.getElementById('tbody') || {}).innerText + ' || ' + (typeof window.RLSedeVista) + ' || ' + (typeof window.RLSedeModulo)")
+    ok('Preavisos: sin sede elegida carga la lista como siempre (y la pagina ya trae sede-vista y sede-modulo)', 'ANA PIURA' in r.split(' || ')[0] and r.split(' || ')[1] == 'object' and r.split(' || ')[2] == 'object' and all(c == '' for c in SEDEV['cab']), r[:300] + ' | cab: ' + ','.join(SEDEV['cab']))
+    SEDEP['preav'] = 'OLMOS'; SEDEV['cab'].clear()
+    pag.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => { const v = document.getElementById('preavVacio'); window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); return (v ? v.innerText : 'SIN AVISO: ' + document.getElementById('tbody').innerText.slice(0, 80)) + ' || ' + (document.getElementById('kTotal') || {}).textContent + ' || ' + (c ? c.tagName + ':' + c.value : 'sin selector'); }")
+    ok('Preavisos por sede: con Olmos elegida pide Olmos al servidor, avisa "Aun no hay preavisos registrados para la sede Olmos", total 0 y muestra el selector', 'Aún no hay preavisos registrados para la sede Olmos' in r.split(' || ')[0] and r.split(' || ')[1] == '0' and r.split(' || ')[2] == 'SELECT:OLMOS' and 'OLMOS' in SEDEV['cab'], r[:300] + ' | cab: ' + ','.join(SEDEV['cab']))
+    SEDEP['preav'] = 'vacio'
+    r = pag.evaluate("async () => { sessionStorage.removeItem('rl_sede_vista'); await cargarPreavisos(); const v = document.getElementById('preavVacio'); return v ? v.innerText : 'SIN AVISO'; }")
+    ok('Preavisos: sin sede y sin registros conserva el texto de siempre', r.strip() == 'Sin preavisos registrados todavía', r[:200])
+    SEDEP['preav'] = None
+    ok('Preavisos por sede sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    pag.close()
     nav.close()
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')

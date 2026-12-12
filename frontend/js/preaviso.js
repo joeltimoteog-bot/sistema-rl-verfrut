@@ -173,6 +173,9 @@ async function cargarPreavisos(){
   try{
     const d = await apiGet({ action: 'getPreavisos', usuario: USER ? USER.usuario : '' });
     preavisos = (d && d.preavisos) ? d.preavisos.map(_normalizar) : [];
+    /* _SEDE_PREAV_V1 (12-dic-2026): sede con la que respondio el servidor ('' = las dos) y motivo si no entrego la lista */
+    window._preavSede = (d && (d.sede === 'OLMOS' || d.sede === 'PIURA')) ? d.sede : '';
+    window._preavError = (d && d.success === false && d.error) ? String(d.error) : '';
   }catch(e){
     preavisos = [];
     tbody.innerHTML = '<tr><td colspan="8" class="empty">No se pudo cargar. Verifica la conexión.</td></tr>';
@@ -304,7 +307,7 @@ function render(){
   setText('kVencidos', vencidos); setText('kResueltos', resueltos);
 
   if(!filas.length){
-    tbody.innerHTML = '<tr><td colspan="8" class="empty">'+(preavisos.length?'Sin resultados con ese filtro':'Sin preavisos registrados todavía')+'</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty" id="preavVacio">'+(preavisos.length?'Sin resultados con ese filtro':(window._preavError?esc(window._preavError):(window._preavSede?'Aún no hay preavisos registrados para la sede '+(window._preavSede==='OLMOS'?'Olmos':'Piura')+'.':'Sin preavisos registrados todavía')))+'</td></tr>';
     return;
   }
   tbody.innerHTML = filas.map(({p,e})=>{
