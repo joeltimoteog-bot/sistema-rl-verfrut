@@ -1359,6 +1359,26 @@ with sync_playwright() as pw:
     ok('Capacitaciones por sede: si el servidor no puede comprobar la sede, avisa que NO se guardó y no va a Google',
        r.startswith('false|No se pudo determinar tu sede') and CAPG['llamadas'] == ['guardarCapacitacion'] and 'guardarCapacitacion' not in RED['google'], r + ' | azure: ' + ','.join(CAPG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     CAPG['modo'] = 'ok'
+    # ── _CAP_OTRA_SEDE_V1 (12-dic-2026): un DNI que el servidor no entrega por ser de la OTRA sede no se agrega a la lista
+    #    (antes entraba "solo con DNI", sin nombre, y asi se guardaba: le paso a Joel con 43 asistentes y la sede Olmos elegida) ──
+    r = pag.evaluate("""async () => {
+        asistentes.length = 0; renderLista(); sessionStorage.setItem('rl_sede_vista', 'OLMOS');
+        const ta = document.getElementById('capLoteTxt'), est = () => document.getElementById('capLoteEst').textContent;
+        ta.value = '77777777'; ta.dispatchEvent(new Event('input')); await window._capLoteTest();
+        const soloOtra = { n: asistentes.length, est: est(), boton: document.getElementById('capLoteOk').disabled };
+        ta.value = '41111111 77777777 41111112'; ta.dispatchEvent(new Event('input')); await window._capLoteTest();
+        const mezcla = { n: asistentes.length, dnis: asistentes.map(a => a.dni).join(','), sinNombre: asistentes.filter(a => !a.nombre).length, est: est() };
+        await procesarDni('77777777'); await new Promise(z => setTimeout(z, 150));
+        const fb = document.getElementById('cap-feedback');
+        const manual = { n: asistentes.length, fb: fb ? fb.textContent : '', clase: fb ? fb.className : '' };
+        sessionStorage.removeItem('rl_sede_vista'); asistentes.length = 0; renderLista();
+        return { soloOtra, mezcla, manual }; }""")
+    ok('Capacitaciones: DNIs en lote que son TODOS de la otra sede no se agregan y se dice por que (y que se cambie la sede elegida)',
+       r['soloOtra']['n'] == 0 and 'NO agregado' in r['soloOtra']['est'] and 'sede Piura' in r['soloOtra']['est'] and 'Tienes elegida la sede Olmos' in r['soloOtra']['est'] and r['soloOtra']['boton'] is False, json.dumps(r['soloOtra'], ensure_ascii=False)[:400])
+    ok('Capacitaciones: en un lote mezclado entran solo los de la sede (con nombre); el de la otra sede queda fuera y se avisa',
+       r['mezcla']['n'] == 2 and r['mezcla']['dnis'] == '41111111,41111112' and r['mezcla']['sinNombre'] == 0 and '1 DNI NO agregado' in r['mezcla']['est'], json.dumps(r['mezcla'], ensure_ascii=False)[:400])
+    ok('Capacitaciones: a mano o con el lector, el DNI de la otra sede tampoco se agrega y sale el aviso en rojo',
+       r['manual']['n'] == 2 and 'NO agregado' in r['manual']['fb'] and 'sede Piura' in r['manual']['fb'] and r['manual']['clase'] == 'fb-err', json.dumps(r['manual'], ensure_ascii=False)[:400])
     # ── _CAP_MASIVO_V2 (11-dic): 1600 asistentes en lotes, todos con firma, fecha de la capacitacion en la firma ──
     r = pag.evaluate("""async () => {
         window.buscarTrabajadorAzure = async (d) => ({ success: true, data: [{ dni: d, nombre: 'TRAB ' + d, empresa: 'RAPEL', cargo: 'OBRERO', sexo: 'M', codigo: 'C' + d.slice(-5) }] });

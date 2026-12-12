@@ -5,6 +5,7 @@
 
 (function () {
   let _excelEncontrados = []; // [{dni,nombre,empresa,cargo,sexo}]
+  let _excelOtraSede = { n: 0, msg: '' };   /* _CAP_OTRA_SEDE_V1: cuantos DNI no se hallaron por ser de la otra sede */
   let _excelNoHallados  = []; // [dni,...]
 
   function _estado(html, color) {
@@ -82,7 +83,7 @@
   /* _EXCEL_PARALELO_V1 (03-oct-2026): antes consultaba los DNI de uno en uno
      (100 DNI = ~30-40 s). Ahora 6 a la vez; el orden del Excel se respeta. */
   async function _consultarDnis(dnis) {
-    _excelEncontrados = []; _excelNoHallados = [];
+    _excelEncontrados = []; _excelNoHallados = []; _excelOtraSede = { n: 0, msg: '' };
     const total = dnis.length, res = new Array(total);
     let sig = 0, hechos = 0;
     async function trabajador() {
@@ -91,6 +92,7 @@
         try {
           const r = await buscarTrabajadorAzure(dni);
           res[i] = (r && r.success && r.data && r.data.length) ? r.data[0] : null;
+          if (r && r.otra_sede) { _excelOtraSede.n++; _excelOtraSede.msg = r.mensaje || _excelOtraSede.msg; }   /* _CAP_OTRA_SEDE_V1 */
         } catch (e) { res[i] = null; }
         hechos++;
         _estado('Consultando ' + hechos + ' / ' + total + '\u2026');
@@ -130,6 +132,10 @@
       html += '</tbody></table></div>';
     }
 
+    if (_excelOtraSede.n) {   /* _CAP_OTRA_SEDE_V1 (12-dic-2026): se dice POR QUE no se hallaron */
+      html += '<div id="excelOtraSede" style="margin-top:14px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:12px;color:#9a3412">' +
+              '<b>\uD83D\uDEAB ' + _excelOtraSede.n + ' de los DNI no hallados son de la otra sede.</b><br>' + String(_excelOtraSede.msg || '').replace(/[&<>]/g, '') + '</div>';
+    }
     if (no.length) {
       html += '<div style="margin-top:14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px">' +
               '<b style="color:#dc2626">DNIs no encontrados (' + no.length + '):</b><br>' +

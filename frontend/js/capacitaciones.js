@@ -1049,6 +1049,12 @@ async function procesarDni(dni) {
       return;
     }
 
+    if (d.otra_sede) {   /* _CAP_OTRA_SEDE_V1: de la otra sede -> no se agrega */
+      delete _dniCooldown[dni];
+      mostrarFeedback('err', `🚫 DNI ${dni} NO agregado: ` + d.mensaje);
+      beep(false); vibrar([100, 50, 100]);
+      return;
+    }
     if (d.success && d.data && d.data.length) {
       const t = d.data[0];
       agregarAsistente({ dni, nombre: t.nombre || '', empresa: t.empresa || '', cargo: t.cargo || '', sexo: t.sexo || '', codigo: t.codigo || '' });   /* _CAP_FIRMA_DIGITAL_V1: + codigo */
@@ -1110,7 +1116,13 @@ async function buscarTrabajadorAzure(dni) {
   const URL = 'https://rl-fn-verfrut.azurewebsites.net/api/trabajadores/buscar?dni=' + encodeURIComponent(dni8);
   try {
     const r = await fetch(URL, { method: 'GET' });
-    if (!r.ok) return { success: false, data: [] };
+    if (!r.ok) {
+      /* _CAP_OTRA_SEDE_V1 (12-dic-2026, lo vio Joel: 43 DNI "sin nombre" con la sede Olmos elegida): si el servidor dice que el
+         trabajador es de la OTRA sede, no es un "sin datos en BD": se avisa y NO se agrega a la lista (antes entraba solo con el DNI). */
+      let j0 = null; try { j0 = await r.json(); } catch (e0) {}
+      if (j0 && j0.otra_sede) return { success: false, data: [], otra_sede: true, mensaje: _capMsgOtraSede(j0.mensaje) };
+      return { success: false, data: [] };
+    }
     const j = await r.json();
     const arr = (j.trabajadores || []).map(function(t) {
       return {
@@ -1127,6 +1139,17 @@ async function buscarTrabajadorAzure(dni) {
     return { success: false, data: [], error: String(e) };
   }
 }
+
+/* _CAP_OTRA_SEDE_V1: texto del aviso; si quien consulta eligio una sede (ve las dos), se le dice que la cambie arriba */
+function _capMsgOtraSede(msg) {
+  let elegida = '';
+  try { elegida = String(sessionStorage.getItem('rl_sede_vista') || '').toUpperCase(); } catch (e) {}
+  const base = String(msg || 'El trabajador pertenece a la otra sede.');
+  return (elegida === 'OLMOS' || elegida === 'PIURA')
+    ? base + ' Tienes elegida la sede ' + (elegida === 'OLMOS' ? 'Olmos' : 'Piura') + ': cámbiala arriba (selector de sede) para registrar a este personal.'
+    : base;
+}
+window._capMsgOtraSede = _capMsgOtraSede;
 
 async function buscarDniManual() {
   const raw = (v('dniManual') || '').trim().replace(/\D/g, '');

@@ -429,16 +429,31 @@
     if (tope && lista().length + l.length > tope && !(await pregunta('Con estos ' + l.length + ' DNIs se supera la cantidad programada (' + tope + ').\n\n¿Agregar igual? (la cantidad se ajustará)'))) return;
     _loteEnCurso = true; var btn = $('capLoteOk'); btn.disabled = true;
     var hechos = 0, ok = 0, sin = 0, sig = 0, res = new Array(l.length);
+    var otra = new Array(l.length), msgOtra = '';   /* _CAP_OTRA_SEDE_V1: DNIs que el servidor no entrega por ser de la otra sede */
     var pg = $('capLotePg'), est = $('capLoteEst');
     async function obrero() {
       while (sig < l.length) {
         var i = sig++, dni = l[i];
-        try { var r = await buscarTrabajadorAzure(dni); res[i] = (r && r.success && r.data && r.data[0]) || null; } catch (e) { res[i] = null; }
-        hechos++; if (res[i]) ok++; else sin++;
+        try { var r = await buscarTrabajadorAzure(dni); res[i] = (r && r.success && r.data && r.data[0]) || null; if (r && r.otra_sede) { otra[i] = true; msgOtra = r.mensaje || msgOtra; } } catch (e) { res[i] = null; }
+        hechos++; if (res[i]) ok++; else if (!otra[i]) sin++;
         pg.style.width = Math.round(hechos / l.length * 100) + '%'; est.textContent = 'Buscando ' + hechos + ' de ' + l.length + '… · ✅ ' + ok + ' encontrados · ⚠️ ' + sin + ' sin datos en BD';
       }
     }
     await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, obrero));
+    /* _CAP_OTRA_SEDE_V1 (12-dic-2026): los DNI de la otra sede NO se agregan (antes entraban "solo con DNI", sin nombre, y asi se guardaban) */
+    var nOtra = otra.filter(Boolean).length, avisoOtra = '';
+    if (nOtra) {
+      avisoOtra = '🚫 ' + nOtra + ' DNI NO agregado' + (nOtra > 1 ? 's' : '') + ': ' + (msgOtra || 'pertenecen a la otra sede.');
+      var l2 = [], res2 = [];
+      l.forEach(function (d, i) { if (!otra[i]) { l2.push(d); res2.push(res[i]); } });
+      l = l2; res = res2;
+      if (!l.length) {
+        est.textContent = avisoOtra; toast(avisoOtra, 'error');
+        pg.style.width = '0'; btn.disabled = false; _loteEnCurso = false;
+        try { if (typeof beep === 'function') beep(false); } catch (e) {}
+        return;
+      }
+    }
     /* agregar en el orden pegado, con el origen "lote" */
     if (tope && lista().length + l.length > tope) { try { _trabajadoresProgramados = lista().length + l.length; if (typeof sv === 'function') sv('cantTrabajadores', String(_trabajadoresProgramados)); } catch (e) {} }
     origen = { tipo: 'lote', firma: con, hasta: Infinity };   /* _CAP_MASIVO_V2 */
@@ -446,7 +461,8 @@
     try {
       l.forEach(function (dni, i) { var t = res[i]; window.agregarAsistente(t ? { dni: dni, nombre: t.nombre || '', empresa: t.empresa || '', cargo: t.cargo || '', sexo: t.sexo || '', codigo: t.codigo || '' } : { dni: dni, nombre: '', empresa: (typeof v === 'function' ? v('capEmpresa') : '') || '', cargo: '', sexo: '', codigo: '' }); });
     } finally { origen = null; reanudarLista(); }
-    est.textContent = '✅ Agregados ' + l.length + ' asistentes (' + ok + ' con datos, ' + sin + ' solo con DNI)' + (con ? ' · ✍️ con firma digital' : ' · firma en papel');
+    est.textContent = '✅ Agregados ' + l.length + ' asistentes (' + ok + ' con datos, ' + sin + ' solo con DNI)' + (con ? ' · ✍️ con firma digital' : ' · firma en papel') + (avisoOtra ? ' · ' + avisoOtra : '');
+    if (avisoOtra) toast('➕ ' + l.length + ' agregados · ' + avisoOtra, 'error'); else
     toast('➕ ' + l.length + ' asistentes agregados en lote');
     $('capLoteTxt').value = ''; contar(); pg.style.width = '0'; btn.disabled = false; _loteEnCurso = false;
     try { if (typeof beep === 'function') beep(true); } catch (e) {}
