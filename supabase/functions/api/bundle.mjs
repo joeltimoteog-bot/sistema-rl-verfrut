@@ -75603,7 +75603,10 @@ var require_e360_guardar = __commonJS({
             return { status: 200, body: { success: false, error: "Evaluaci\xF3n " + b.id + " no encontrada" } };
           }
           celdas = T.filas[i];
-          await tx.request().input("fila", sql.Int, i + 1).query(`DELETE FROM ${E.tabla} WHERE fila = @fila; UPDATE ${E.tabla} SET fila = fila - 1 WHERE fila > @fila;`);
+          /* _E360_ELIM_ORDEN_V1 (12-dic-2026): `fila` tiene indice unico. Renumerar con "fila = fila - 1" fallaba con "duplicate key" cuando una
+             evaluacion posterior habia sido editada (Postgres recorre las filas en su orden fisico). Ahora en dos pasos que no chocan en
+             ningun orden: las filas posteriores pasan a negativo y luego a su numero final. Mismo resultado: filas 1..n seguidas. */
+          await tx.request().input("fila", sql.Int, i + 1).query(`DELETE FROM ${E.tabla} WHERE fila = @fila; UPDATE ${E.tabla} SET fila = 0 - fila WHERE fila > @fila; UPDATE ${E.tabla} SET fila = (0 - fila) - 1 WHERE fila < 0;`);
           resp = { success: true, mensaje: "Evaluaci\xF3n archivada correctamente" };
           cuerpo = { accion, id: String(b.id), usuario: b.usuario, motivo: b.motivo || "Sin motivo especificado", fecha: ahora.toISOString(), celdas };
         }
