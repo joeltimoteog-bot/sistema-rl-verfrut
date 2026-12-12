@@ -79596,7 +79596,9 @@ var require_inv_eventos = __commonJS({
        la pantalla deja escribir otro nombre.
        _INV_CASILLAS_V1 (12-dic-2026, decision de Joel): cada parte del modulo se da por separado en Acceso a Modulos (casillas
        inv_recepcion, inv_armar, inv_entrega, inv_reporte, inv_cierre, inv_config). Solo lo marcado: sin la casilla, esa accion
-       responde 403 y su detalle no se entrega. jtimoteo tiene todas. La pestana Evento (stock y cuenta por dia) la ve quien entra al modulo. */
+       responde 403 y su detalle no se entrega. jtimoteo tiene todas. La pestana Evento (stock y cuenta por dia) la ve quien entra al modulo.
+       _INV_ACTIVIDAD_V1 (12-dic-2026, decision de Joel): casilla inv_actividad = ver quien registro que y a que hora (recepciones, armados,
+       conteo y cierre del dia, donaciones, justificaciones y anulaciones) y el resumen por persona. Solo lectura; la pantalla la refresca sola. */
     var DUENO = "jtimoteo";
     var SEDES = ["PIURA", "OLMOS"];
     var SEDE_NOMBRE = { PIURA: "Piura", OLMOS: "Olmos" };
@@ -79617,8 +79619,8 @@ var require_inv_eventos = __commonJS({
     var no = (m) => { throw new Aviso(m); };
     var SI = (v) => v === true || v === 1 || low(v) === "1" || low(v) === "true";
 
-    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config"];
-    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración" };
+    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad"];
+    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad" };
     /* que parte del modulo pide cada accion */
     var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", armar: "armar", armadoAnular: "armar", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
       cierreGuardar: "cierre", cierreAnular: "cierre", eventoGuardar: "config", eventoCerrar: "config", eventoReabrir: "config", recetaGuardar: "config", jornadaReabrir: "config" };
@@ -79730,7 +79732,60 @@ var require_inv_eventos = __commonJS({
       });
       return out;
     }
-    var ACCIONES = ["estado", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
+    /* _INV_ACTIVIDAD_V1: movimientos del evento (lo ultimo primero) y resumen por persona */
+    async function actividad(q, b, usuario, real) {
+      const permisos = await permisosDe(q, usuario), sede = sedeDe(real, b);
+      if (!permisos.actividad) return { status: 403, body: { success: false, restringido: true, parte: "actividad", error: "No tienes habilitada esta parte del inventario (Actividad). Si la necesitas, llama a Joel Timoteo para que te dé acceso." } };
+      if (!sede) return { status: 200, body: { success: false, error: "Elige primero a qué sede quieres ingresar: Piura u Olmos." } };
+      const id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10), ev = isNaN(id) ? null : await evento(q, id);
+      if (!ev) return { status: 200, body: { success: false, error: "Elige primero el evento." } };
+      if (ev.sede !== sede) return SEDES.indexOf(real) >= 0 ? { status: 403, body: { success: false, otra_sede: true, error: "No cuenta con acceso a la información de la otra sede." } } : { status: 200, body: { success: false, error: "Ese evento es de la sede " + (SEDE_NOMBRE[ev.sede] || ev.sede) + ". Cambia de sede para verlo." } };
+      const T = (c) => "to_char(" + c + " at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')";
+      const M = [], f = (n) => Number(n) || 0, L = 600;
+      const pon = (tipo, ts, u, texto, extra) => { if (ts) M.push(Object.assign({ tipo, ts, usuario: low(u), texto }, extra || {})); };
+      if (id !== 0) {
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und, unidades::float8 AS unidades, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_recepciones WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          pon("RECEPCION", x.ts, x.usuario, "Recibió " + f(x.empaques) + " " + (txt(x.empaque, 30) || "empaque(s)").toLowerCase() + " × " + f(x.und) + " = " + f(x.unidades) + " de " + x.producto + " (llegada del " + ddmm(x.fecha) + ")", { cantidad: f(x.unidades), anulado: !!x.anulado });
+          if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la recepción de " + f(x.unidades) + " de " + x.producto, { cantidad: f(x.unidades) });
+        });
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_armados WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          pon("ARMADO", x.ts, x.usuario, "Armó " + f(x.cantidad) + " (día " + ddmm(x.fecha) + ")", { cantidad: f(x.cantidad), anulado: !!x.anulado });
+          if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló el armado de " + f(x.cantidad), { cantidad: f(x.cantidad) });
+        });
+        (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, usuario, " + T("actualizado") + " AS ts, cerrado, cerrado_por, " + T("cerrado_ts") + " AS cts FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          pon("ENTREGA", x.ts, x.usuario, "Conteo de la entrega del " + ddmm(x.fecha) + ": " + f(x.lista) + " por lista y " + f(x.tickets) + " por tickets" + (x.sectores ? " (" + txt(x.sectores, 120) + ")" : ""), { cantidad: f(x.lista) + f(x.tickets) });
+          if (x.cerrado) pon("CIERRE_DIA", x.cts, x.cerrado_por, "Cerró la entrega del " + ddmm(x.fecha), {});
+        });
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, recibe, autoriza, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_donaciones WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          pon("DONACION", x.ts, x.usuario, "Donación de " + f(x.cantidad) + " a " + txt(x.recibe, 80) + " (autoriza " + txt(x.autoriza, 60) + ", día " + ddmm(x.fecha) + ")", { cantidad: f(x.cantidad), anulado: !!x.anulado });
+          if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la donación de " + f(x.cantidad) + " a " + txt(x.recibe, 80), { cantidad: f(x.cantidad) });
+        });
+      }
+      (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, tipo, producto, cantidad::float8 AS cantidad, destino, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_cierres WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+        pon("JUSTIFICACION", x.ts, x.usuario, "Justificó " + f(x.cantidad) + (x.tipo === "PRODUCTO" ? " de " + x.producto : " del saldo") + ": " + txt(x.destino, 80), { cantidad: f(x.cantidad), anulado: !!x.anulado });
+        if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló una justificación de " + f(x.cantidad), { cantidad: f(x.cantidad) });
+      });
+      M.sort((a, b2) => a.ts < b2.ts ? 1 : a.ts > b2.ts ? -1 : 0);
+      const nombres = {};
+      try { (await q.query("SELECT lower(btrim(usuario::text)) AS u, btrim(nombre::text) AS n FROM rl.usuarios WHERE coalesce(btrim(nombre::text), '') <> ''")).rows.forEach((x) => { nombres[x.u] = x.n; }); } catch (eN) {}
+      const P = {}, hoyL = new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10), enLima = (ts) => new Date(new Date(ts).getTime() - 5 * 36e5).toISOString().slice(0, 10);
+      const hoy = { movimientos: 0, recibidas: 0, armadas: 0, entregas: 0, donadas: 0 };
+      M.forEach((m) => {
+        m.nombre = nombres[m.usuario] || m.usuario || "—";
+        const p = P[m.usuario] || (P[m.usuario] = { usuario: m.usuario, nombre: m.nombre, movimientos: 0, recepciones: 0, recibidas: 0, armados: 0, armadas: 0, conteos: 0, donaciones: 0, donadas: 0, justificaciones: 0, anulaciones: 0, ultimo: m.ts });
+        p.movimientos++;
+        const vale = !m.anulado, deHoy = enLima(m.ts) === hoyL;
+        if (deHoy) hoy.movimientos++;
+        if (m.tipo === "RECEPCION") { p.recepciones++; if (vale) { p.recibidas += m.cantidad; if (deHoy) hoy.recibidas += m.cantidad; } }
+        else if (m.tipo === "ARMADO") { p.armados++; if (vale) { p.armadas += m.cantidad; if (deHoy) hoy.armadas += m.cantidad; } }
+        else if (m.tipo === "ENTREGA") { p.conteos++; if (deHoy) hoy.entregas++; }
+        else if (m.tipo === "DONACION") { p.donaciones++; if (vale) { p.donadas += m.cantidad; if (deHoy) hoy.donadas += m.cantidad; } }
+        else if (m.tipo === "JUSTIFICACION") p.justificaciones++;
+        else if (m.tipo === "ANULACION") p.anulaciones++;
+      });
+      return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy } };
+    }
+    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
 
@@ -79879,6 +79934,7 @@ var require_inv_eventos = __commonJS({
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       if (real !== "TODO" && SEDES.indexOf(real) < 0) return { status: 503, body: { success: false, error: "No se pudo comprobar tu sede. Intenta de nuevo en unos segundos." } };
       if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario, real) };
+      if (accion === "actividad") return actividad(pg, b || {}, usuario, real);
       const parte = PIDE[accion];
       if (!parte) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       if (!(await permisosDe(pg, usuario))[parte]) return { status: 403, body: { success: false, restringido: true, parte, error: parte === "config" ? "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo."

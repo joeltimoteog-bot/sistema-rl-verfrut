@@ -24,7 +24,7 @@
   var GEN_INI = '05:30', GEN_FIN = '17:00';
   var GRUPOS = [
     { n: 'Principal', ic: '🏠', c: ['mod_dashboard', 'navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navMisEstadisticas'] },
-    { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'navCasos', 'navFusiones', 'mod_capacitaciones', 'navMantenimiento', 'navSolicitudes', 'navHoras', 'navAlmuerzos', 'navInventario', 'inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config', 'navPreaviso', 'navCeses', 'ces_programar', 'navCalcRemu', 'navBienestar'] },
+    { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'navCasos', 'navFusiones', 'mod_capacitaciones', 'navMantenimiento', 'navSolicitudes', 'navHoras', 'navAlmuerzos', 'navInventario', 'inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config', 'inv_actividad', 'navPreaviso', 'navCeses', 'ces_programar', 'navCalcRemu', 'navBienestar'] },
     { n: 'Análisis y gerencia', ic: '📈', c: ['navRes', 'navEstadisticas', 'navKpis', 'navEval360', 'navEquipo', 'equipo_correo'] },
     { n: 'Sistema ETI', ic: '🎓', c: ['navProgEti', 'navAppEti', 'eti_acceso', 'etiv_dashboard', 'etiv_programacion', 'etiv_registro', 'etiv_tabla', 'etiv_ranking', 'etiv_estadisticas', 'etiv_usuarios', 'etiv_mipanel'] },
     { n: 'Bienestar Social (otro sistema)', ic: '💚', c: ['bs_acceso', 'bs_admin', 'bs_ficha', 'bs_sugerencias_acceso', 'bs_quejas', 'bs_accidentes', 'bs_hostigamiento', 'bs_subsidios', 'bs_rendiciones', 'bs_panel', 'bs_estadisticas', 'bs_expediente', 'bs_auditoria', 'bs_descansos', 'bs_gestion_social', 'bs_gs_gestantes', 'bs_gs_canal', 'bs_gs_condiciones', 'bs_gs_datos', 'bs_gs_comite', 'bs_gs_adolescentes', 'bs_gs_lactario', 'bs_gs_discapacidad', 'bs_gs_lactancia'] },   /* _BS_GESTION_SOCIAL_V1 (14-nov-2026) · V5: submódulos separados */
@@ -70,6 +70,7 @@
      /* _INV_CASILLAS_V1 (12-dic-2026): partes del Inventario de canastas; sin la casilla esa parte no aparece y el servidor la rechaza */
      ['inv_recepcion', 'Inventario: Recepción (registrar lo que llega)', '📦'], ['inv_armar', 'Inventario: Armar canastas', '🧺'], ['inv_entrega', 'Inventario: Entrega del día (conteo, donaciones y cerrar el día)', '🚚'],
      ['inv_reporte', 'Inventario: Reporte del día (PDF)', '📄'], ['inv_cierre', 'Inventario: Justificar el saldo', '🔒'], ['inv_config', 'Inventario: Configuración (eventos, fechas y lista de productos)', '⚙️'],
+     ['inv_actividad', 'Inventario: Actividad (ver quién registró qué y a qué hora)', '📡'],   /* _INV_ACTIVIDAD_V1 (12-dic-2026) */
      ['cumpl_equipo', 'Alertas del equipo de Gestión Humana (cumplimiento)', '🚨'],
      ['equipo_correo', 'Seguimiento del equipo: recibe el correo diario (7:30)', '✉️'],   /* _EQUIPO_V1 (05-dic-2026): tambien se marca desde el modulo */   /* _CUMPL_EQUIPO_CASILLA_V1 (25-nov-2026) */
      ['navActividad', 'Actividad de Usuarios', '📊'], ['act_todos', 'Actividad: ver a TODOS los usuarios', '👥']].forEach(function (x) { if (!hay[x[0]]) out.push({ clave: x[0], etiqueta: x[1], ic: x[2] }); });

@@ -18,6 +18,8 @@
    · _INV_CASILLAS_V1 (12-dic-2026, decisión de Joel): cada parte se da por separado en Acceso a Módulos (Recepción, Armar,
      Entrega del día, Reporte del día, Justificar el saldo, Configuración). Lo que no está marcado no aparece; el servidor
      también lo rechaza. La pestaña Evento (stock y cuenta por día) la ve quien entra al módulo, solo de lectura.
+   · _INV_ACTIVIDAD_V1 (12-dic-2026, decisión de Joel): pestaña Actividad (casilla inv_actividad): quién registró qué y a qué hora,
+     con resumen por persona y de hoy. Se actualiza sola cada 20 segundos mientras la pestaña está abierta. Solo lectura.
    Volver a la pantalla anterior en un equipo: localStorage.rl_inv_eventos = 'off'.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -62,8 +64,8 @@
   }
   var ev = function () { return S.est && S.est.evento; };
   /* _INV_CASILLAS_V1: partes habilitadas para el usuario (las dice el servidor). Si el servidor aún no las envía, como antes. */
-  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración' };
-  var P = function (k) { var E = S.est; if (!E) return false; if (!E.permisos) return k === 'config' ? !!E.config : true; return !!E.permisos[k]; };
+  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad' };
+  var P = function (k) { var E = S.est; if (!E) return false; if (!E.permisos) return k === 'config' ? !!E.config : k !== 'actividad'; return !!E.permisos[k]; };
   var tabPermitida = function (t) { return t === 'inicio' || t === 'config' || (t === 'entrega' ? P('entrega') || P('reporte') : P(t)); };
   function restringida(nombre) {
     return '<div class="card ev-restringida" style="text-align:center;padding:36px 20px"><div style="font-size:40px">🔒</div><div style="font-size:17px;font-weight:800;color:#0a2463;margin-top:8px">' + esc(nombre) + ' restringida</div>' +
@@ -72,7 +74,7 @@
   /* solo se muestran las pestañas de las partes habilitadas (Evento y Configuración siempre; Configuración avisa si está restringida) */
   function casillasArmazon() {
     if (!S.est || S.est.elegirSede) return;
-    ['recepcion', 'armar', 'entrega'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
+    ['recepcion', 'armar', 'entrega', 'actividad'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
     if (!tabPermitida(S.tab)) { S.tab = 'inicio'; if (typeof window.showTab === 'function') window.showTab('ev-inicio', $('evBtn-inicio')); }
   }
   var abierto = function () { var e = ev(); return !!e && e.estado === 'ABIERTO'; };
@@ -140,7 +142,7 @@
   var val = function (id) { var e = $(id); return e ? String(e.value).trim() : ''; };
 
   /* ───────────── armazón: pestañas nuevas y pestañas anteriores ───────────── */
-  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['config', '⚙️ Configuración']];
+  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['config', '⚙️ Configuración']];
   function armazon() {
     var tabs = document.querySelector('.tabs'); if (!tabs || $('tab-ev-inicio')) return !!tabs;
     var viejos = Array.prototype.slice.call(tabs.querySelectorAll('.tab-btn'));
@@ -423,6 +425,74 @@
     c.innerHTML = h; enlazar(c);
   }
 
+  /* ───────────── pestaña Actividad (_INV_ACTIVIDAD_V1): quién registró qué y a qué hora ───────────── */
+  var ACT = { datos: null, ev: null, t: 0, reloj: null, cargando: false, error: '', nuevoDesde: '', quien: '' };
+  var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'] };
+  var horaL = function (iso, soloHora) { try { var o = { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }; if (!soloHora) { o.day = '2-digit'; o.month = '2-digit'; } return new Date(iso).toLocaleString('es-PE', o); } catch (e) { return String(iso || ''); } };
+  async function actCargar() {
+    var e = ev(); if (!e || !P('actividad') || ACT.cargando) return;
+    ACT.cargando = true;
+    var j = await api('actividad', { evento_id: e.id });
+    ACT.cargando = false; ACT.t = Date.now();
+    if (!j.success) { ACT.error = j.error || 'No se pudo cargar la actividad.'; if (ACT.ev !== e.id) ACT.datos = null; ACT.ev = e.id; }
+    else {
+      ACT.error = '';
+      /* se resalta como «nuevo» lo que llegó después de abrir la pestaña (hasta salir de ella o cambiar de evento) */
+      if (ACT.nuevoDesde === '' || ACT.ev !== e.id) ACT.nuevoDesde = ((j.movimientos || [])[0] || {}).ts || '0';
+      ACT.datos = j; ACT.ev = e.id;
+    }
+    if (S.tab === 'actividad') pActividad();
+  }
+  function actReloj() {
+    if (ACT.reloj) return;
+    ACT.reloj = setInterval(function () {
+      if (S.tab !== 'actividad') { clearInterval(ACT.reloj); ACT.reloj = null; ACT.nuevoDesde = ''; return; }
+      if (document.hidden) return;
+      actCargar();
+    }, S.actMs || 20000);
+  }
+  function pActividad() {
+    var c = $('tab-ev-actividad'); if (!c) return;
+    var E = S.est, e = ev(), h = cabecera('evAl-act');
+    if (!E) { c.innerHTML = h; return; }
+    if (!P('actividad')) { c.innerHTML = h + restringida('Actividad'); enlazar(c); return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    var D = (ACT.datos && ACT.ev === e.id) ? ACT.datos : null;
+    actReloj();
+    if (ACT.ev !== e.id || (!D && !ACT.error)) { c.innerHTML = h + '<div class="card"><div class="empty">⏳ Cargando la actividad...</div></div>'; enlazar(c); ACT.error = ''; ACT.ev = e.id; ACT.datos = null; ACT.quien = ''; ACT.nuevoDesde = ''; actCargar(); return; }
+    if (D && Date.now() - ACT.t > (S.actMs || 20000)) actCargar();
+    h += '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between"><div><div class="card-title" style="margin:0">📡 Actividad del evento</div>' +
+      '<div style="color:#64748b;font-size:12.5px;margin-top:4px">Quién registró qué y a qué hora. Se actualiza sola cada 20 segundos. <span id="acHora">' + (ACT.t ? 'Última actualización: ' + esc(horaL(new Date(ACT.t).toISOString(), true)) : '') + '</span></div></div>' +
+      '<button class="btn btn-gray btn-sm" id="acBtn" type="button">🔄 Actualizar ahora</button></div>' +
+      (ACT.error ? '<div class="alert alert-err" style="margin-top:10px" id="acError">' + esc(ACT.error) + '</div>' : '') + '</div>';
+    if (!D) { c.innerHTML = h; enlazar(c); enlazarAct(c); return; }
+    var hy = D.hoy || {};
+    h += '<div class="grid3" style="margin-bottom:14px">' +
+      '<div class="stat-card"><div class="stat-label">Movimientos de hoy</div><div class="stat-val">' + f(hy.movimientos) + '</div><div class="stat-sub">' + f(D.total) + ' en todo el evento</div></div>' +
+      '<div class="stat-card green"><div class="stat-label">Unidades recibidas hoy</div><div class="stat-val">' + f(hy.recibidas) + '</div><div class="stat-sub">productos que entraron al almacén</div></div>' +
+      '<div class="stat-card amber"><div class="stat-label">Armadas hoy</div><div class="stat-val">' + f(hy.armadas) + '</div><div class="stat-sub">' + (hy.donadas ? f(hy.donadas) + ' donadas hoy' : esc(unidad(2))) + '</div></div></div>';
+    var PU = D.porUsuario || [];
+    h += '<div class="card" style="margin-bottom:14px"><div class="card-title">👥 Resumen por persona</div>';
+    if (!PU.length) h += '<div class="empty">Todavía nadie ha registrado en este evento.</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="acPersonas"><thead><tr><th>Persona</th><th>Movimientos</th><th>Recepciones</th><th>Unidades recibidas</th><th>Armados</th><th>' + esc(unidad(2)) + ' armadas</th><th>Conteos de entrega</th><th>Donaciones</th><th>Justificaciones</th><th>Anulaciones</th><th>Último movimiento</th></tr></thead><tbody>' +
+      PU.map(function (p) { return '<tr><td><b>' + esc(p.nombre) + '</b><br><span style="color:#64748b;font-size:11.5px">' + esc(p.usuario) + '</span></td><td><b>' + f(p.movimientos) + '</b></td><td>' + f(p.recepciones) + '</td><td>' + f(p.recibidas) + '</td><td>' + f(p.armados) + '</td><td>' + f(p.armadas) + '</td><td>' + f(p.conteos) + '</td><td>' + f(p.donaciones) + (p.donadas ? ' (' + f(p.donadas) + ')' : '') + '</td><td>' + f(p.justificaciones) + '</td><td>' + (p.anulaciones ? '<b style="color:#b91c1c">' + f(p.anulaciones) + '</b>' : '0') + '</td><td>' + esc(horaL(p.ultimo)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    h += '</div>';
+    var MV = (D.movimientos || []).filter(function (m) { return !ACT.quien || m.usuario === ACT.quien; });
+    h += '<div class="card"><div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:10px"><div class="card-title" style="margin:0">🕒 Movimientos (lo último primero)</div>' +
+      '<select id="acQuien" style="width:auto;min-width:200px"><option value="">Todas las personas</option>' + PU.map(function (p) { return '<option value="' + esc(p.usuario) + '"' + (ACT.quien === p.usuario ? ' selected' : '') + '>' + esc(p.nombre) + '</option>'; }).join('') + '</select></div>';
+    if (!MV.length) h += '<div class="empty">Sin movimientos.</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="acMovs"><thead><tr><th>Fecha y hora</th><th>Quién</th><th>Tipo</th><th>Qué registró</th></tr></thead><tbody>' +
+      MV.map(function (m) {
+        var t = TIPO_ACT[m.tipo] || ['•', m.tipo], nuevo = ACT.nuevoDesde && m.ts > ACT.nuevoDesde;
+        return '<tr' + (nuevo ? ' class="ac-nuevo" style="background:#ecfdf5"' : '') + '><td style="white-space:nowrap"><b>' + esc(horaL(m.ts)) + '</b>' + (nuevo ? ' <span class="badge badge-ok">nuevo</span>' : '') + '</td><td>' + esc(m.nombre) + '</td><td style="white-space:nowrap">' + t[0] + ' ' + esc(t[1]) + '</td><td' + (m.anulado ? ' style="color:#94a3b8;text-decoration:line-through"' : '') + '>' + esc(m.texto) + (m.anulado ? ' <span class="badge badge-warn" style="text-decoration:none;display:inline-block">anulado</span>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' + (D.total > (D.movimientos || []).length ? '<div style="color:#64748b;font-size:12.5px;margin-top:8px">Se muestran los ' + f((D.movimientos || []).length) + ' movimientos más recientes de ' + f(D.total) + '.</div>' : '');
+    c.innerHTML = h + '</div>'; enlazar(c); enlazarAct(c);
+  }
+  function enlazarAct(c) {
+    var b = $('acBtn'); if (b) b.addEventListener('click', function () { b.disabled = true; b.textContent = 'Actualizando...'; actCargar(); });
+    var q = $('acQuien'); if (q) q.addEventListener('change', function () { ACT.quien = q.value; pActividad(); });
+  }
+
   /* ───────────── reporte del día (PDF) ───────────── */
   function reportePdf() {
     var e = ev(); if (!e || !P('reporte')) return;
@@ -520,7 +590,7 @@
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
     dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
     if (S.est && S.est.elegirSede) { var cs = $('tab-ev-' + S.tab); if (cs) pSede(cs); return; }   /* _INV_SEDE_V1: primero la sede */
-    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, config: pConfig })[S.tab]();
+    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, actividad: pActividad, config: pConfig })[S.tab]();
   }
 
   async function iniciar() {
@@ -530,7 +600,7 @@
     ir('inicio');
     await cargar(null);
   }
-  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api, sede: sedeElegir, puede: P };
+  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api, sede: sedeElegir, puede: P, act: ACT, actCargar: actCargar };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(iniciar, 0); }); else setTimeout(iniciar, 0);
   console.log('[_INV_EVENTOS_V1] listo: inventario por eventos');
 })();

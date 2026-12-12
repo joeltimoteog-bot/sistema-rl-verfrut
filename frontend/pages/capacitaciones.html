@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=19"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_MODULO_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
@@ -744,5 +745,6 @@ h3{font-size:16px !important}
 <script src="../js/tema-rl.js?v=1"></script>  <!-- _TEMA_RL_V1 (16-oct): piel moderna comun (solo presentacion) -->
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-modulo.js?v=1"></script>  <!-- _SEDE_MODULO_V1 (12-dic-2026): selector / etiqueta de sede en la pagina del modulo. Apagar: localStorage.rl_sede_modulo="off" -->
 </body>
 </html>

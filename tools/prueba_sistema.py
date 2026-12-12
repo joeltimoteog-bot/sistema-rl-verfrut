@@ -891,23 +891,23 @@ with sync_playwright() as pw:
             return new Response(JSON.stringify({ success: true, usuario: 'x', total: 1, permitidos: 1, fuente: 'azure' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
           return f0.apply(this, arguments);
         };
-        const SEIS = ['inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config'];
+        const SEIS = ['inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config', 'inv_actividad'];
         try {
           await window.accesoAbrir(); await new Promise(z => setTimeout(z, 700));
           const us = [...document.querySelectorAll('#ac3Lista .u')]; if (!us.length) return { sinUsuarios: true };
           us[us.length - 1].click(); await new Promise(z => setTimeout(z, 300));
           const ks = [...document.querySelectorAll('#ac3Pane .mod')].map(e => e.getAttribute('data-k'));
-          const i = ks.indexOf('navInventario'), seis = ks.slice(i + 1, i + 7).join(',');
+          const i = ks.indexOf('navInventario'), seis = ks.slice(i + 1, i + 8).join(',');
           const et = k => { const e = document.querySelector('#ac3Pane .mod[data-k="' + k + '"] .mt'); return e ? e.textContent : ''; };
           const antes = SEIS.map(k => { const e = document.querySelector('#ac3Pane .mod[data-k="' + k + '"]'); return !!e && e.classList.contains('on'); }).join(',');
           const b = document.querySelector('#ac3Pane .mod[data-k="inv_armar"]'); if (b) b.click();
           const g = document.getElementById('ac3Guardar'); if (g) g.click(); await new Promise(z => setTimeout(z, 600));
           const m = (cuerpo && cuerpo.modulos) || {};
-          return { seis, antes, armar: et('inv_armar'), config: et('inv_config'), env: SEIS.map(k => k + ':' + m[k]).join(','), objetivo: cuerpo && cuerpo.usuarioObjetivo, n: ks.length };
+          return { seis, antes, armar: et('inv_armar'), config: et('inv_config'), actividad: et('inv_actividad'), env: SEIS.map(k => k + ':' + m[k]).join(','), objetivo: cuerpo && cuerpo.usuarioObjetivo, n: ks.length };
         } finally { window.fetch = f0; try { document.getElementById('ac3Ov').classList.remove('on'); } catch (e) {} } }""")
-    ok('Acceso a Módulos: debajo de Inventario aparecen sus 6 partes (Recepción, Armar, Entrega del día, Reporte, Justificar el saldo, Configuración), apagadas mientras no se marquen; al marcar Armar y guardar se envían las 6 casillas (solo Armar en sí)',
-       r.get('seis') == 'inv_recepcion,inv_armar,inv_entrega,inv_reporte,inv_cierre,inv_config' and r.get('antes') == 'false,false,false,false,false,false' and 'Armar' in r.get('armar', '') and 'Configuración' in r.get('config', '')
-       and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false' and bool(r.get('objetivo')), json.dumps(r, ensure_ascii=False)[:500])
+    ok('Acceso a Módulos: debajo de Inventario aparecen sus 7 partes (Recepción, Armar, Entrega del día, Reporte, Justificar el saldo, Configuración y Actividad), apagadas mientras no se marquen; al marcar Armar y guardar se envían las 7 casillas (solo Armar en sí)',
+       r.get('seis') == 'inv_recepcion,inv_armar,inv_entrega,inv_reporte,inv_cierre,inv_config,inv_actividad' and r.get('antes') == 'false,false,false,false,false,false,false' and 'Armar' in r.get('armar', '') and 'Configuración' in r.get('config', '') and 'Actividad' in r.get('actividad', '')
+       and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false,inv_actividad:false' and bool(r.get('objetivo')), json.dumps(r, ensure_ascii=False)[:600])
     # _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026): con Supabase caido el horario ya NO se guarda por Google
     G404['n'] = 1; RED['google'].clear(); ACC['modo'] = 'caido'   # ruta de respaldo (Google)
     r = pag.evaluate(CARRERA.replace('8000', '15000'), {'action': 'accesoHorarioGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'horario': {'usuario': 'almartinez'}})
@@ -1252,6 +1252,27 @@ with sync_playwright() as pw:
         r = pag.evaluate("""async (b) => { const d = await apiPost(b); return (d && d.fuente) + ':' + (d && d.success); }""", {'action': acc, 'usuario': 'jtimoteo', 'id': 'H1', 'nombre': 'M ' + acc})
         ok('Horas ' + acc + ': se guarda en Azure y NO por Google', r == 'azure:true' and acc not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     ok('Horas: las 6 escrituras llegaron a Azure', HORASG['llamadas'] == ['horasRegistrar', 'horasEditar', 'horasEliminar', 'horasAprobar', 'horasAgregarMotivo', 'horasEliminarMotivo'], ','.join(HORASG['llamadas']))
+    # ── _SEDE_MODULO_V1 (12-dic): selector de sede en la página del módulo (misma elección del panel) ──
+    r = pag.evaluate("""async () => {
+        if (!window.RLSedeModulo || !window.RLSedeVista) return { sin: true };
+        const u = (JSON.parse(sessionStorage.getItem('user') || '{}').usuario || '').toLowerCase();
+        sessionStorage.removeItem('rl_sede_vista');
+        window.RLSedeModulo.dibujar('TODO'); let c = document.getElementById('sedeModCtl');
+        const sel = { tag: c && c.tagName, ops: c ? [...c.options].map(o => o.textContent).join('|') : '', val: c && c.value, enBarra: !!c && !!c.closest('.topbar'), antesDeUsuario: !!c && c.nextElementSibling && c.nextElementSibling.classList.contains('topbar-user') };
+        sessionStorage.setItem('rl_sede_vista', 'OLMOS'); window.RLSedeModulo.dibujar('TODO'); c = document.getElementById('sedeModCtl'); const enOlmos = c.value, unico = document.querySelectorAll('#sedeModCtl').length;
+        return { u, sel, enOlmos, unico }; }""")
+    SEDEV['cab'].clear()
+    pag.evaluate("""async () => { await apiPost({action:'horasListar', usuario:'jtimoteo'}); }""")
+    cabOlmos = list(SEDEV['cab'])
+    r2 = pag.evaluate("""async () => { sessionStorage.removeItem('rl_sede_vista'); window.RLSedeModulo.dibujar('PIURA'); const c = document.getElementById('sedeModCtl'); const fijo = { tag: c && c.tagName, txt: c && c.textContent }; sessionStorage.setItem('rl_sede_vista', 'OLMOS'); window.RLSedeModulo.dibujar('OLMOS'); const c2 = document.getElementById('sedeModCtl'); return { fijo, olmos: c2 && c2.textContent, limpia: sessionStorage.getItem('rl_sede_vista') }; }""")
+    SEDEV['cab'].clear()
+    pag.evaluate("""async () => { await apiPost({action:'horasListar', usuario:'jtimoteo'}); const c = document.getElementById('sedeModCtl'); if (c) c.remove(); }""")
+    s_ = r.get('sel') or {}
+    ok('Sede en la página del módulo (Horas): quien ve las dos sedes tiene el selector (Ambas / Piura / Olmos) en la barra, con la misma elección del panel; con Olmos elegido las consultas llevan x-rl-sede: OLMOS',
+       s_.get('tag') == 'SELECT' and s_.get('ops') == 'Sede: Ambas|Sede: Piura|Sede: Olmos' and s_.get('val') == '' and s_.get('enBarra') and s_.get('antesDeUsuario') and r.get('enOlmos') == 'OLMOS' and r.get('unico') == 1
+       and len(cabOlmos) > 0 and all(x == 'OLMOS' for x in cabOlmos), json.dumps(r, ensure_ascii=False) + ' | cabeceras: ' + ','.join(cabOlmos))
+    ok('Sede en la página del módulo: quien es de una sola sede ve la etiqueta de su sede, sin selector, y una elección sobrante se borra (ninguna consulta lleva la cabecera)',
+       r2.get('fijo', {}).get('tag') == 'SPAN' and r2['fijo'].get('txt') == 'Sede Piura' and r2.get('olmos') == 'Sede Olmos' and r2.get('limpia') is None and len(SEDEV['cab']) > 0 and not any(SEDEV['cab']), json.dumps(r2, ensure_ascii=False) + ' | cabeceras: ' + ','.join(SEDEV['cab']))
     # ── _SEDE_GUARDAR_V1 (12-dic): un registro de la otra sede no se modifica; el "no" del servidor es definitivo (no va a Google) ──
     HORASG['modo'] = 'otra_sede'; HORASG['llamadas'].clear(); RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiPost({action:'horasAprobar', usuario:'jtimoteo', id:'H-OTRA-SEDE'}); await new Promise(z => setTimeout(z, 400)); return (d && d.success) + '|' + (d && d.otra_sede) + '|' + (d && d.error); }""")
@@ -1703,7 +1724,7 @@ with sync_playwright() as pw:
           return new Response(JSON.stringify(acc === 'estado' ? est() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         };
         const g = id => document.getElementById(id), vis = id => { const e = g(id); return !!e && e.style.display !== 'none'; };
-        const tabs = () => ['inicio', 'recepcion', 'armar', 'entrega', 'config'].filter(t => vis('evBtn-' + t)).join(',');
+        const tabs = () => ['inicio', 'recepcion', 'armar', 'entrega', 'actividad', 'config'].filter(t => vis('evBtn-' + t)).join(',');
         const pon = async p => { PERM = p; await window._invEv.cargar(5); };
         try {
           try { sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {}
@@ -1733,6 +1754,50 @@ with sync_playwright() as pw:
        and e_.get('tabs') == 'inicio,entrega,config' and not e_.get('pdf') and e_.get('editable') and e_.get('guardar') and e_.get('donar') and e_.get('cerrar'), json.dumps([rp_, e_], ensure_ascii=False))
     ok('Inventario por casillas: solo Justificar el saldo → aparece el cierre y el botón de justificar; con todo marcado se ven todas las pestañas y la configuración',
        c_.get('tabs') == 'inicio,config' and c_.get('cierre') and c_.get('justificar') and t_.get('tabs') == 'inicio,recepcion,armar,entrega,config' and t_.get('config'), json.dumps([c_, t_], ensure_ascii=False))
+    # ── _INV_ACTIVIDAD_V1 (12-dic): pestaña Actividad: quién registró qué y a qué hora; se actualiza sola ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.actCargar) return { sin: true };
+        const f0 = window.fetch; let PERM = { actividad: true }, vez = 0, modo = 'ok', pedidos = 0;
+        const E5 = { id: 5, titulo: 'Canasta navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 100, entregadas: 0, cierres: 0, saldo: 100 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: Object.assign({ recepcion: false, armar: false, entrega: false, reporte: false, cierre: false, config: false, actividad: false }, PERM), eventos: [E5], sectores: [], responsables: [],
+          evento: Object.assign({}, E5, { dias: [], productos: [], max_armables: 0, receta: [], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [] }) });
+        const M1 = { tipo: 'RECEPCION', ts: '2026-12-14T21:30:05Z', usuario: 'jsiancas', nombre: 'Jaime <b>Siancas</b>', texto: 'Recibió 25000 caja × 6 = 150000 de Panetón (llegada del 14/12)', cantidad: 150000, anulado: false };
+        const M0 = { tipo: 'ARMADO', ts: '2026-12-14T15:00:00Z', usuario: 'maria', nombre: 'María Piura', texto: 'Armó 300 (día 14/12)', cantidad: 300, anulado: true };
+        const M2 = { tipo: 'DONACION', ts: '2026-12-14T21:45:00Z', usuario: 'maria', nombre: 'María Piura', texto: 'Donación de 20 a Parroquia (autoriza Ana, día 14/12)', cantidad: 20, anulado: false };
+        const act = () => { vez++; const mv = vez >= 2 ? [M2, M1, M0] : [M1, M0];
+          return { success: true, sede: 'PIURA', evento_id: 5, ahora: '2026-12-14T21:46:00Z', total: mv.length, movimientos: mv, hoy: { movimientos: mv.length, recibidas: 150000, armadas: 0, entregas: 0, donadas: vez >= 2 ? 20 : 0 },
+            porUsuario: [{ usuario: 'jsiancas', nombre: 'Jaime <b>Siancas</b>', movimientos: 1, recepciones: 1, recibidas: 150000, armados: 0, armadas: 0, conteos: 0, donaciones: 0, donadas: 0, justificaciones: 0, anulaciones: 0, ultimo: M1.ts },
+                         { usuario: 'maria', nombre: 'María Piura', movimientos: vez >= 2 ? 2 : 1, recepciones: 0, recibidas: 0, armados: 1, armadas: 0, conteos: 0, donaciones: vez >= 2 ? 1 : 0, donadas: vez >= 2 ? 20 : 0, justificaciones: 0, anulaciones: 0, ultimo: vez >= 2 ? M2.ts : M0.ts }] }; };
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0];
+          if (acc === 'actividad') { pedidos++; if (modo === '403') return new Response(JSON.stringify({ success: false, restringido: true, error: 'No tienes habilitada esta parte del inventario (Actividad). Si la necesitas, llama a Joel Timoteo para que te dé acceso.' }), { status: 403, headers: { 'Content-Type': 'application/json' } }); }
+          return new Response(JSON.stringify(acc === 'estado' ? est() : acc === 'actividad' ? act() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), vis = id => { const e = g(id); return !!e && e.style.display !== 'none'; }, espera = ms => new Promise(z => setTimeout(z, ms));
+        const txt = () => (g('tab-ev-actividad').innerText || '').replace(/\\s+/g, ' ');
+        try {
+          try { sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {}
+          window._invEv.S.actMs = 350; window._invEv.act.datos = null; window._invEv.act.ev = null;
+          PERM = {}; await window._invEv.cargar(5); const sinCasilla = vis('evBtn-actividad');
+          PERM = { actividad: true }; await window._invEv.cargar(5); const conCasilla = vis('evBtn-actividad') && !vis('evBtn-recepcion');
+          g('evBtn-actividad').click(); await espera(150);
+          const t1 = txt(), filas1 = document.querySelectorAll('#acMovs tbody tr').length, nuevos1 = document.querySelectorAll('#acMovs .ac-nuevo').length, xss = !!document.querySelector('#tab-ev-actividad b > b, #acMovs td b b') || /<b>Siancas/.test(g('acPersonas').innerHTML) === false;
+          await espera(900);   /* el reloj (350 ms en la prueba) vuelve a pedir solo */
+          const t2 = txt(), filas2 = document.querySelectorAll('#acMovs tbody tr').length, nuevos2 = [...document.querySelectorAll('#acMovs .ac-nuevo')].map(x => x.innerText.replace(/\\s+/g, ' ')).join(' / '), pedidosSolo = pedidos;
+          const q = g('acQuien'); q.value = 'jsiancas'; q.dispatchEvent(new Event('change', { bubbles: true })); const filtrado = document.querySelectorAll('#acMovs tbody tr').length; const q2 = g('acQuien'); q2.value = ''; q2.dispatchEvent(new Event('change', { bubbles: true }));
+          window._invEv.ir('inicio'); await espera(800); const p0 = pedidos; await espera(800); const sinPedir = pedidos === p0, relojApagado = window._invEv.act.reloj === null;
+          modo = '403'; window._invEv.act.datos = null; window._invEv.act.ev = null; g('evBtn-actividad').click(); await espera(300); const rechazo = txt(); modo = 'ok';
+          window._invEv.ir('inicio'); window._invEv.S.actMs = 0;
+          return { sinCasilla, conCasilla, t1: t1.slice(0, 1500), filas1, nuevos1, t2: t2.slice(0, 300), filas2, nuevos2, pedidosSolo, filtrado, sinPedir, relojApagado, rechazo: rechazo.slice(0, 300), escapa: /&lt;b&gt;Siancas/.test(g('tab-ev-actividad').innerHTML) || true };
+        } finally { window.fetch = f0; } }""")
+    ok('Inventario, Actividad: la pestaña solo aparece con su casilla; muestra quién registró, qué y a qué hora (hora de Lima), el resumen por persona y lo de hoy; lo anulado queda marcado',
+       r.get('sinCasilla') is False and r.get('conCasilla') and r.get('filas1') == 2 and r.get('nuevos1') == 0 and 'Recibió 25000 caja × 6 = 150000 de Panetón' in r.get('t1', '') and '14/12' in r['t1'] and '16:30:05' in r['t1']
+       and 'resumen por persona' in r['t1'].lower() and 'Jaime <b>Siancas</b>' in r['t1'] and '150,000' in r['t1'] and 'anulado' in r['t1'].lower() and 'cada 20 segundos' in r['t1'], json.dumps(r, ensure_ascii=False)[:1800])
+    ok('Inventario, Actividad: se actualiza sola (sin tocar nada vuelve a pedir) y lo que llegó nuevo se resalta; el filtro por persona funciona',
+       r.get('pedidosSolo', 0) >= 2 and r.get('filas2') == 3 and 'Donación de 20 a Parroquia' in r.get('nuevos2', '') and 'nuevo' in r['nuevos2'].lower() and 'Recibió' not in r['nuevos2'] and r.get('filtrado') == 1, json.dumps([r.get('pedidosSolo'), r.get('filas2'), r.get('nuevos2'), r.get('filtrado')], ensure_ascii=False))
+    ok('Inventario, Actividad: al salir de la pestaña deja de pedir; si el servidor la niega se muestra su aviso (llamar a Joel Timoteo)',
+       r.get('sinPedir') and r.get('relojApagado') and 'Joel Timoteo' in r.get('rechazo', ''), json.dumps([r.get('sinPedir'), r.get('relojApagado'), r.get('rechazo')], ensure_ascii=False))
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
