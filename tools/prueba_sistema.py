@@ -1520,6 +1520,59 @@ with sync_playwright() as pw:
     RED['google'].clear()
     r = pag.evaluate("""async () => { const d = await apiGet({action:'invGetAll'}); return (d && d.fuente) + ':' + (d && d.success); }""")
     ok('Inventario: la carga sale de Azure', r == 'azure:true' and 'invGetAll' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
+    # ── _INV_EVENTOS_V1 (12-dic): inventario por eventos (recepcion por cajas, armado, entrega del dia, configuracion restringida) ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv) return { sin: true };
+        const f0 = window.fetch; const ped = []; let config = false;
+        const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const E5 = { id: 5, titulo: 'Canasta <img src=x onerror=window.__xss=1> navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', desde: '2026-12-16', hasta: '2026-12-20', previstas: 12000, armadas: 4000, entregadas: 3800, cierres: 0, saldo: 200 };
+        const E0 = { id: 0, titulo: 'Día del Trabajo', anio: 2026, tipo: 'BOLSA', estado: 'ANTERIOR', armadas: 3656, entregadas: 3447, cierres: 0, saldo: 209 };
+        const est = () => ({ success: true, config, eventos: [E5, E0], sectores: ['El Papayo', 'Los Olivares'], responsables: ['Ana'], evento: Object.assign({}, E5, {
+          dias: [{ fecha: hoy, saldo_anterior: 0, armadas: 4000, stock_dia: 4000, lista: 2000, tickets: 1500, donaciones: 300, entregadas: 3800, cierres: 0, saldo: 200 }],
+          productos: [{ producto: 'Panetón', unidad: 'unidad', por_canasta: 1, pedido: 30000, recibido: 15000, usado: 4000, salidas: 0, stock: 11000, falta: 15000, alcanza: 11000, en_receta: true },
+                      { producto: 'Leche', unidad: 'lata', por_canasta: 2, pedido: null, recibido: 9000, usado: 8000, salidas: 0, stock: 1000, falta: null, alcanza: 500, en_receta: true }],
+          max_armables: 500, receta: [{ producto: 'Panetón', cantidad: 1, unidad: 'unidad', pedido: 30000 }, { producto: 'Leche', cantidad: 2, unidad: 'lata', pedido: null }], recepciones: [], armados: [],
+          jornadas: [{ fecha: hoy, lista: 2000, tickets: 1500, sectores: 'El Papayo', responsable: 'Jorge', subresponsable: '', autoriza: 'Eduardo', cerrado: false }],
+          donaciones: [{ id: 1, fecha: hoy, cantidad: 300, recibe: 'Parroquia', autoriza: 'Eduardo', sustento: 'Carta 1', usuario: 'x' }], cierres_lista: [] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0]; let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          ped.push(Object.assign({ _acc: acc }, b));
+          const d = acc === 'estado' ? est() : acc === 'recepcionGuardar' ? { success: true, id: 9, unidades: 1200 } : { success: true };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), txt = id => (g(id) ? g(id).innerText : ''), pon = (id, v, ev) => { const e = g(id); e.value = v; e.dispatchEvent(new Event(ev || 'input', { bubbles: true })); };
+        try {
+          try { sessionStorage.removeItem('rl_inv_bienvenida'); } catch (e) {}
+          const btns = [...document.querySelectorAll('.tabs .tab-btn')];
+          const nuevas = ['inicio', 'recepcion', 'armar', 'entrega', 'config'].every(t => g('evBtn-' + t) && g('tab-ev-' + t));
+          const viejas = btns.filter(b => /'(ingreso|armar|entregar|productos|config)'/.test(b.getAttribute('onclick') || '')).every(b => b.style.display === 'none');
+          const anterior = btns.some(b => /Evento anterior/.test(b.textContent));
+          window._invEv.ir('inicio'); await window._invEv.cargar(null);
+          const ini = txt('tab-ev-inicio');
+          window._invEv.ir('recepcion'); pon('rcProd', 'Panetón', 'change'); pon('rcN', '50'); pon('rcU', '24'); const tot = g('rcTot').textContent;
+          g('rcBtn').click(); await new Promise(z => setTimeout(z, 400)); const rec = ped.find(b => b._acc === 'recepcionGuardar') || {};
+          window._invEv.ir('armar'); pon('arCant', '600'); const prev = txt('arPrev'); const maxArm = txt('tab-ev-armar');
+          window._invEv.ir('entrega'); const s0 = g('enSaldo').textContent; pon('enLista', '2100'); const s1 = g('enSaldo').textContent; pon('enLista', '2300'); const s2 = g('enSaldo').textContent;
+          const secs = [...document.querySelectorAll('.en-sec')].map(x => x.value + ':' + x.checked).join(',');
+          window._invEv.ir('config'); const cfgNo = txt('tab-ev-config'), sinForm = !g('cfTit');
+          config = true; await window._invEv.cargar(5); window._invEv.ir('config'); const conForm = !!g('cfTit') && !!g('reGuardar'), filasReceta = document.querySelectorAll('.re-in[data-k=producto]').length;
+          return { nuevas, viejas, anterior, ini: ini.replace(/\\s+/g, ' ').slice(0, 1400), tot, rec, prev: prev.replace(/\\s+/g, ' '), maxArm: /máximo/.test(maxArm) && /500/.test(maxArm), s0, s1, s2, secs, cfgNo: cfgNo.replace(/\\s+/g, ' '), sinForm, conForm, filasReceta,
+                   xss: !!window.__xss || !!document.querySelector('#tab-ev-inicio img, #tab-ev-config img'), estados: ped.filter(b => b._acc === 'estado').length };
+        } finally { window.fetch = f0; } }""")
+    ok('Inventario por eventos: pestañas nuevas (Evento, Recepción, Armar, Entrega del día, Configuración); las de registro anteriores quedan ocultas y queda "Evento anterior" de consulta',
+       r.get('nuevas') and r.get('viejas') and r.get('anterior'), json.dumps(r, ensure_ascii=False)[:300])
+    ok('Inventario por eventos: mensaje de bienvenida con Joel Timoteo y aviso de confidencialidad; cuenta del evento (4,000 armadas, 3,800 entregadas, saldo 200) y alerta del saldo 209 del evento anterior',
+       'Bienvenido' in r.get('ini', '') and 'Joel Timoteo' in r['ini'] and 'confidencial' in r['ini'] and '4,000' in r['ini'] and '3,800' in r['ini'] and '209' in r['ini'] and 'sin cerrar' in r['ini'] and 'máximo 500' in r['ini'], r.get('ini', '')[:700])
+    ok('Inventario por eventos: recepción por cajas (50 × 24 = 1,200) y se envía al evento elegido',
+       r.get('tot') == '1,200' and r['rec'].get('evento_id') == 5 and r['rec'].get('producto') == 'Panetón' and str(r['rec'].get('empaques')) == '50' and str(r['rec'].get('und_empaque')) == '24', json.dumps(r.get('rec'), ensure_ascii=False))
+    ok('Inventario por eventos: al armar muestra cuánto se descuenta y avisa si falta (600 canastas: faltan 200 de leche); dice el máximo',
+       'faltan 200' in r.get('prev', '') and '10,400' in r['prev'] and r.get('maxArm'), r.get('prev', '')[:300])
+    ok('Inventario por eventos: entrega del día recalcula el saldo al escribir (200 → 100 → faltan 100) y lista los sectores sin cantidades',
+       r.get('s0') == '200' and r.get('s1') == '100' and r.get('s2') == 'faltan 100' and r.get('secs') == 'El Papayo:true,Los Olivares:false', json.dumps([r.get('s0'), r.get('s1'), r.get('s2'), r.get('secs')], ensure_ascii=False))
+    ok('Inventario por eventos: Configuración restringida para quien no está autorizado (aviso de llamar a Joel Timoteo); con autorización muestra el evento y qué lleva la canasta',
+       r.get('sinForm') and 'restringida' in r.get('cfgNo', '') and 'Joel Timoteo' in r['cfgNo'] and r.get('conForm') and r.get('filasReceta') == 2, r.get('cfgNo', '')[:200])
+    ok('Inventario por eventos: un título con código no se ejecuta (se muestra como texto)', r.get('xss') is False, str(r.get('xss')))
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

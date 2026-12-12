@@ -1,0 +1,456 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   inventario-eventos.js — _INV_EVENTOS_V1 (12-dic-2026, decisiones de Joel)
+   INVENTARIO DE CANASTAS POR EVENTOS
+   ---------------------------------------------------------------------------
+   · Cada evento (canasta navideña 2026, Día del Trabajo, Día de la Madre…) lleva su cuenta
+     aparte: recepciones, armado, entregas y saldo. El saldo de un evento nunca pasa a otro.
+   · Recepción por cajas o paquetes: cuántos llegaron × unidades en cada uno = unidades al stock.
+   · Armar descuenta de cada producto lo que lleva la canasta; el descuento queda guardado.
+   · Entrega del día: solo el conteo (lista, tickets, donaciones). El saldo pasa al día siguiente.
+   · El saldo que queda al final se justifica y recién entonces el evento se cierra.
+   · Configuración (eventos y qué lleva la canasta): solo Joel o quien él autorice (casilla inv_config).
+   Todo se guarda en Supabase (rutas inve/…; la dirección lleva el nombre antiguo y el enrutador la
+   lleva a Supabase). Lo registrado antes queda en las pestañas "Evento anterior", solo de consulta.
+   Volver a la pantalla anterior en un equipo: localStorage.rl_inv_eventos = 'off'.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  try { if (localStorage.getItem('rl_inv_eventos') === 'off') return; } catch (e) {}
+  if (window._invEv) return;
+  var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/inve/';
+  var S = { est: null, id: null, fecha: null, tab: 'inicio', recetaEd: null };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var f = function (n) { var x = Number(n) || 0; return x.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+  var hoy = function () { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10); } };
+  var dma = function (s) { s = String(s || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : s; };
+  var usr = function () { try { return JSON.parse(sessionStorage.getItem('user') || '{}') || {}; } catch (e) { return {}; } };
+  var tok = function () { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } };
+  var TIPO = { CANASTA: 'canasta', BOLSA: 'bolsa de víveres', OTRO: 'unidad' };
+  var RESTRINGIDO = 'Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo.';
+
+  async function api(accion, cuerpo) {
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var reloj = setTimeout(function () { try { ctrl && ctrl.abort(); } catch (e) {} }, 25000);
+    try {
+      var op = { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok() }, body: JSON.stringify(cuerpo || {}) };
+      if (ctrl) op.signal = ctrl.signal;
+      var r = await fetch(BASE + accion, op), j = {};
+      try { j = await r.json(); } catch (e) { j = {}; }
+      clearTimeout(reloj);
+      if (r.status === 401) return { success: false, error: 'Tu sesión venció. Vuelve a ingresar al sistema.' };
+      if (r.status === 403) return { success: false, restringido: true, error: (j && j.error) || RESTRINGIDO };
+      if (r.status !== 200) return { success: false, error: (j && j.error) || 'El servidor no respondió. Intenta de nuevo en unos segundos.' };
+      return j;
+    } catch (e) { clearTimeout(reloj); return { success: false, error: 'El servidor no respondió. Revisa tu conexión e intenta de nuevo.' }; }
+  }
+  function aviso(id, tipo, msg) {
+    var el = $(id); if (!el) return;
+    el.innerHTML = msg ? '<div class="alert ' + (tipo === 'ok' ? 'alert-ok' : tipo === 'warn' ? 'alert-warn' : 'alert-err') + '">' + esc(msg) + '</div>' : '';
+    if (msg && tipo === 'ok') setTimeout(function () { if (el) el.innerHTML = ''; }, 6000);
+  }
+  var ev = function () { return S.est && S.est.evento; };
+  var abierto = function () { var e = ev(); return !!e && e.estado === 'ABIERTO'; };
+  var unidad = function (n) { var e = ev(), t = TIPO[(e && e.tipo) || 'CANASTA'] || 'canasta'; return n === 1 ? t : (t === 'canasta' ? 'canastas' : t === 'unidad' ? 'unidades' : 'bolsas de víveres'); };
+
+  async function cargar(id) {
+    var j = await api('estado', { evento_id: id == null ? S.id : id });
+    if (!j.success) { aviso('evAl-inicio', 'err', j.error); return false; }
+    S.est = j; S.id = j.evento ? j.evento.id : null;
+    if (!S.fecha) S.fecha = hoy();
+    pintar();
+    return true;
+  }
+  async function enviar(accion, cuerpo, alId, okMsg, btn) {
+    var txt0 = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Guardando...'; }
+    var j = await api(accion, Object.assign({ evento_id: S.id }, cuerpo || {}));
+    if (btn) { btn.disabled = false; btn.innerHTML = txt0; }
+    if (!j.success) { aviso(alId, 'err', j.error || 'No se pudo guardar.'); return null; }
+    await cargar(accion === 'eventoGuardar' && j.id != null ? j.id : S.id);
+    aviso(alId, 'ok', okMsg || 'Guardado.');
+    return j;
+  }
+  var val = function (id) { var e = $(id); return e ? String(e.value).trim() : ''; };
+
+  /* ───────────── armazón: pestañas nuevas y pestañas anteriores ───────────── */
+  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['config', '⚙️ Configuración']];
+  function armazon() {
+    var tabs = document.querySelector('.tabs'); if (!tabs || $('tab-ev-inicio')) return !!tabs;
+    var viejos = Array.prototype.slice.call(tabs.querySelectorAll('.tab-btn'));
+    viejos.forEach(function (b) {
+      var oc = String(b.getAttribute('onclick') || '');
+      if (/'resumen'/.test(oc)) b.textContent = '📁 Evento anterior';
+      else if (/'reportes'/.test(oc)) b.textContent = '📄 Reportes anteriores';
+      else b.style.display = 'none';
+      b.classList.remove('on');
+    });
+    var primero = tabs.firstChild;
+    TABS.forEach(function (t) {
+      var b = document.createElement('button'); b.className = 'tab-btn'; b.id = 'evBtn-' + t[0]; b.textContent = t[1];
+      b.onclick = function () { ir(t[0]); };
+      tabs.insertBefore(b, primero);
+      var d = document.createElement('div'); d.className = 'tab-content'; d.id = 'tab-ev-' + t[0];
+      tabs.parentNode.insertBefore(d, tabs.nextSibling);
+    });
+    return true;
+  }
+  function ir(t) {
+    S.tab = t;
+    if (typeof window.showTab === 'function') window.showTab('ev-' + t, $('evBtn-' + t));
+    pintar();
+  }
+
+  function cabecera(alId) {
+    var E = S.est, e = ev(); if (!E) return '<div class="card"><div class="empty">⏳ Cargando...</div></div>';
+    var ops = (E.eventos || []).map(function (x) {
+      return '<option value="' + x.id + '"' + (e && x.id === e.id ? ' selected' : '') + '>' + esc(x.titulo + ' ' + x.anio) + (x.estado === 'ABIERTO' ? '' : x.estado === 'CERRADO' ? ' (cerrado)' : ' (anterior)') + '</option>';
+    }).join('');
+    var estado = !e ? '' : e.estado === 'ABIERTO' ? '<span class="badge badge-ok">Abierto</span>' : e.estado === 'CERRADO' ? '<span class="badge badge-blue">Cerrado · solo consulta</span>' : '<span class="badge badge-warn">Evento anterior · solo consulta</span>';
+    var fechas = e && e.desde ? ' · armado y entrega del ' + dma(e.desde) + (e.hasta ? ' al ' + dma(e.hasta) : '') : '';
+    return '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center">' +
+      '<label class="lbl" style="margin:0" for="evSel-' + alId + '">Evento</label>' +
+      '<select id="evSel-' + alId + '" class="ev-sel" style="min-width:240px;max-width:100%">' + (e ? '' : '<option value="">— Elige un evento —</option>') + ops + '</select>' + estado +
+      '<span style="color:#64748b;font-size:13px">' + esc(fechas) + '</span></div><div id="' + alId + '" style="margin-top:8px"></div></div>';
+  }
+  function sinEvento() {
+    return '<div class="card"><div class="empty">Todavía no hay un evento abierto.<br>' + (S.est && S.est.config ? 'Créalo en la pestaña ⚙️ Configuración.' : 'Pide a Joel Timoteo que cree el evento para empezar a registrar.') + '</div></div>';
+  }
+  function soloConsulta() {
+    var e = ev(); if (!e || e.estado === 'ABIERTO') return '';
+    return '<div class="alert alert-warn">Este evento es solo de consulta: no se puede registrar en él. Elige arriba el evento abierto.</div>';
+  }
+
+  /* ───────────── pestaña Evento ───────────── */
+  function pInicio() {
+    var c = $('tab-ev-inicio'); if (!c) return;
+    var E = S.est, e = ev(), u = usr();
+    var h = '';
+    var visto = false; try { visto = sessionStorage.getItem('rl_inv_bienvenida') === '1'; } catch (x) {}
+    if (!visto) {
+      h += '<div class="card" id="evBienvenida" style="margin-bottom:14px;border-left:4px solid #0a2463"><div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">' +
+        '<div style="flex:1;min-width:240px"><div style="font-size:16px;font-weight:800;color:#0a2463">Bienvenido(a)' + (u.nombre ? ', ' + esc(String(u.nombre).split(' ')[0]) : '') + ', al Inventario de canastas del equipo de Relaciones Laborales</div>' +
+        '<div style="margin-top:6px;color:#334155;font-size:13.5px;line-height:1.5">Aquí se registra lo que llega, lo que se arma y lo que se entrega en cada evento. Si tienes dudas o consultas, no dudes en llamar a <b>Joel Timoteo</b>, Coordinador de Relaciones Laborales y creador del sistema, quien te podrá ayudar.</div>' +
+        '<div style="margin-top:6px;color:#92400e;font-size:12.5px;font-weight:600">La información de este módulo es confidencial: no compartas reportes con personas no autorizadas.</div></div>' +
+        '<button class="btn btn-gray btn-sm" id="evBienvenidaOk">Entendido</button></div></div>';
+    }
+    h += cabecera('evAl-inicio');
+    if (!E) { c.innerHTML = h; return; }
+    /* eventos con saldo sin cerrar */
+    (E.eventos || []).forEach(function (x) {
+      if (x.estado !== 'CERRADO' && x.estado !== 'ABIERTO' && x.saldo > 0 && (!e || x.id !== e.id)) {
+        h += '<div class="alert alert-warn" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between"><span>⚠️ <b>' + esc(x.titulo + ' ' + x.anio) + '</b> tiene un saldo de <b>' + f(x.saldo) + '</b> sin cerrar. Ese saldo no se suma a ningún otro evento: indica en qué se usó.</span>' +
+          '<button class="btn btn-amber btn-sm ev-ir" data-id="' + x.id + '">Justificar el saldo</button></div>';
+      }
+    });
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    var prev = e.previstas ? ' de ' + f(e.previstas) + ' previstas' : '';
+    h += '<div class="grid3" style="margin-bottom:14px">' +
+      '<div class="stat-card green"><div class="stat-label">Armadas</div><div class="stat-val">' + f(e.armadas) + '</div><div class="stat-sub">' + esc(unidad(e.armadas) + prev) + '</div></div>' +
+      '<div class="stat-card"><div class="stat-label">Entregadas</div><div class="stat-val">' + f(e.entregadas) + '</div><div class="stat-sub">lista + tickets + donaciones</div></div>' +
+      '<div class="stat-card amber"><div class="stat-label">Saldo en almacén</div><div class="stat-val">' + f(e.saldo) + '</div><div class="stat-sub">' + (e.cierres ? f(e.cierres) + ' ya justificadas al cierre' : 'armadas que aún no se entregan') + '</div></div></div>';
+    if (e.id !== 0) {
+      h += '<div class="card" style="margin-bottom:14px"><div class="card-title">🥫 Productos del evento</div>';
+      if (!e.productos.length) h += '<div class="empty">Aún no hay productos. ' + (E.config ? 'Define en ⚙️ Configuración qué lleva cada ' + esc(unidad(1)) + '.' : 'Joel Timoteo debe definir qué lleva cada ' + esc(unidad(1)) + '.') + '</div>';
+      else {
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Falta llegar</th><th>Usado</th><th>Stock</th><th>Alcanza para</th></tr></thead><tbody>' +
+          e.productos.map(function (p) {
+            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>') + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<div style="margin-top:10px;font-weight:700;color:#0a2463">Ahora se pueden armar como máximo ' + f(e.max_armables) + ' ' + esc(unidad(e.max_armables)) + '.</div>';
+      }
+      h += '</div>';
+      h += '<div class="card" style="margin-bottom:14px"><div class="card-title">📅 Cuenta por día</div>' + tablaDias(e) + '</div>';
+    }
+    h += cierreHtml(e, E);
+    c.innerHTML = h; enlazar(c);
+  }
+  function tablaDias(e) {
+    if (!e.dias.length) return '<div class="empty">Aún no hay armado ni entregas.</div>';
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Día</th><th>Saldo anterior</th><th>Armadas</th><th>Stock del día</th><th>Por lista</th><th>Por tickets</th><th>Donaciones</th><th>Entregadas</th><th>Saldo</th></tr></thead><tbody>' +
+      e.dias.map(function (d) { return '<tr><td><b>' + dma(d.fecha) + '</b></td><td>' + f(d.saldo_anterior) + '</td><td>' + f(d.armadas) + '</td><td><b>' + f(d.stock_dia) + '</b></td><td>' + f(d.lista) + '</td><td>' + f(d.tickets) + '</td><td>' + f(d.donaciones) + '</td><td>' + f(d.entregadas) + (d.cierres ? ' <span class="badge badge-blue">+' + f(d.cierres) + ' cierre</span>' : '') + '</td><td><b style="color:#b45309">' + f(d.saldo) + '</b></td></tr>'; }).join('') +
+      '</tbody></table></div>';
+  }
+  var DESTINOS = ['Donación', 'Entregadas a otra área', 'Se desarmaron y se repartieron los productos', 'Merma o productos vencidos', 'Otro'];
+  function cierreHtml(e, E) {
+    if (e.estado === 'CERRADO') { var lc = listaCierres(e); return lc ? '<div class="card"><div class="card-title">🔒 Cómo se cerró el saldo</div>' + lc + '</div>' : ''; }
+    var sobr = (e.productos || []).filter(function (p) { return p.stock > 0; });
+    /* en un evento abierto el saldo del dia es normal (pasa al dia siguiente): el cierre se abre solo cuando el evento termino */
+    if (e.estado === 'ABIERTO' && !S.verCierre && !(e.cierres_lista || []).length) {
+      if (!(e.saldo > 0 || sobr.length) || !e.dias.length) return '';
+      return '<div class="card" id="evCierre"><div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between"><span style="color:#475569;font-size:13.5px">Cuando termine el evento, lo que quede se justifica (en qué se usó) y recién entonces el evento se cierra.</span>' +
+        '<button class="btn btn-gray btn-sm" id="ciAbrir">El evento terminó: justificar lo que quedó</button></div></div>';
+    }
+    var h = '<div class="card" id="evCierre" style="border-left:4px solid #d97706"><div class="card-title">🔒 Cierre del saldo del evento</div>';
+    if (e.saldo <= 0 && !sobr.length) h += '<div style="color:#475569;font-size:13.5px;margin-bottom:8px">No hay saldo pendiente. ' + (e.id === 0 || e.dias.length ? 'El evento se puede cerrar' + (E.config ? ' en ⚙️ Configuración.' : ' (lo cierra Joel Timoteo).') : '') + '</div>';
+    else h += '<div style="color:#475569;font-size:13.5px;margin-bottom:10px">Cuando termina el evento, lo que queda (' + f(Math.max(0, e.saldo)) + ' ' + esc(unidad(e.saldo)) + (sobr.length ? ' y productos sueltos' : '') + ') se justifica aquí. Se puede hacer en varias partes. Con todo en cero, el evento se cierra.</div>';
+    if (e.saldo > 0 || sobr.length) {
+      h += '<div id="evAl-cierre"></div><div class="grid3">' +
+        '<div class="fg"><label class="lbl">Qué se justifica *</label><select id="ciTipo">' + (e.saldo > 0 ? '<option value="CANASTA">' + esc(unidad(2)) + ' armadas (quedan ' + f(e.saldo) + ')</option>' : '') + (sobr.length ? '<option value="PRODUCTO">Producto suelto</option>' : '') + '</select></div>' +
+        '<div class="fg" id="ciProdW"><label class="lbl">Producto</label><select id="ciProd">' + sobr.map(function (p) { return '<option value="' + esc(p.producto) + '">' + esc(p.producto) + ' (quedan ' + f(p.stock) + ')</option>'; }).join('') + '</select></div>' +
+        '<div class="fg"><label class="lbl">Cantidad *</label><input type="number" id="ciCant" min="1" step="1" placeholder="0"></div>' +
+        '<div class="fg"><label class="lbl">En qué se usaron *</label><select id="ciDest">' + DESTINOS.map(function (d) { return '<option>' + esc(d) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="fg"><label class="lbl">Fecha *</label><input type="date" id="ciFecha" value="' + hoy() + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div>' +
+        '<div class="fg"><label class="lbl">Autoriza</label><input type="text" id="ciAut" list="evRespList" placeholder="Quién autoriza"></div>' +
+        '<div class="fg full"><label class="lbl">Detalle</label><input type="text" id="ciDet" placeholder="A quién o para qué se entregaron"></div></div>' +
+        '<div style="margin-top:10px"><button class="btn btn-amber" id="ciBtn">Registrar el cierre del saldo</button></div>';
+    }
+    return h + listaCierres(e) + '</div>';
+  }
+  function listaCierres(e) {
+    var L = e.cierres_lista || []; if (!L.length) return '';
+    return '<div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Fecha</th><th>Qué</th><th>Cantidad</th><th>En qué se usaron</th><th>Detalle</th><th>Autoriza</th><th>Registró</th><th></th></tr></thead><tbody>' +
+      L.map(function (x) { return '<tr><td>' + dma(x.fecha) + '</td><td>' + (x.tipo === 'PRODUCTO' ? esc(x.producto) : esc(unidad(2))) + '</td><td><b>' + f(x.cantidad) + '</b></td><td>' + esc(x.destino) + '</td><td>' + esc(x.detalle || '') + '</td><td>' + esc(x.autoriza || '') + '</td><td>' + esc(x.usuario || '') + '</td><td>' + (e.estado === 'CERRADO' ? '' : '<button class="btn-tbl btn-del ev-anular" data-acc="cierreAnular" data-id="' + x.id + '" data-al="evAl-inicio" title="Anular">✕</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+
+  /* ───────────── pestaña Recepción ───────────── */
+  function pRecepcion() {
+    var c = $('tab-ev-recepcion'); if (!c) return;
+    var e = ev(), h = cabecera('evAl-rec');
+    if (!S.est) { c.innerHTML = h; return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    h += soloConsulta();
+    if (abierto()) {
+      var prods = e.productos.filter(function (p) { return p.en_receta; }).map(function (p) { return '<option value="' + esc(p.producto) + '">' + esc(p.producto) + '</option>'; }).join('');
+      h += '<div class="card" style="margin-bottom:14px"><div class="card-title">📦 Registrar lo que llegó</div><div class="grid3">' +
+        '<div class="fg"><label class="lbl">Producto *</label><select id="rcProd"><option value="">Seleccionar...</option>' + prods + '<option value="__otro">Otro producto…</option></select></div>' +
+        '<div class="fg" id="rcOtroW" style="display:none"><label class="lbl">Nombre del producto *</label><input type="text" id="rcOtro" placeholder="Ej: Bolso"></div>' +
+        '<div class="fg"><label class="lbl">Marca</label><input type="text" id="rcMarca" placeholder="Ej: Osito"></div>' +
+        '<div class="fg"><label class="lbl">Contenido</label><input type="text" id="rcCont" placeholder="Ej: 250 g"></div>' +
+        '<div class="fg"><label class="lbl">Viene en *</label><select id="rcEmp"><option>Caja</option><option>Paquete</option><option>Bolsa</option><option>Saco</option><option>Unidad suelta</option></select></div>' +
+        '<div class="fg"><label class="lbl">Fecha de llegada *</label><input type="date" id="rcFecha" value="' + hoy() + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div>' +
+        '<div class="fg"><label class="lbl">Vence</label><input type="date" id="rcVence" max="2100-12-31"></div></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;background:#f1f5f9;border-radius:10px;padding:14px;margin-top:12px">' +
+        '<div class="fg" style="margin:0"><label class="lbl">Cajas o paquetes que llegaron *</label><input type="number" id="rcN" min="0" step="1" placeholder="0" style="width:170px"></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">×</div>' +
+        '<div class="fg" style="margin:0"><label class="lbl">Unidades en cada uno *</label><input type="number" id="rcU" min="1" step="1" placeholder="0" style="width:170px"></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">=</div>' +
+        '<div><div class="lbl">Unidades que entran al stock</div><div id="rcTot" style="font-size:28px;font-weight:800;color:#0a2463">0</div></div></div>' +
+        '<div class="grid2" style="margin-top:12px"><div class="fg"><label class="lbl">Recibe</label><input type="text" id="rcResp" list="evRespList" placeholder="Quién recibe en almacén"></div>' +
+        '<div class="fg"><label class="lbl">Observaciones</label><input type="text" id="rcObs" placeholder="Proveedor, guía, etc."></div></div>' +
+        '<div style="margin-top:12px"><button class="btn btn-green" id="rcBtn">✅ Registrar recepción</button></div></div>';
+    }
+    h += '<div class="card"><div class="card-title">📋 Recepciones del evento</div>';
+    if (!e.recepciones.length) h += '<div class="empty">Sin recepciones</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Producto</th><th>Viene en</th><th>Llegaron</th><th>Unidades c/u</th><th>Unidades</th><th>Vence</th><th>Recibe</th><th>Registró</th><th></th></tr></thead><tbody>' +
+      e.recepciones.map(function (r) { return '<tr><td>' + dma(r.fecha) + '</td><td><b>' + esc(r.producto) + '</b>' + (r.marca || r.contenido ? '<div style="font-size:11.5px;color:#64748b">' + esc([r.marca, r.contenido].filter(Boolean).join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.empaque || '') + '</td><td>' + f(r.empaques) + '</td><td>' + f(r.und_empaque) + '</td><td><b>' + f(r.unidades) + '</b></td><td>' + (r.vence ? dma(r.vence) : '—') + '</td><td>' + esc(r.responsable || '') + '</td><td>' + esc(r.usuario || '') + '</td><td>' + (abierto() ? '<button class="btn-tbl btn-del ev-anular" data-acc="recepcionAnular" data-id="' + r.id + '" data-al="evAl-rec" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    c.innerHTML = h + '</div>'; enlazar(c);
+  }
+
+  /* ───────────── pestaña Armar ───────────── */
+  function pArmar() {
+    var c = $('tab-ev-armar'); if (!c) return;
+    var e = ev(), h = cabecera('evAl-arm');
+    if (!S.est) { c.innerHTML = h; return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    h += soloConsulta();
+    if (abierto()) {
+      h += '<div class="panel-max" style="margin-bottom:14px"><div class="panel-max-lbl">Se pueden armar como máximo</div><div class="panel-max-num">' + f(e.max_armables) + '</div><div class="panel-max-lbl">' + esc(unidad(e.max_armables)) + ' con el stock de hoy</div></div>' +
+        '<div class="card" style="margin-bottom:14px"><div class="card-title">🧺 Registrar armado</div><div class="grid3">' +
+        '<div class="fg"><label class="lbl">Fecha *</label><input type="date" id="arFecha" value="' + hoy() + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div>' +
+        '<div class="fg"><label class="lbl">Cantidad armada *</label><input type="number" id="arCant" min="1" step="1" placeholder="0"></div>' +
+        '<div class="fg"><label class="lbl">Responsable</label><input type="text" id="arResp" list="evRespList" placeholder="Quién dirige el armado"></div></div>' +
+        '<div id="arPrev" style="margin-top:10px"></div><div style="margin-top:12px"><button class="btn btn-green" id="arBtn">✓ Confirmar armado</button></div></div>';
+    }
+    h += '<div class="card"><div class="card-title">📋 Armados del evento</div>';
+    if (!e.armados.length) h += '<div class="empty">Sin armados</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Cantidad</th><th>Responsable</th><th>Registró</th><th></th></tr></thead><tbody>' +
+      e.armados.map(function (a) { return '<tr><td>' + dma(a.fecha) + '</td><td><b>' + f(a.cantidad) + '</b></td><td>' + esc(a.responsable || '') + '</td><td>' + esc(a.usuario || '') + '</td><td>' + (abierto() ? '<button class="btn-tbl btn-del ev-anular" data-acc="armadoAnular" data-id="' + a.id + '" data-al="evAl-arm" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    c.innerHTML = h + '</div>'; enlazar(c);
+  }
+  function previewArmado() {
+    var e = ev(), el = $('arPrev'); if (!e || !el) return;
+    var n = parseInt(val('arCant'), 10) || 0, rec = e.productos.filter(function (p) { return p.en_receta; });
+    if (!n || !rec.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Se descuenta</th><th>Stock después</th></tr></thead><tbody>' +
+      rec.map(function (p) { var d = n * p.por_canasta, q = p.stock - d; return '<tr' + (q < 0 ? ' class="row-err"' : '') + '><td><b>' + esc(p.producto) + '</b></td><td>' + f(p.por_canasta) + '</td><td>' + f(d) + '</td><td><b>' + (q < 0 ? 'faltan ' + f(-q) : f(q)) + '</b></td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+
+  /* ───────────── pestaña Entrega del día ───────────── */
+  function diaDe(e, fecha) {
+    var d = e.dias.filter(function (x) { return x.fecha === fecha; })[0]; if (d) return d;
+    var ant = 0; e.dias.forEach(function (x) { if (x.fecha < fecha) ant = x.saldo; });
+    return { fecha: fecha, saldo_anterior: ant, armadas: 0, stock_dia: ant, lista: 0, tickets: 0, donaciones: 0, entregadas: 0, cierres: 0, saldo: ant };
+  }
+  function pEntrega() {
+    var c = $('tab-ev-entrega'); if (!c) return;
+    var E = S.est, e = ev(), h = cabecera('evAl-ent');
+    if (!E) { c.innerHTML = h; return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    if (e.id === 0) { c.innerHTML = h + '<div class="alert alert-warn">El evento anterior se consulta en las pestañas 📁 Evento anterior y 📄 Reportes anteriores.</div>'; enlazar(c); return; }
+    h += soloConsulta();
+    var d = diaDe(e, S.fecha), j = e.jornadas.filter(function (x) { return x.fecha === S.fecha; })[0] || {}, dons = e.donaciones.filter(function (x) { return x.fecha === S.fecha; });
+    var cerr = !!j.cerrado, puede = abierto() && !cerr, sel = String(j.sectores || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    h += '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center"><label class="lbl" style="margin:0" for="enFecha">Día de la entrega</label>' +
+      '<input type="date" id="enFecha" value="' + esc(S.fecha) + '" max="' + (new Date().getFullYear() + 1) + '-12-31" style="width:auto">' + (cerr ? '<span class="badge badge-blue">Día cerrado' + (j.cerrado_por ? ' por ' + esc(j.cerrado_por) : '') + '</span>' : '') +
+      '<button class="btn btn-primary btn-sm" id="enPdf">📄 Reporte del día (PDF)</button></div></div>' +
+      '<div class="grid3" style="margin-bottom:14px">' +
+      '<div class="stat-card"><div class="stat-label">Saldo del día anterior</div><div class="stat-val">' + f(d.saldo_anterior) + '</div><div class="stat-sub">+ ' + f(d.armadas) + ' armadas hoy</div></div>' +
+      '<div class="stat-card green"><div class="stat-label">Stock del día</div><div class="stat-val">' + f(d.stock_dia) + '</div><div class="stat-sub">saldo anterior + armadas</div></div>' +
+      '<div class="stat-card amber"><div class="stat-label">Saldo que pasa a mañana</div><div class="stat-val" id="enSaldo">' + f(d.saldo) + '</div><div class="stat-sub" id="enEntTxt">' + f(d.entregadas) + ' entregadas</div></div></div>' +
+      '<div class="card" style="margin-bottom:14px"><div class="card-title">🚚 Conteo de la entrega del día</div><div class="grid3">' +
+      '<div class="fg"><label class="lbl">Entregadas por lista</label><input type="number" id="enLista" min="0" step="1" value="' + (j.lista || 0) + '"' + (puede ? '' : ' disabled') + '></div>' +
+      '<div class="fg"><label class="lbl">Entregadas por tickets</label><input type="number" id="enTickets" min="0" step="1" value="' + (j.tickets || 0) + '"' + (puede ? '' : ' disabled') + '></div>' +
+      '<div class="fg"><label class="lbl">Donaciones (se registran abajo)</label><input type="text" value="' + f(d.donaciones) + '" disabled></div>' +
+      '<div class="fg"><label class="lbl">Responsable de la entrega</label><input type="text" id="enResp" list="evRespList" value="' + esc(j.responsable || '') + '"' + (puede ? '' : ' disabled') + '></div>' +
+      '<div class="fg"><label class="lbl">Subresponsable (opcional)</label><input type="text" id="enSub" list="evRespList" value="' + esc(j.subresponsable || '') + '"' + (puede ? '' : ' disabled') + '></div>' +
+      '<div class="fg"><label class="lbl">Autoriza las donaciones</label><input type="text" id="enAut" list="evRespList" value="' + esc(j.autoriza || '') + '"' + (puede ? '' : ' disabled') + '></div></div>' +
+      '<div class="sectores-box" style="margin-top:12px"><div class="sectores-box-title">Sectores programados para este día</div><div class="sectores-box-help">Solo se marca qué sectores recogen; la cantidad por sector no se pide.</div><div class="sectores-grid">' +
+      ((E.sectores || []).concat(sel.filter(function (s) { return (E.sectores || []).indexOf(s) < 0; })).map(function (s) { return '<label class="sector-check-lbl"><input type="checkbox" class="en-sec" value="' + esc(s) + '"' + (sel.indexOf(s) >= 0 ? ' checked' : '') + (puede ? '' : ' disabled') + '>' + esc(s) + '</label>'; }).join('') || '<div class="empty" style="grid-column:1/-1;padding:8px">Sin sectores</div>') + '</div></div>' +
+      (puede ? '<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn btn-green" id="enBtn">💾 Guardar el conteo del día</button><button class="btn btn-amber" id="enCerrar">🔒 Cerrar el día</button></div>' : (cerr && E.config && abierto() ? '<div style="margin-top:12px"><button class="btn btn-gray" id="enReabrir">Reabrir el día</button></div>' : '')) + '</div>';
+    h += '<div class="card"><div class="card-title">🤝 Donaciones del día</div>';
+    if (puede) h += '<div class="grid3"><div class="fg"><label class="lbl">Cantidad *</label><input type="number" id="doCant" min="1" step="1" placeholder="0"></div>' +
+      '<div class="fg"><label class="lbl">Quién recibe *</label><input type="text" id="doRec" placeholder="Institución o persona"></div>' +
+      '<div class="fg"><label class="lbl">Autoriza *</label><input type="text" id="doAut" list="evRespList" value="' + esc(j.autoriza || '') + '"></div>' +
+      '<div class="fg full"><label class="lbl">Sustento</label><input type="text" id="doSus" placeholder="N.° de carta o correo de autorización"></div></div><div style="margin:10px 0 12px"><button class="btn btn-primary" id="doBtn">Agregar donación</button></div>';
+    if (!dons.length) h += '<div class="empty">Sin donaciones este día</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Quién recibe</th><th>Cantidad</th><th>Autoriza</th><th>Sustento</th><th>Registró</th><th></th></tr></thead><tbody>' +
+      dons.map(function (x) { return '<tr><td><b>' + esc(x.recibe) + '</b></td><td>' + f(x.cantidad) + '</td><td>' + esc(x.autoriza) + '</td><td>' + esc(x.sustento || '') + '</td><td>' + esc(x.usuario || '') + '</td><td>' + (puede ? '<button class="btn-tbl btn-del ev-anular" data-acc="donacionAnular" data-id="' + x.id + '" data-al="evAl-ent" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    c.innerHTML = h + '</div>'; enlazar(c);
+  }
+  function saldoVivo() {
+    var e = ev(); if (!e || !$('enLista')) return;
+    var d = diaDe(e, S.fecha), ent = (parseInt(val('enLista'), 10) || 0) + (parseInt(val('enTickets'), 10) || 0) + d.donaciones, s = d.stock_dia - ent - d.cierres;
+    $('enSaldo').textContent = s < 0 ? 'faltan ' + f(-s) : f(s); $('enSaldo').style.color = s < 0 ? '#dc2626' : '';
+    $('enEntTxt').textContent = f(ent) + ' entregadas';
+  }
+
+  /* ───────────── pestaña Configuración ───────────── */
+  function pConfig() {
+    var c = $('tab-ev-config'); if (!c) return;
+    var E = S.est, e = ev();
+    if (!E) { c.innerHTML = cabecera('evAl-cfg'); return; }
+    if (!E.config) {
+      c.innerHTML = '<div class="card" style="text-align:center;padding:36px 20px"><div style="font-size:40px">🔒</div><div style="font-size:17px;font-weight:800;color:#0a2463;margin-top:8px">Configuración restringida</div>' +
+        '<div style="color:#475569;margin-top:8px;font-size:14px;line-height:1.5">No puedes ingresar: esta parte está restringida por temas de seguridad.<br>Si necesitas acceso, llama a <b>Joel Timoteo</b> para que te lo habilite.</div></div>';
+      return;
+    }
+    var n = S.nuevo || !e, x = n ? { titulo: '', anio: new Date().getFullYear(), tipo: 'CANASTA', desde: '', hasta: '', previstas: '' } : e;
+    var h = cabecera('evAl-cfg') + '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="card-title" style="margin:0">' + (n ? '➕ Crear evento' : '✏️ Datos del evento') + '</div>' +
+      (n ? (e ? '<button class="btn btn-gray btn-sm" id="cfCancelar">Cancelar</button>' : '') : '<button class="btn btn-primary btn-sm" id="cfNuevo">➕ Crear otro evento</button>') + '</div><div class="grid3" style="margin-top:12px">' +
+      '<div class="fg full"><label class="lbl">Título del evento *</label><input type="text" id="cfTit" value="' + esc(x.titulo) + '" placeholder="Ej: Entrega de canasta navideña"></div>' +
+      '<div class="fg"><label class="lbl">Año *</label><input type="number" id="cfAnio" min="2020" max="2100" value="' + esc(x.anio) + '"></div>' +
+      '<div class="fg"><label class="lbl">Qué se entrega *</label><select id="cfTipo"><option value="CANASTA"' + (x.tipo === 'CANASTA' ? ' selected' : '') + '>Canasta</option><option value="BOLSA"' + (x.tipo === 'BOLSA' ? ' selected' : '') + '>Bolsa de víveres</option><option value="OTRO"' + (x.tipo === 'OTRO' ? ' selected' : '') + '>Otro</option></select></div>' +
+      '<div class="fg"><label class="lbl">Cantidad prevista</label><input type="number" id="cfPrev" min="0" step="1" value="' + esc(x.previstas == null ? '' : x.previstas) + '"></div>' +
+      '<div class="fg"><label class="lbl">Armado y entrega: desde</label><input type="date" id="cfDesde" value="' + esc(x.desde || '') + '" max="2100-12-31"></div>' +
+      '<div class="fg"><label class="lbl">Hasta</label><input type="date" id="cfHasta" value="' + esc(x.hasta || '') + '" max="2100-12-31"></div></div>' +
+      '<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn btn-green" id="cfGuardar">💾 ' + (n ? 'Crear evento' : 'Guardar cambios') + '</button>' +
+      (!n && e.estado !== 'CERRADO' ? '<button class="btn btn-amber" id="cfCerrar">🔒 Cerrar evento</button>' : '') + (!n && e.estado === 'CERRADO' ? '<button class="btn btn-gray" id="cfReabrir">Reabrir evento</button>' : '') + '</div></div>';
+    if (!n && e.id !== 0 && e.estado === 'ABIERTO') {
+      if (!S.recetaEd || S.recetaEd.id !== e.id) S.recetaEd = { id: e.id, items: e.receta.map(function (r) { return { producto: r.producto, cantidad: r.cantidad, unidad: r.unidad || '', pedido: r.pedido == null ? '' : r.pedido }; }) };
+      if (!S.recetaEd.items.length) S.recetaEd.items.push({ producto: '', cantidad: 1, unidad: '', pedido: '' });
+      h += '<div class="card"><div class="card-title">🧾 Qué lleva cada ' + esc(unidad(1)) + ' de este evento</div><div style="color:#475569;font-size:13px;margin-bottom:10px">Al armar, de cada producto se descuenta esta cantidad por ' + esc(unidad(1)) + '. «Pedido» es el total que se espera recibir (opcional). Si cambias la lista después de armar, lo ya armado no se altera.</div><div id="evAl-rec2"></div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Unidad</th><th>Pedido</th><th></th></tr></thead><tbody>' +
+        S.recetaEd.items.map(function (r, i) { return '<tr><td><input type="text" class="re-in" data-i="' + i + '" data-k="producto" value="' + esc(r.producto) + '" placeholder="Ej: Panetón"></td><td><input type="number" class="re-in" data-i="' + i + '" data-k="cantidad" min="0" step="0.01" value="' + esc(r.cantidad) + '" style="width:90px"></td><td><input type="text" class="re-in" data-i="' + i + '" data-k="unidad" value="' + esc(r.unidad) + '" placeholder="unidad, lata, kg" style="width:120px"></td><td><input type="number" class="re-in" data-i="' + i + '" data-k="pedido" min="0" step="1" value="' + esc(r.pedido) + '" style="width:120px"></td><td><button class="btn-tbl btn-del re-del" data-i="' + i + '" title="Quitar">✕</button></td></tr>'; }).join('') +
+        '</tbody></table></div><div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"><button class="btn btn-gray" id="reMas">➕ Agregar producto</button><button class="btn btn-green" id="reGuardar">💾 Guardar la lista</button></div></div>';
+    }
+    c.innerHTML = h; enlazar(c);
+  }
+
+  /* ───────────── reporte del día (PDF) ───────────── */
+  function reportePdf() {
+    var e = ev(); if (!e) return;
+    if (!window.jspdf || !window.jspdf.jsPDF) { aviso('evAl-ent', 'err', 'No se pudo cargar el generador de PDF. Recarga la página (Ctrl+F5).'); return; }
+    var d = diaDe(e, S.fecha), j = e.jornadas.filter(function (x) { return x.fecha === S.fecha; })[0] || {}, dons = e.donaciones.filter(function (x) { return x.fecha === S.fecha; }), u = usr();
+    var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 15, y = 16;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90); doc.text('UNIFRUTTI · RAPEL y VERFRUT · RELACIONES LABORALES', M, y);
+    doc.setFontSize(16); doc.setTextColor(10, 36, 99); doc.text('Reporte de entrega de ' + unidad(2), M, y + 8);
+    doc.setFontSize(10); doc.setTextColor(30); doc.text(e.titulo + ' ' + e.anio, M, y + 14);
+    doc.text('Día: ' + dma(S.fecha) + (j.cerrado ? '  (día cerrado)' : '  (día abierto: cifras preliminares)'), W - M, y + 14, { align: 'right' });
+    doc.setDrawColor(10, 36, 99); doc.setLineWidth(0.6); doc.line(M, y + 17, W - M, y + 17); y += 23;
+    var tabla = function (head, body, opt) { doc.autoTable(Object.assign({ startY: y, head: [head], body: body, margin: { left: M, right: M }, styles: { fontSize: 10, cellPadding: 2 }, headStyles: { fillColor: [10, 36, 99] }, theme: 'grid' }, opt || {})); y = doc.lastAutoTable.finalY + 7; };
+    tabla(['Cuenta del día', unidad(2)], [['Saldo del día anterior', f(d.saldo_anterior)], ['Armadas en el día', f(d.armadas)], ['Stock del día', f(d.stock_dia)], ['Entregadas por lista', f(d.lista)], ['Entregadas por tickets', f(d.tickets)], ['Donaciones', f(d.donaciones)], ['Total entregado', f(d.entregadas)], ['Saldo en almacén (pasa al día siguiente)', f(d.saldo)]],
+      { columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }, didParseCell: function (h) { if (h.section === 'body' && (h.row.index === 2 || h.row.index === 6 || h.row.index === 7)) h.cell.styles.fontStyle = 'bold'; } });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('Sectores programados:', M, y); doc.setFont('helvetica', 'normal');
+    var sec = doc.splitTextToSize(j.sectores || '—', W - 2 * M - 42); doc.text(sec, M + 42, y); y += 5 * sec.length + 4;
+    if (dons.length) tabla(['Donación: quién recibe', 'Cantidad', 'Autoriza', 'Sustento'], dons.map(function (x) { return [x.recibe, f(x.cantidad), x.autoriza, x.sustento || '']; }), { columnStyles: { 1: { halign: 'right' } } });
+    var rec = e.productos.filter(function (p) { return p.en_receta || p.stock; });
+    if (rec.length) tabla(['Stock de productos (al momento del reporte)', 'Recibido', 'Usado', 'Stock'], rec.map(function (p) { return [p.producto, f(p.recibido), f(p.usado + p.salidas), f(p.stock)]; }), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' } } });
+    if (y > 235) { doc.addPage(); y = 30; }
+    y = Math.max(y + 18, 240); var cw = (W - 2 * M - 16) / 3;
+    [[j.responsable, 'Responsable de la entrega'], [j.subresponsable, 'Subresponsable'], [j.autoriza, 'Autoriza las donaciones']].forEach(function (p, i) {
+      var x = M + i * (cw + 8); doc.setDrawColor(40); doc.setLineWidth(0.3); doc.line(x, y, x + cw, y);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text(String(p[0] || ''), x, y + 5); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90); doc.text(p[1], x, y + 9); doc.setTextColor(30);
+    });
+    doc.setFontSize(8); doc.setTextColor(110);
+    doc.text('Documento confidencial de uso interno. No compartir con personas no autorizadas. Generado por el Sistema RR.LL. · ' + (u.nombre || u.usuario || '') + ' · ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }), M, 287);
+    doc.save('Reporte_entrega_' + String(e.titulo).replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+/g, '_') + '_' + S.fecha + '.pdf');
+  }
+
+  /* ───────────── eventos de la pantalla ───────────── */
+  function enlazar(c) {
+    var on = function (id, evn, fn) { var el = $(id); if (el) el.addEventListener(evn, fn); };
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-sel'), function (s) { s.addEventListener('change', function () { if (s.value === '') return; S.nuevo = false; S.recetaEd = null; S.verCierre = false; cargar(parseInt(s.value, 10)); }); });
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-ir'), function (b) { b.addEventListener('click', async function () { await cargar(parseInt(b.dataset.id, 10)); ir('inicio'); var k = $('evCierre'); if (k && k.scrollIntoView) k.scrollIntoView({ behavior: 'smooth', block: 'center' }); }); });
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-anular'), function (b) { b.addEventListener('click', async function () {
+      var okc = typeof window.appConfirm === 'function' ? await window.appConfirm('¿Anular este registro? Las cuentas se recalculan.') : true; if (!okc) return;
+      await enviar(b.dataset.acc, { id: parseInt(b.dataset.id, 10) }, b.dataset.al, 'Registro anulado.');
+    }); });
+    on('evBienvenidaOk', 'click', function () { try { sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {} var b = $('evBienvenida'); if (b) b.remove(); });
+    /* cierre */
+    var ciT = function () { var w = $('ciProdW'); if (w) w.style.display = val('ciTipo') === 'PRODUCTO' ? '' : 'none'; }; on('ciTipo', 'change', ciT); ciT();
+    on('ciAbrir', 'click', function () { S.verCierre = true; pInicio(); });
+    on('ciBtn', 'click', function () { enviar('cierreGuardar', { tipo: val('ciTipo'), producto: val('ciProd'), cantidad: val('ciCant'), destino: val('ciDest'), detalle: val('ciDet'), autoriza: val('ciAut'), fecha: val('ciFecha') }, 'evAl-cierre', 'Cierre registrado.', $('ciBtn')); });
+    /* recepcion */
+    var tot = function () { var t = $('rcTot'); if (t) t.textContent = f((Number(val('rcN')) || 0) * (Number(val('rcU')) || 0)); };
+    on('rcN', 'input', tot); on('rcU', 'input', tot);
+    on('rcProd', 'change', function () { var w = $('rcOtroW'); if (w) w.style.display = val('rcProd') === '__otro' ? '' : 'none'; });
+    on('rcBtn', 'click', async function () {
+      var p = val('rcProd') === '__otro' ? val('rcOtro') : val('rcProd');
+      var j = await enviar('recepcionGuardar', { producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, 'evAl-rec', null, $('rcBtn'));
+      if (j) aviso('evAl-rec', 'ok', 'Recepción registrada: ' + f(j.unidades) + ' unidades de ' + p + '.');
+    });
+    /* armar */
+    on('arCant', 'input', previewArmado);
+    on('arBtn', 'click', async function () {
+      var n = parseInt(val('arCant'), 10) || 0; if (!n) { aviso('evAl-arm', 'err', 'Indica cuántas se armaron.'); return; }
+      var okc = typeof window.appConfirm === 'function' ? await window.appConfirm('¿Confirmar el armado de ' + f(n) + ' ' + unidad(n) + '? Se descontará el stock de los productos.') : true; if (!okc) return;
+      var j = await enviar('armar', { fecha: val('arFecha'), cantidad: n, responsable: val('arResp') }, 'evAl-arm', null, $('arBtn'));
+      if (j) aviso('evAl-arm', 'ok', f(n) + ' ' + unidad(n) + ' armadas. El stock de productos ya se descontó.');
+    });
+    /* entrega */
+    on('enFecha', 'change', function () { var v = val('enFecha'); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { S.fecha = v; pEntrega(); } });
+    on('enLista', 'input', saldoVivo); on('enTickets', 'input', saldoVivo);
+    var jor = function () { return { fecha: S.fecha, lista: val('enLista'), tickets: val('enTickets'), responsable: val('enResp'), subresponsable: val('enSub'), autoriza: val('enAut'), sectores: Array.prototype.map.call(document.querySelectorAll('.en-sec:checked'), function (x) { return x.value; }).join(', ') }; };
+    on('enBtn', 'click', function () { enviar('jornadaGuardar', jor(), 'evAl-ent', 'Conteo del día guardado.', $('enBtn')); });
+    on('enCerrar', 'click', async function () {
+      var okc = typeof window.appConfirm === 'function' ? await window.appConfirm('¿Cerrar la entrega del ' + dma(S.fecha) + '? Después ya no se podrá cambiar el conteo.') : true; if (!okc) return;
+      var j = await api('jornadaGuardar', Object.assign({ evento_id: S.id }, jor())); if (!j.success) { aviso('evAl-ent', 'err', j.error); return; }
+      await enviar('jornadaCerrar', { fecha: S.fecha }, 'evAl-ent', 'Día cerrado. Ya puedes sacar el reporte.', $('enCerrar'));
+    });
+    on('enReabrir', 'click', function () { enviar('jornadaReabrir', { fecha: S.fecha }, 'evAl-ent', 'Día reabierto.', $('enReabrir')); });
+    on('doBtn', 'click', function () { enviar('donacionGuardar', { fecha: S.fecha, cantidad: val('doCant'), recibe: val('doRec'), autoriza: val('doAut'), sustento: val('doSus') }, 'evAl-ent', 'Donación registrada.', $('doBtn')); });
+    on('enPdf', 'click', reportePdf);
+    /* configuracion */
+    on('cfNuevo', 'click', function () { S.nuevo = true; pConfig(); }); on('cfCancelar', 'click', function () { S.nuevo = false; pConfig(); });
+    on('cfGuardar', 'click', async function () {
+      var b = { titulo: val('cfTit'), anio: val('cfAnio'), tipo: val('cfTipo'), previstas: val('cfPrev'), desde: val('cfDesde'), hasta: val('cfHasta') };
+      if (!(S.nuevo || !ev())) b.id = ev().id;
+      var j = await enviar('eventoGuardar', b, 'evAl-cfg', 'Evento guardado.', $('cfGuardar')); if (j) { S.nuevo = false; S.recetaEd = null; pintar(); }
+    });
+    on('cfCerrar', 'click', async function () {
+      var okc = typeof window.appConfirm === 'function' ? await window.appConfirm('¿Cerrar el evento? Quedará solo de consulta.') : true; if (!okc) return;
+      enviar('eventoCerrar', {}, 'evAl-cfg', 'Evento cerrado.', $('cfCerrar'));
+    });
+    on('cfReabrir', 'click', function () { enviar('eventoReabrir', {}, 'evAl-cfg', 'Evento reabierto.', $('cfReabrir')); });
+    Array.prototype.forEach.call(c.querySelectorAll('.re-in'), function (i) { i.addEventListener('input', function () { if (S.recetaEd) S.recetaEd.items[+i.dataset.i][i.dataset.k] = i.value; }); });
+    Array.prototype.forEach.call(c.querySelectorAll('.re-del'), function (b) { b.addEventListener('click', function () { S.recetaEd.items.splice(+b.dataset.i, 1); pConfig(); }); });
+    on('reMas', 'click', function () { S.recetaEd.items.push({ producto: '', cantidad: 1, unidad: '', pedido: '' }); pConfig(); });
+    on('reGuardar', 'click', async function () { var j = await enviar('recetaGuardar', { items: S.recetaEd.items }, 'evAl-rec2', 'Lista guardada.', $('reGuardar')); if (j) { S.recetaEd = null; pConfig(); } });
+  }
+  function pintar() {
+    var dl = $('evRespList');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
+    dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, config: pConfig })[S.tab]();
+  }
+
+  async function iniciar() {
+    if (!tok()) return;
+    if (!armazon()) return;
+    S.fecha = hoy();
+    ir('inicio');
+    await cargar(null);
+  }
+  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(iniciar, 0); }); else setTimeout(iniciar, 0);
+  console.log('[_INV_EVENTOS_V1] listo: inventario por eventos');
+})();

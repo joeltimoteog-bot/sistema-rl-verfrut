@@ -11994,6 +11994,7 @@ var require_modulos_guard = __commonJS({
       "horas-guardar": "navHoras",
       "alm-guardar": "navAlmuerzos",
       "inv-guardar": "navInventario",
+      "inv-eventos": "navInventario",   /* _INV_EVENTOS_V1 */
       "preav-guardar": "navPreaviso",
       "cap-guardar": "mod_capacitaciones",
       "cap-firmas": "mod_capacitaciones",
@@ -79435,6 +79436,300 @@ var require_inv_guardar2 = __commonJS({
   }
 });
 
+// inv-eventos/index.js
+var require_inv_eventos = __commonJS({
+  "inv-eventos/index.js"(exports, module) {
+    /* _INV_EVENTOS_V1 (12-dic-2026, decisiones de Joel) — INVENTARIO DE CANASTAS POR EVENTOS
+       Cada evento (canasta navidena 2026, Dia del Trabajo, Dia de la Madre...) lleva su cuenta aparte: sus recepciones de productos
+       (cajas o paquetes x unidades), sus canastas armadas (el descuento de cada producto queda guardado en el armado), el conteo de la
+       entrega de cada dia (lista, tickets, donaciones) y su saldo, que pasa al dia siguiente DENTRO del mismo evento y nunca a otro.
+       El saldo que queda al final se justifica (cierres) y recien entonces el evento se cierra.
+       Tablas nuevas rl.inve_* (Postgres directo). Lo registrado antes de los eventos es el evento 0, solo de consulta.
+       Toda escritura va en una transaccion: se aplica el cambio, se revisan las cuentas (ningun stock ni saldo negativo) y si no
+       cuadra se deshace. Configurar (crear o cerrar eventos, receta) es solo de jtimoteo o de quien tenga la casilla inv_config. */
+    var DUENO = "jtimoteo";
+    var low = (v) => String(v == null ? "" : v).trim().toLowerCase();
+    var txt = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n || 200);
+    var esFecha = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s && +s.slice(0, 4) >= 2020 && +s.slice(0, 4) <= 2100;
+    var entero = (v) => { const n = Number(v); return v !== "" && v !== null && v !== void 0 && Number.isFinite(n) && n >= 0 && Math.floor(n) === n && n <= 1e7 ? n : NaN; };
+    var numero = (v) => { const n = Number(v); return v !== "" && v !== null && v !== void 0 && Number.isFinite(n) && n >= 0 && n <= 1e9 ? n : NaN; };
+    var N = (v) => Number(v) || 0;
+    var ddmm = (s) => String(s).slice(8, 10) + "/" + String(s).slice(5, 7);
+    class Aviso extends Error {}
+    var no = (m) => { throw new Aviso(m); };
+    var SI = (v) => v === true || v === 1 || low(v) === "1" || low(v) === "true";
+
+    async function puedeConfig(q, usuario) {
+      const u = low(usuario);
+      if (!u) return false;
+      if (u === DUENO) return true;
+      try {
+        const r = await q.query("SELECT permitido FROM rl.permisosmodulos WHERE lower(btrim(usuario::text)) = $1 AND modulo::text = 'inv_config'", [u]);
+        return !!(r.rows.length && SI(r.rows[0].permitido));
+      } catch (e) { return false; }
+    }
+    async function evento(q, id) {
+      const r = await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado FROM rl.inve_eventos WHERE id = $1", [id]);
+      return r.rows[0] || null;
+    }
+    /* dias del evento: armadas, entregadas (lista, tickets, donaciones, cierres) y saldo que se arrastra */
+    async function dias(q, id) {
+      if (id === 0) {
+        const a = await q.query("SELECT coalesce(sum(cantidad), 0) AS n FROM rl.inv_armados"), e = await q.query("SELECT coalesce(sum(cantidad), 0) AS n FROM rl.inv_entregas");
+        const c = await q.query("SELECT coalesce(sum(cantidad), 0) AS n FROM rl.inve_cierres WHERE evento_id = 0 AND tipo = 'CANASTA' AND NOT anulado");
+        return { filas: [], armadas: N(a.rows[0].n), entregadas: N(e.rows[0].n), cierres: N(c.rows[0].n), saldo: N(a.rows[0].n) - N(e.rows[0].n) - N(c.rows[0].n) };
+      }
+      const r = await q.query(`WITH d AS (
+          SELECT fecha, sum(cantidad)::numeric AS arm, 0::numeric AS lis, 0::numeric AS tic, 0::numeric AS don, 0::numeric AS cie FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado GROUP BY 1
+          UNION ALL SELECT fecha, 0, lista, tickets, 0, 0 FROM rl.inve_jornadas WHERE evento_id = $1
+          UNION ALL SELECT fecha, 0, 0, 0, sum(cantidad), 0 FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado GROUP BY 1
+          UNION ALL SELECT fecha, 0, 0, 0, 0, sum(cantidad) FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'CANASTA' AND NOT anulado GROUP BY 1)
+        SELECT fecha::text AS fecha, sum(arm) AS arm, sum(lis) AS lis, sum(tic) AS tic, sum(don) AS don, sum(cie) AS cie FROM d GROUP BY 1 ORDER BY 1`, [id]);
+      let saldo = 0, armadas = 0, entregadas = 0, cierres = 0;
+      const filas = r.rows.map((x) => {
+        const ant = saldo, arm = N(x.arm), lis = N(x.lis), tic = N(x.tic), don = N(x.don), cie = N(x.cie), ent = lis + tic + don;
+        saldo = ant + arm - ent - cie; armadas += arm; entregadas += ent; cierres += cie;
+        return { fecha: x.fecha, saldo_anterior: ant, armadas: arm, stock_dia: ant + arm, lista: lis, tickets: tic, donaciones: don, entregadas: ent, cierres: cie, saldo };
+      });
+      return { filas, armadas, entregadas, cierres, saldo };
+    }
+    /* stock por producto: recibido - usado en canastas - salidas de cierre */
+    async function productos(q, id) {
+      if (id === 0) return { lista: [], max: 0 };
+      const rec = (await q.query("SELECT producto, cantidad, unidad, pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows;
+      const ing = (await q.query("SELECT lower(btrim(producto)) AS k, min(producto) AS producto, sum(unidades) AS n, min(vence)::text AS vence FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado GROUP BY 1", [id])).rows;
+      const uso = (await q.query("SELECT lower(btrim(x->>'producto')) AS k, sum((x->>'cantidad')::numeric) AS n FROM rl.inve_armados a, jsonb_array_elements(a.consumo) x WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1", [id])).rows;
+      const sal = (await q.query("SELECT lower(btrim(producto)) AS k, sum(cantidad) AS n FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1", [id])).rows;
+      const M = {}, pon = (k, nombre) => M[k] || (M[k] = { producto: nombre, unidad: "", por_canasta: 0, pedido: null, recibido: 0, usado: 0, salidas: 0, vence: null, en_receta: false });
+      rec.forEach((r) => { const p = pon(low(r.producto), r.producto); p.unidad = r.unidad || ""; p.por_canasta = N(r.cantidad); p.pedido = r.pedido == null ? null : N(r.pedido); p.en_receta = true; });
+      ing.forEach((r) => { const p = pon(r.k, r.producto); p.recibido = N(r.n); p.vence = r.vence; });
+      uso.forEach((r) => { pon(r.k, r.k).usado = N(r.n); });
+      sal.forEach((r) => { pon(r.k, r.k).salidas = N(r.n); });
+      let max = null;
+      const lista = Object.keys(M).map((k) => {
+        const p = M[k]; p.stock = p.recibido - p.usado - p.salidas; p.falta = p.pedido == null ? null : Math.max(0, p.pedido - p.recibido);
+        p.alcanza = p.en_receta && p.por_canasta > 0 ? Math.max(0, Math.floor(p.stock / p.por_canasta + 1e-9)) : null;
+        if (p.alcanza != null) max = max == null ? p.alcanza : Math.min(max, p.alcanza);
+        return p;
+      });
+      return { lista, max: max == null ? 0 : max };
+    }
+    /* despues de aplicar un cambio: ninguna cuenta puede quedar en negativo */
+    async function revisar(q, id) {
+      const P = await productos(q, id);
+      const malo = P.lista.find((p) => p.stock < -1e-9);
+      if (malo) no("No se puede: el stock de " + malo.producto + " quedaría en negativo (" + malo.stock + ").");
+      const D = await dias(q, id);
+      const dia = D.filas.find((f) => f.saldo < 0);
+      if (dia) no("No se puede: el " + ddmm(dia.fecha) + " se entregaría más de lo que hay. Stock del día " + dia.stock_dia + ", entregas " + (dia.entregadas + dia.cierres) + ".");
+      if (D.saldo < 0) no("No se puede: se entregaría más de lo armado (faltarían " + -D.saldo + ").");
+      return { P, D };
+    }
+    async function estado(q, b, usuario) {
+      const config = await puedeConfig(q, usuario);
+      const evs = (await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado FROM rl.inve_eventos ORDER BY (estado = 'ABIERTO') DESC, anio DESC, id DESC")).rows;
+      for (const e of evs) { const D = await dias(q, e.id); e.armadas = D.armadas; e.entregadas = D.entregadas; e.cierres = D.cierres; e.saldo = D.saldo; }
+      let id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10);
+      if (isNaN(id) || !evs.some((e) => e.id === id)) { const ab = evs.find((e) => e.estado === "ABIERTO"); id = ab ? ab.id : null; }
+      const out = { success: true, config, eventos: evs, evento: null, sectores: [], responsables: [] };
+      try {   /* listas del modulo anterior (sectores y responsables): solo nombres, para elegir */
+        out.sectores = (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
+        out.responsables = (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_responsables WHERE coalesce(btrim(nombre::text), '') <> '' ORDER BY 1")).rows.map((x) => x.n);
+      } catch (eL) {}
+      if (id == null) return out;
+      const D = await dias(q, id), P = await productos(q, id);
+      out.evento = Object.assign({}, evs.find((e) => e.id === id), {
+        dias: D.filas, productos: P.lista, max_armables: P.max,
+        receta: id === 0 ? [] : (await q.query("SELECT producto, cantidad::float8 AS cantidad, unidad, pedido::float8 AS pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows,
+        recepciones: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        armados: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        jornadas: id === 0 ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
+        donaciones: id === 0 ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
+        cierres_lista: (await q.query("SELECT id::int AS id, tipo, producto, cantidad::float8 AS cantidad, destino, detalle, autoriza, fecha::text AS fecha, usuario FROM rl.inve_cierres WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows
+      });
+      return out;
+    }
+    var CONFIG = { eventoGuardar: 1, eventoCerrar: 1, eventoReabrir: 1, recetaGuardar: 1, jornadaReabrir: 1 };
+    var ACCIONES = ["estado", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
+      "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
+    var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
+
+    async function escribir(c, accion, b, usuario) {
+      const u = low(usuario);
+      if (accion === "eventoGuardar") {
+        const titulo = txt(b.titulo, 120), anio = parseInt(b.anio, 10), tipo = TIPOS.indexOf(String(b.tipo || "").toUpperCase()) >= 0 ? String(b.tipo).toUpperCase() : "CANASTA";
+        if (titulo.length < 3) no("Escribe el título del evento.");
+        if (!(anio >= 2020 && anio <= 2100)) no("Revisa el año del evento.");
+        const desde = b.desde ? String(b.desde) : null, hasta = b.hasta ? String(b.hasta) : null;
+        if (desde && !esFecha(desde) || hasta && !esFecha(hasta)) no("Revisa las fechas del evento.");
+        if (desde && hasta && hasta < desde) no("La fecha «hasta» no puede ser anterior a la fecha «desde».");
+        const prev = b.previstas === "" || b.previstas == null ? null : entero(b.previstas);
+        if (prev !== null && isNaN(prev)) no("Revisa la cantidad de canastas previstas.");
+        if (b.id === 0 || b.id === "0" || b.id) {
+          const id = parseInt(b.id, 10), e = await evento(c, id);
+          if (!e) no("Evento no encontrado.");
+          await c.query("UPDATE rl.inve_eventos SET titulo = $2, anio = $3, tipo = $4, desde = $5, hasta = $6, previstas = $7 WHERE id = $1", [id, titulo, anio, tipo, desde, hasta, prev]);
+          return { id };
+        }
+        const dup = await c.query("SELECT 1 FROM rl.inve_eventos WHERE lower(btrim(titulo)) = lower($1) AND anio = $2", [titulo, anio]);
+        if (dup.rows.length) no("Ya existe un evento con ese título y año.");
+        const r = await c.query("INSERT INTO rl.inve_eventos (titulo, anio, tipo, desde, hasta, previstas, creado_por) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int AS id", [titulo, anio, tipo, desde, hasta, prev, u]);
+        return { id: r.rows[0].id };
+      }
+      const id = b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10);
+      const ev = isNaN(id) ? null : await evento(c, id);
+      if (!ev) no("Elige primero el evento.");
+      await c.query("SELECT pg_advisory_xact_lock(820412, $1)", [id]);
+      const abierto = ev.estado === "ABIERTO", anterior = id === 0;
+      const soloAbierto = () => { if (!abierto) no(anterior ? "El evento anterior es solo de consulta." : "El evento está cerrado: es solo de consulta."); };
+
+      if (accion === "eventoCerrar") {
+        const D = await dias(c, id);
+        if (D.saldo !== 0) no("No se puede cerrar: quedan " + D.saldo + " por justificar. Indica en qué se usaron.");
+        if (!anterior) { const P = await productos(c, id), s = P.lista.filter((p) => p.stock > 1e-9); if (s.length) no("No se puede cerrar: aún hay stock de " + s.slice(0, 4).map((p) => p.producto + " (" + p.stock + ")").join(", ") + ". Indica en qué se usó."); }
+        await c.query("UPDATE rl.inve_eventos SET estado = 'CERRADO', cerrado_por = $2, cerrado = now() WHERE id = $1", [id, u]);
+        return {};
+      }
+      if (accion === "eventoReabrir") {
+        await c.query("UPDATE rl.inve_eventos SET estado = $2, cerrado_por = NULL, cerrado = NULL WHERE id = $1", [id, anterior ? "ANTERIOR" : "ABIERTO"]);
+        return {};
+      }
+      if (accion === "recetaGuardar") {
+        soloAbierto();
+        const items = Array.isArray(b.items) ? b.items : [], vistos = {}, limpios = [];
+        items.forEach((it, i) => {
+          const p = txt(it && it.producto, 120), cant = numero(it && it.cantidad), ped = it && it.pedido !== "" && it.pedido != null ? numero(it.pedido) : null;
+          if (!p) return;
+          if (vistos[low(p)]) no("El producto " + p + " está repetido en la lista.");
+          if (!(cant > 0)) no("Indica cuántas unidades de " + p + " lleva cada canasta.");
+          if (ped !== null && isNaN(ped)) no("Revisa la cantidad pedida de " + p + ".");
+          vistos[low(p)] = 1; limpios.push([p, cant, txt(it.unidad, 30), ped, i]);
+        });
+        if (!limpios.length) no("La lista de productos está vacía.");
+        await c.query("DELETE FROM rl.inve_receta WHERE evento_id = $1", [id]);
+        for (const x of limpios) await c.query("INSERT INTO rl.inve_receta (evento_id, producto, cantidad, unidad, pedido, orden) VALUES ($1, $2, $3, $4, $5, $6)", [id, x[0], x[1], x[2], x[3], x[4]]);
+        return { productos: limpios.length };
+      }
+      if (accion === "recepcionGuardar") {
+        soloAbierto();
+        const p = txt(b.producto, 120), emp = numero(b.empaques), und = numero(b.und_empaque), fecha = String(b.fecha || "");
+        if (!p) no("Elige el producto.");
+        if (!esFecha(fecha)) no("Revisa la fecha de llegada.");
+        if (!(emp > 0)) no("Indica cuántas cajas o paquetes llegaron.");
+        if (!(und > 0)) no("Indica cuántas unidades trae cada caja o paquete.");
+        const vence = b.vence ? String(b.vence) : null;
+        if (vence && !esFecha(vence)) no("Revisa la fecha de vencimiento.");
+        const r = await c.query(`INSERT INTO rl.inve_recepciones (evento_id, fecha, producto, marca, contenido, empaque, empaques, und_empaque, unidades, vence, responsable, obs, usuario)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::int AS id`, [id, fecha, p, txt(b.marca, 80), txt(b.contenido, 60), txt(b.empaque, 30), emp, und, emp * und, vence, txt(b.responsable, 120), txt(b.obs, 400), u]);
+        return { id: r.rows[0].id, unidades: emp * und };
+      }
+      if (accion === "armar") {
+        soloAbierto();
+        const cant = entero(b.cantidad), fecha = String(b.fecha || "");
+        if (!(cant > 0)) no("Indica cuántas canastas se armaron.");
+        if (!esFecha(fecha)) no("Revisa la fecha del armado.");
+        const P = await productos(c, id), rec = P.lista.filter((p) => p.en_receta);
+        if (!rec.length) no("Este evento aún no tiene definido qué lleva cada canasta. Pídele a Joel Timoteo que lo configure.");
+        const corto = rec.filter((p) => p.stock + 1e-9 < cant * p.por_canasta).sort((a, b2) => a.alcanza - b2.alcanza)[0];
+        if (corto) no("No alcanza " + corto.producto + ": hay " + corto.stock + " y se necesitan " + cant * corto.por_canasta + ". Como máximo se pueden armar " + P.max + ".");
+        const consumo = rec.map((p) => ({ producto: p.producto, cantidad: cant * p.por_canasta }));
+        const r = await c.query("INSERT INTO rl.inve_armados (evento_id, fecha, cantidad, responsable, obs, consumo, usuario) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) RETURNING id::int AS id", [id, fecha, cant, txt(b.responsable, 120), txt(b.obs, 400), JSON.stringify(consumo), u]);
+        return { id: r.rows[0].id, consumo };
+      }
+      if (accion === "jornadaGuardar" || accion === "jornadaCerrar" || accion === "jornadaReabrir") {
+        soloAbierto();
+        const fecha = String(b.fecha || "");
+        if (!esFecha(fecha)) no("Revisa la fecha de la entrega.");
+        const j = (await c.query("SELECT cerrado FROM rl.inve_jornadas WHERE evento_id = $1 AND fecha = $2", [id, fecha])).rows[0];
+        if (accion === "jornadaReabrir") { if (!j) no("Ese día no tiene entrega registrada."); await c.query("UPDATE rl.inve_jornadas SET cerrado = false, cerrado_por = NULL, cerrado_ts = NULL WHERE evento_id = $1 AND fecha = $2", [id, fecha]); return {}; }
+        if (j && j.cerrado) no("La entrega del " + ddmm(fecha) + " ya está cerrada. Para corregirla, pide a Joel Timoteo que la reabra.");
+        if (accion === "jornadaCerrar") {
+          if (!j) no("Primero guarda el conteo de la entrega de ese día.");
+          await c.query("UPDATE rl.inve_jornadas SET cerrado = true, cerrado_por = $3, cerrado_ts = now() WHERE evento_id = $1 AND fecha = $2", [id, fecha, u]);
+          return {};
+        }
+        const lista = entero(b.lista === "" || b.lista == null ? 0 : b.lista), tickets = entero(b.tickets === "" || b.tickets == null ? 0 : b.tickets);
+        if (isNaN(lista) || isNaN(tickets)) no("Revisa las cantidades entregadas por lista y por tickets.");
+        await c.query(`INSERT INTO rl.inve_jornadas (evento_id, fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (evento_id, fecha) DO UPDATE SET lista = excluded.lista, tickets = excluded.tickets, sectores = excluded.sectores, responsable = excluded.responsable,
+            subresponsable = excluded.subresponsable, autoriza = excluded.autoriza, usuario = excluded.usuario, actualizado = now()`,
+          [id, fecha, lista, tickets, txt(b.sectores, 600), txt(b.responsable, 120), txt(b.subresponsable, 120), txt(b.autoriza, 120), u]);
+        return {};
+      }
+      if (accion === "donacionGuardar") {
+        soloAbierto();
+        const fecha = String(b.fecha || ""), cant = entero(b.cantidad), recibe = txt(b.recibe, 200), autoriza = txt(b.autoriza, 120);
+        if (!esFecha(fecha)) no("Revisa la fecha de la donación.");
+        if (!(cant > 0)) no("Indica la cantidad donada.");
+        if (!recibe) no("Indica quién recibe la donación.");
+        if (!autoriza) no("Indica quién autoriza la donación.");
+        const j = (await c.query("SELECT cerrado FROM rl.inve_jornadas WHERE evento_id = $1 AND fecha = $2", [id, fecha])).rows[0];
+        if (j && j.cerrado) no("La entrega del " + ddmm(fecha) + " ya está cerrada.");
+        const r = await c.query("INSERT INTO rl.inve_donaciones (evento_id, fecha, cantidad, recibe, autoriza, sustento, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int AS id", [id, fecha, cant, recibe, autoriza, txt(b.sustento, 200), u]);
+        return { id: r.rows[0].id };
+      }
+      if (accion === "cierreGuardar") {
+        if (ev.estado === "CERRADO") no("El evento ya está cerrado.");
+        const tipo = String(b.tipo || "").toUpperCase() === "PRODUCTO" ? "PRODUCTO" : "CANASTA", cant = numero(b.cantidad), destino = txt(b.destino, 120), fecha = String(b.fecha || "");
+        if (!(cant > 0)) no("Indica la cantidad.");
+        if (!destino) no("Indica en qué se usaron.");
+        if (!esFecha(fecha)) no("Revisa la fecha.");
+        const prod = tipo === "PRODUCTO" ? txt(b.producto, 120) : null;
+        if (tipo === "PRODUCTO" && !prod) no("Elige el producto.");
+        if (tipo === "CANASTA" && Math.floor(cant) !== cant) no("La cantidad debe ser un número entero.");
+        const r = await c.query("INSERT INTO rl.inve_cierres (evento_id, tipo, producto, cantidad, destino, detalle, autoriza, fecha, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::int AS id", [id, tipo, prod, cant, destino, txt(b.detalle, 400), txt(b.autoriza, 120), fecha, u]);
+        return { id: r.rows[0].id };
+      }
+      const TAB = { recepcionAnular: "inve_recepciones", armadoAnular: "inve_armados", donacionAnular: "inve_donaciones", cierreAnular: "inve_cierres" }[accion];
+      if (TAB) {
+        if (ev.estado === "CERRADO") no("El evento está cerrado: es solo de consulta.");
+        const rid = parseInt(b.id, 10);
+        const r = await c.query("UPDATE rl." + TAB + " SET anulado = true, anulado_por = $3, anulado_ts = now() WHERE id = $1 AND evento_id = $2 AND NOT anulado RETURNING id", [rid, id, u]);
+        if (!r.rows.length) no("Registro no encontrado.");
+        return {};
+      }
+      no("Acción desconocida.");
+    }
+
+    async function ejecutar(pg, accion, b, usuario) {
+      if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
+      if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario) };
+      if (CONFIG[accion] && !await puedeConfig(pg, usuario)) return { status: 403, body: { success: false, restringido: true, error: "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo." } };
+      const c = await pg.connect();
+      try {
+        await c.query("BEGIN");
+        const r = await escribir(c, accion, b || {}, usuario);
+        const idRev = accion === "eventoGuardar" ? null : (b.evento_id === 0 || b.evento_id === "0" ? 0 : parseInt(b.evento_id, 10));
+        if (idRev != null && !isNaN(idRev) && accion !== "eventoReabrir" && accion !== "jornadaReabrir") await revisar(c, idRev);
+        await c.query("COMMIT");
+        return { status: 200, body: Object.assign({ success: true }, r) };
+      } catch (e) {
+        try { await c.query("ROLLBACK"); } catch (e2) {}
+        if (e instanceof Aviso) return { status: 200, body: { success: false, error: e.message } };
+        throw e;
+      } finally { c.release(); }
+    }
+    function token(req) {
+      const h = req.headers && (req.headers.authorization || req.headers.Authorization) || "";
+      if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
+      try { return require_auth().verificarSoloRL(h.slice(7).trim()); } catch (e) { return null; }
+    }
+    module.exports = async function(context, req) {
+      const accion = context.bindingData.accion;
+      try {
+        const t = token(req);
+        if (!t || !t.usuario) { context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } }; return; }
+        const r = await ejecutar(require_db().pgDirecto(), accion, req.body || {}, String(t.usuario));
+        context.res = { status: r.status, headers: { "Content-Type": "application/json" }, body: r.body };
+      } catch (err) {
+        context.log.error("[inv-eventos] " + accion + ": " + err.message);
+        context.res = { status: 500, body: { success: false, error: "No se pudo completar. Intenta de nuevo en unos segundos." } };
+      }
+    };
+    module.exports.ejecutar = ejecutar;
+  }
+});
+
 // keepwarm/index.js
 var require_keepwarm = __commonJS({
   "keepwarm/index.js"(exports, module) {
@@ -85329,6 +85624,7 @@ var require_rutas_edge = __commonJS({
       { fn: "inf-guardar", ruta: "inf/{accion}", metodos: ["POST"], llave: false, h: require_inf_guardar2() },
       { fn: "informe-gh", ruta: "informe-gh/{accion}", metodos: ["POST"], llave: false, h: require_informe_gh() },
       { fn: "inv-guardar", ruta: "inv/{accion}", metodos: ["POST"], llave: false, h: require_inv_guardar2() },
+      { fn: "inv-eventos", ruta: "inve/{accion}", metodos: ["POST"], llave: false, h: require_inv_eventos() },   /* _INV_EVENTOS_V1 (12-dic-2026) */
       { fn: "keepwarm", ruta: "_reloj/keepwarm", metodos: ["POST"], llave: true, reloj: true, h: require_keepwarm() },
       { fn: "kpi", ruta: "kpi/{accion}", metodos: ["POST"], llave: false, h: require_kpi() },
       { fn: "kpi-admin", ruta: "mantenimiento/kpi/{accion}", metodos: ["GET", "POST"], llave: true, h: require_kpi_admin() },
