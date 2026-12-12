@@ -198,6 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (_ht && !_ht.value) _capTerminoAuto();
   } catch (e) {}
+  try { _capHoraFechaIniciar(); } catch (e) {}   /* _CAP_HORA_FECHA_V1 */
 
   // Feedback visual en checkboxes de tipo
   document.querySelectorAll('#capTipoGroup .check-item input[type=checkbox]').forEach(cb => {
@@ -933,6 +934,9 @@ function irPaso2() {
   if (!tema)         faltan.push('TEMA');
   if (!lugar)        faltan.push('LUGAR');
   if (!v('capFundo').trim()) faltan.push('FUNDO');   /* _FUNDO_CAP_V1 */
+  /* _CAP_HORA_FECHA_V1 (12-dic-2026): el año debe ser posible, y si la fecha no es la de hoy la hora de inicio se escribe (no vale la del momento) */
+  if (fecha && !_capFechaPosible(fecha)) faltan.push('FECHA (revisa el año)');
+  else if (fecha && _capHoraFechaOn() && fecha !== _hoyLimaCap(new Date()) && !v('capHoraInicio')) faltan.push('HORA DE INICIO (la hora real de la capacitación)');
   if (faltan.length) {
     mostrarFeedback('err', '❌ Faltan estos campos: ' + faltan.join(' · '));
     return;
@@ -1299,6 +1303,12 @@ async function guardarCapacitacion() {
   if (capDni && !capNom) {
     mostrarFeedback('err', '❌ Ingresaste el DNI del capacitador pero falta el nombre — búscalo o escríbelo');
     return;
+  }
+
+  /* _CAP_REPETIDOS_V1 (12-dic-2026): aviso si parte de la nomina ya figura ese dia con el mismo tema; quien registra decide */
+  if (!(await _capAvisoRepetidos())) {
+    mostrarFeedback('err', '⚠️ No se guardó. La nómina sigue en pantalla: revisa si esa capacitación ya estaba registrada.');
+    return false;
   }
 
   const btn = document.getElementById('btnGuardar') || {};
@@ -2965,3 +2975,142 @@ window.capCargarSupervisores      = capCargarSupervisores;
 window.capPrepararExportPorUsuario = capPrepararExportPorUsuario;
 
 console.log('[_CAP_EXPORT_SUP_V1] exportar por usuario listo');
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   _CAP_HORA_FECHA_V1 (12-dic-2026) — la hora de inicio cuando la fecha no es la de hoy
+   El formulario abre con la hora del momento. Al registrar una capacitacion de un dia
+   anterior, esa hora se iba al formato (11-dic: nominas del 30-sep y del 01-oct salieron
+   con la hora en que se registraron). Ahora:
+   · si la fecha elegida no es la de hoy y la hora sigue siendo la que el sistema puso
+     sola, la hora queda vacia, resaltada y es obligatoria para continuar;
+   · al volver a la fecha de hoy sin haber escrito hora, regresa la hora del momento;
+   · la hora escrita a mano o traida de otra capacitacion (reutilizar) nunca se toca;
+   · el año de la fecha debe ser posible (2020 al año siguiente).
+   Apagar en un equipo: localStorage.rl_cap_hora_fecha = 'off' (el año se revisa siempre).
+   ═══════════════════════════════════════════════════════════════════════════ */
+function _capHoraFechaOn() { try { return localStorage.getItem('rl_cap_hora_fecha') !== 'off'; } catch (e) { return true; } }
+function _capFechaPosible(f) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f || '')); if (!m) return false;
+  const a = +m[1]; return a >= 2020 && a <= new Date().getFullYear() + 1;
+}
+function _capHoraFechaNota(ver) {
+  const hi = document.getElementById('capHoraInicio'); if (!hi) return;
+  let n = document.getElementById('capHoraNota');
+  if (!ver) { if (n) n.style.display = 'none'; hi.style.background = ''; return; }
+  if (!n) {
+    n = document.createElement('div'); n.id = 'capHoraNota';
+    n.style.cssText = 'margin-top:4px;font-size:11px;font-weight:600;color:#92400e;line-height:1.35';
+    n.textContent = '⚠️ La fecha no es la de hoy: escribe la hora real en que empezó la capacitación.';
+    if (hi.parentNode) hi.parentNode.insertBefore(n, hi.nextSibling);
+  }
+  n.style.display = ''; hi.style.background = '#fef9c3';
+}
+function _capHoraSegunFecha() {
+  if (!_capHoraFechaOn()) return;
+  const f = document.getElementById('capFecha'), hi = document.getElementById('capHoraInicio'), ht = document.getElementById('capHoraTermino');
+  if (!f || !hi) return;
+  const otra = !!f.value && f.value !== _hoyLimaCap(new Date());
+  if (otra) {
+    if (hi.dataset.ahora && hi.value === hi.dataset.ahora) {          /* sigue la hora que puso el sistema */
+      hi.value = ''; hi.dataset.pide = '1';
+      if (ht && (ht.dataset.auto === '1' || !ht.value)) { ht.value = ''; ht.dataset.auto = '1'; sv('capHoras', ''); }
+    }
+    _capHoraFechaNota(!hi.value);
+  } else {
+    if (hi.dataset.pide === '1' && !hi.value) {                         /* volvio a hoy sin escribir hora */
+      const a = new Date().toTimeString().slice(0, 5);
+      hi.value = a; hi.dataset.ahora = a; _capTerminoAuto();
+    }
+    delete hi.dataset.pide;
+    _capHoraFechaNota(false);
+  }
+}
+function _capHoraFechaIniciar() {
+  const f = document.getElementById('capFecha'), hi = document.getElementById('capHoraInicio');
+  if (!f || !hi) return;
+  hi.dataset.ahora = hi.value || '';
+  if (hi._capHF) return; hi._capHF = true;
+  ['change', 'input'].forEach(ev => f.addEventListener(ev, _capHoraSegunFecha));
+  hi.addEventListener('input', () => { if (hi.value) delete hi.dataset.ahora; _capHoraSegunFecha(); });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   _CAP_REPETIDOS_V1 (12-dic-2026) — aviso antes de guardar: personas que ya figuran
+   ese mismo dia con el MISMO tema
+   El 11-dic se registro la misma nomina varias veces (20 capacitaciones, sobraban 11).
+   Regla de Joel: la misma gente con un tema diferente NO es problema; por eso solo se
+   compara contra capacitaciones del mismo dia y del mismo tema.
+   · Solo avisa (cuantas personas, en cual capacitacion); quien registra decide.
+   · Usa las consultas que ya existen (lista ligera del dia + nominas por partes): cada
+     usuario compara contra lo que ya puede ver (un supervisor, contra lo suyo).
+   · Si la consulta falla o tarda mas de 12 s, se guarda igual, sin aviso.
+   Apagar en un equipo: localStorage.rl_cap_repetidos = 'off'.
+   ═══════════════════════════════════════════════════════════════════════════ */
+function _capTemaClave(t) {
+  return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+}
+function _capFechaClave(x) {
+  const s = String(x == null ? '' : x).trim(); let m;
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return m[1] + '-' + m[2] + '-' + m[3];
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s))) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return s;
+}
+async function _capBuscarRepetidos(fecha, tema, dnis) {
+  const clave = _capTemaClave(tema);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha || '')) || !clave || !dnis || !dnis.length) return [];
+  const base = { action: 'exportarCapacitaciones', desde: fecha, hasta: fecha, empresa: '', usuario: USER.usuario, rol: USER.rol };
+  const l = await apiPost(Object.assign({ soloLista: true }, base));
+  if (!l || !l.success || l.soloLista !== true) return [];            /* servidor sin lista ligera: no se compara */
+  const yo = String(USER.usuario || '').toLowerCase().trim();
+  const todas = _capAgruparExport(l.data || [], fecha); todas.forEach(c => { c._ligera = true; });   /* la lista ligera trae el total de cada una */
+  const caps = todas
+    .filter(c => _capFechaClave(c.fecha) === fecha && _capTemaClave(c.tema) === clave && String(c.id || '').trim())
+    .sort((a, b) => (String(b.creadaPor || '').toLowerCase().trim() === yo) - (String(a.creadaPor || '').toLowerCase().trim() === yo) || _capN(b) - _capN(a));
+  if (!caps.length) return [];
+  const mios = {}; dnis.forEach(d => { const k = _capDni8(d); if (k) mios[k] = 1; });
+  const porId = {}; const tandas = []; let act = [], suma = 0, total = 0;
+  for (const c of caps) {                                               /* tope: 7 500 asistentes a comparar (lo propio y lo mas grande primero) */
+    const n = _capN(c) || 1; if (total && total + n > 7500) continue;
+    c._rep = 0; porId[String(c.id).trim()] = c; total += n;
+    if (act.length && (suma + n > 2500 || act.length >= 60)) { tandas.push(act); act = []; suma = 0; }
+    act.push(String(c.id).trim()); suma += n;
+  }
+  if (act.length) tandas.push(act);
+  for (const t of tandas) {
+    const d = await apiPost(Object.assign({ ids: t }, base));
+    if (!d || !d.success || d.porIds !== true) return [];              /* servidor sin pedido por partes: no se compara */
+    const visto = {};
+    (d.data || []).forEach(row => {
+      const id = String(row.ID_CAPACITACION == null ? (row.idCapacitacion || '') : row.ID_CAPACITACION).trim(), c = porId[id];
+      const k = _capDni8(row.DNI || row.dni || '');
+      if (c && k && mios[k] && !visto[id + '|' + k]) { visto[id + '|' + k] = 1; c._rep++; }
+    });
+  }
+  return caps.filter(c => c._rep > 0);
+}
+async function _capAvisoRepetidos() {
+  try { if (localStorage.getItem('rl_cap_repetidos') === 'off') return true; } catch (e) {}
+  let rep = [];
+  try {
+    rep = await Promise.race([
+      _capBuscarRepetidos(v('capFecha').trim(), v('capTema'), asistentes.map(a => a.dni)),
+      new Promise(z => setTimeout(() => z([]), 12000))
+    ]);
+  } catch (e) { console.warn('[_CAP_REPETIDOS_V1] no se pudo comparar:', e && e.message); return true; }
+  if (!rep || !rep.length) return true;
+  const f = v('capFecha').split('-'), dia = f[2] + '/' + f[1] + '/' + f[0], tot = asistentes.length;
+  const lineas = rep.slice(0, 5).map(c => {
+    const quien = c.creadaPorNombre || c.creadaPor || '';
+    return '• ' + c._rep + ' de ' + tot + ' ya están en: ' + (c.empresa || '—') + ' · ' + (c.lugar || '—') + ' · ' + (c.horaInicio || '—') + (c.horaFin ? ' a ' + c.horaFin : '') +
+           ' (' + _capN(c) + ' asistentes' + (quien ? ', registró ' + quien : '') + ')';
+  });
+  const msg = '⚠️ Hay personas de esta nómina que ya figuran el ' + dia + ' con este mismo tema\n\n' + lineas.join('\n') +
+    (rep.length > 5 ? '\n… y ' + (rep.length - 5) + ' capacitación(es) más' : '') +
+    '\n\nSi es la misma capacitación, ya está registrada: cancela para no duplicarla.\n¿Guardar de todos modos?';
+  try { return !!(await appConfirm(msg)); } catch (e) { return true; }
+}
+window._capHoraSegunFecha = _capHoraSegunFecha;
+window._capBuscarRepetidos = _capBuscarRepetidos;
+window._capAvisoRepetidos = _capAvisoRepetidos;
+console.log('[_CAP_HORA_FECHA_V1][_CAP_REPETIDOS_V1] hora obligatoria si la fecha no es hoy · aviso de nomina repetida (mismo dia y tema)');

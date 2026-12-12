@@ -968,6 +968,32 @@ with sync_playwright() as pw:
       return {total: ops.length, john: !!john && !john.disabled, sergioBloqueado: !!sergio && sergio.disabled, conservaFijos: ops.some(o=>o.value==='ROBERTO MOLERO ABAD')};
     }""")
     ok('Casos: supervisor nuevo aparece / retirado bloqueado / fijos se conservan', r.get('john') and r.get('sergioBloqueado') and r.get('conservaFijos'), json.dumps(r))
+    # ── _CV_FECHA_VALIDA_V1 (12-dic): visitas y casos no se guardan con el año mal escrito ──
+    r = pag.evaluate("""async () => {
+        if (!window._cvFechas) return { sin: true };
+        const P = window._cvFechas.problema, R = window._cvFechas.revisar, V = window._cvFechas.VISITA;
+        const regla = [P('2026-11-07', 'F'), P('12026-11-07', 'F'), P('2056-09-25', 'F'), P('2019-12-31', 'F'), P('', 'F'), P('2026-02-30', 'F')].map(x => x ? 1 : 0).join('');
+        const g = id => document.getElementById(id); const ids = ['vFI', 'vFF', 'vFechaInforme', 'cFechaReporte'];
+        if (ids.some(i => !g(i))) return { sinCampos: ids.filter(i => !g(i)).join(',') };
+        const prev = ids.map(i => g(i).value);
+        const toasts = []; const t0 = window.mostrarToast; const tf = (m) => { toasts.push(String(m)); }; window.mostrarToast = tf; try { mostrarToast = tf; } catch (e) {}
+        const f0 = window.fetch; let red = 0; window.fetch = async function (u, o) { const b = String((o && o.body) || ''); if (/saveVisita|updateVisita|saveCaso|updateCaso|guardarCaso/.test(b + String((u && u.url) || u))) red++; return f0.apply(this, arguments); };
+        try {
+          g('vFI').value = '2026-11-02'; g('vFF').value = '12026-11-07'; g('vFechaInforme').value = '';
+          await generarInformeVisita(); const tAnio = toasts.join(' # '); toasts.length = 0;
+          g('vFF').value = '2026-06-12'; g('vFI').value = '2026-10-05';
+          await generarInformeVisita(); const tOrden = toasts.join(' # '); toasts.length = 0;
+          g('vFI').value = '2026-11-02'; g('vFF').value = '2026-11-07'; g('vFechaInforme').value = '2026-11-09';
+          const bien = R(V, ['vFI', 'vFF']) === null;
+          g('cFechaReporte').value = '2056-09-25';
+          await guardarCaso(); const tCaso = toasts.join(' # '); toasts.length = 0;
+          const tope = /^\\d{4}-12-31$/.test(g('vFF').max || '') && /^\\d{4}-12-31$/.test(g('cFechaReporte').max || '');
+          return { regla, tAnio, tOrden, bien, tCaso, tope, red, abierto: !!(g('mVerInforme') && g('mVerInforme').classList.contains('on')) };
+        } finally { window.fetch = f0; window.mostrarToast = t0; try { mostrarToast = t0; } catch (e) {} ids.forEach((i, k) => { g(i).value = prev[k]; }); } }""")
+    ok('Visitas: no se guarda con el año mal escrito (12026) ni con Fecha Fin anterior a la Fecha Inicio; se avisa cuál campo',
+       r.get('regla') == '011101' and 'Fecha Fin: revisa el año (12026)' in r.get('tAnio', '') and 'anterior a la Fecha Inicio' in r.get('tOrden', '') and r.get('bien') and r.get('red') == 0 and not r.get('abierto'), json.dumps(r, ensure_ascii=False)[:500])
+    ok('Casos: no se guarda con el año de la fecha de reporte mal escrito (2056); los campos de fecha quedan con tope de año',
+       'Fecha de reporte: revisa el año (2056)' in r.get('tCaso', '') and r.get('tope') and r.get('red') == 0, json.dumps(r, ensure_ascii=False)[:500])
     ok('Dashboard sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
@@ -1406,6 +1432,81 @@ with sync_playwright() as pw:
     ok('Capacitaciones: Exportar pide primero la lista ligera y luego las nóminas por partes (máx. 2 500 asistentes por pedido), y junta todo en un solo Excel',
        r['lista'] and r['tandas'] == ['CAP-X', 'CAP-Y+CAP-Z'] and r['completos'] == 0 and '2515 registros exportados' in r['fb1'] and r['n1'] == 3, json.dumps(r, ensure_ascii=False)[:400])
     ok('Capacitaciones: Exportar sigue funcionando si el servidor aún no conoce el modo por partes', '3 registros exportados' in r['fb2'] and r['n2'] == 1, r['fb2'])
+    # ── _CAP_HORA_FECHA_V1 (12-dic): si la fecha no es la de hoy, la hora de inicio no puede ser la del momento ──
+    r = pag.evaluate("""async () => {
+        const f = document.getElementById('capFecha'), hi = document.getElementById('capHoraInicio'), ht = document.getElementById('capHoraTermino'), th = document.getElementById('capHoras');
+        const g = [f.value, hi.value, ht.value, th.value, hi.dataset.ahora, ht.dataset.auto];
+        const pon = (e, v, ev) => { e.value = v; e.dispatchEvent(new Event(ev || 'input', { bubbles: true })); };
+        const nota = () => { const n = document.getElementById('capHoraNota'); return !!n && n.style.display !== 'none'; };
+        const fb = () => { const e = document.getElementById('cap-feedback'); return e && e.style.display !== 'none' ? e.textContent : ''; };
+        const hoy = _hoyLimaCap(new Date());
+        const arranque = hi._capHF === true;                                                  /* al abrir quedo vigilando la fecha */
+        f.value = hoy; hi.value = '18:15'; hi.dataset.ahora = '18:15'; ht.value = '20:15'; ht.dataset.auto = '1'; th.value = '2.0';
+        pon(f, '2026-09-30', 'change');
+        const a = [hi.value, ht.value, th.value, nota()].join('|');                          /* fecha anterior: hora vacia y aviso */
+        irPaso2(); const falta = fb();
+        pon(hi, '08:00');
+        const b = [hi.value, ht.value, th.value, nota()].join('|');                          /* al escribirla: termino +2 h */
+        irPaso2(); const yaNo = fb();
+        pon(f, '2026-10-01', 'change'); const c = hi.value + '|' + ht.value;                 /* escrita a mano: no se toca */
+        hi.value = '18:15'; hi.dataset.ahora = '18:15'; ht.value = ''; ht.dataset.auto = '1';
+        pon(f, '2026-09-30', 'change'); const d1 = hi.value;
+        pon(f, hoy, 'change'); const d2 = /^\\d\\d:\\d\\d$/.test(hi.value) && /^\\d\\d:\\d\\d$/.test(ht.value) && !nota();   /* vuelve a hoy: regresa la hora */
+        hi.value = '07:00'; pon(f, '2026-09-29', 'change'); const e = hi.value;              /* hora traida de otra capacitacion: no se toca */
+        f.value = '12026-11-07'; irPaso2(); const anio = fb();
+        const posible = [_capFechaPosible('2026-09-30'), _capFechaPosible('12026-11-07'), _capFechaPosible('2056-09-25'), _capFechaPosible('2019-12-31')].join(',');
+        const paso2 = (document.getElementById('paso2') || {}).className || '';
+        f.value = g[0]; hi.value = g[1]; ht.value = g[2]; th.value = g[3];
+        if (g[4] == null) delete hi.dataset.ahora; else hi.dataset.ahora = g[4]; if (g[5] == null) delete ht.dataset.auto; else ht.dataset.auto = g[5];
+        delete hi.dataset.pide; _capHoraSegunFecha(); ocultarFeedback();
+        return { arranque, a, falta, b, yaNo, c, d1, d2, e, anio, posible }; }""")
+    ok('Capacitaciones: con fecha que no es la de hoy la hora de inicio queda vacía, se pide y es obligatoria; al escribirla el término se pone solo',
+       r['arranque'] and r['a'] == '|||true' and 'HORA DE INICIO' in r['falta'] and r['b'] == '08:00|10:00|2.0|false' and 'HORA DE INICIO' not in r['yaNo'], json.dumps(r, ensure_ascii=False)[:500])
+    ok('Capacitaciones: la hora escrita a mano o traída de otra capacitación no se toca; al volver a la fecha de hoy regresa la hora del momento',
+       r['c'] == '08:00|10:00' and r['d1'] == '' and r['d2'] and r['e'] == '07:00', json.dumps(r, ensure_ascii=False)[:500])
+    ok('Capacitaciones: no se acepta una fecha con el año mal escrito (12026, 2056)', 'revisa el año' in r['anio'] and r['posible'] == 'true,false,false,false', r['anio'] + ' ' + r['posible'])
+    # ── _CAP_REPETIDOS_V1 (12-dic): aviso antes de guardar si parte de la nomina ya figura ese dia con el mismo tema ──
+    r = pag.evaluate("""async () => {
+        const f0 = window.fetch; const ped = []; let modo = 'ok';
+        const NOM = { 'CAP-A': ['70000000', '70000001', '70000002', '70000003', '70000006'], 'CAP-B': ['70000001', '70000002'], 'CAP-C': ['70000006', '1234567', '70000006'] };
+        const TEMA = { 'CAP-A': 'Cálculo de  Remuneraciones', 'CAP-B': 'Canales de atención', 'CAP-C': 'CALCULO DE REMUNERACIONES.' };
+        const fila = (id, dni, n) => ({ ID_CAPACITACION: id, FECHA_CAPACITACION: '2026-09-30', TEMA: TEMA[id], EMPRESA: 'RAPEL', LUGAR: 'COMEDOR', HORA_INICIO: '08:00', HORA_FIN: '10:00', CREADA_POR: id === 'CAP-C' ? 'jtimoteo' : 'otro', DNI: dni, N_ASISTENTES: n });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          const acc = b.action || (url.indexOf('exportarCapacitaciones') >= 0 ? 'exportarCapacitaciones' : url.indexOf('guardarCapacitacion') >= 0 ? 'guardarCapacitacion' : '');
+          if (acc !== 'exportarCapacitaciones' && acc !== 'guardarCapacitacion') return f0.apply(this, arguments);
+          ped.push(Object.assign({ action: acc }, b)); let d;
+          if (acc === 'guardarCapacitacion') d = { success: false, error: 'la prueba no guarda' };
+          else if (modo === 'caido') d = { success: false, error: 'x' };
+          else if (modo === 'viejo') d = { success: true, data: [] };
+          else if (b.ids) { let data = []; b.ids.forEach(id => (NOM[id] || []).forEach(dn => data.push(fila(id, dn)))); d = { success: true, porIds: true, data }; }
+          else if (b.soloLista) d = { success: true, soloLista: true, data: Object.keys(NOM).map(id => fila(id, NOM[id][0], NOM[id].length)) };
+          else d = { success: false, error: 'pedido completo: no debe ocurrir' };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const c0 = window.appConfirm; const preg = []; let resp = false; window.appConfirm = async (m) => { preg.push(String(m)); return resp; };
+        const a0 = asistentes; const fe = document.getElementById('capFecha'), te = document.getElementById('capTema'); const g = [fe.value, te.value];
+        const u0 = USER.usuario; USER.usuario = 'jtimoteo';
+        const opts = ['calculo de remuneraciones', 'Otro tema distinto'].map(t => { const o = document.createElement('option'); o.value = t; o.textContent = t; te.appendChild(o); return o; });
+        try {
+          asistentes = [{ dni: '70000001' }, { dni: '70000002' }, { dni: '70000006' }, { dni: '79999999' }, { dni: '01234567' }];
+          fe.value = '2026-09-30'; te.value = 'calculo de remuneraciones';
+          const rep = await _capBuscarRepetidos('2026-09-30', te.value, asistentes.map(a => a.dni));
+          const hall = rep.map(c => c.id + ':' + c._rep).join(','), idsPedidos = ped.filter(b => b.ids).map(b => b.ids.join('+')).join(' / ');
+          ped.length = 0; resp = false; const cancela = await _capAvisoRepetidos(); const msg = preg[0] || '';
+          const gNo = await guardarCapacitacion(); const guardoAlCancelar = ped.some(b => b.action === 'guardarCapacitacion');
+          ped.length = 0; preg.length = 0; resp = true; const acepta = await _capAvisoRepetidos();
+          ped.length = 0; preg.length = 0; te.value = 'Otro tema distinto'; const otroTema = await _capAvisoRepetidos(); const pOtro = preg.length + '|' + ped.filter(b => b.ids).length;
+          te.value = 'calculo de remuneraciones'; preg.length = 0; modo = 'caido'; const caido = await _capAvisoRepetidos(); modo = 'viejo'; const viejo = await _capAvisoRepetidos(); const pFalla = preg.length;
+          modo = 'ok'; localStorage.setItem('rl_cap_repetidos', 'off'); ped.length = 0; const apagado = await _capAvisoRepetidos(); const pedApagado = ped.length; localStorage.removeItem('rl_cap_repetidos');
+          return { hall, idsPedidos, cancela, msg, gNo: gNo === false, guardoAlCancelar, acepta, otroTema, pOtro, caido, viejo, pFalla, apagado, pedApagado };
+        } finally { window.fetch = f0; window.appConfirm = c0; asistentes = a0; opts.forEach(o => o.remove()); fe.value = g[0]; te.value = g[1]; USER.usuario = u0; ocultarFeedback(); } }""")
+    ok('Capacitaciones: antes de guardar compara solo con las del mismo día y MISMO tema (sin importar tildes ni mayúsculas) y cuenta las personas repetidas',
+       r['hall'] == 'CAP-C:2,CAP-A:3' and r['idsPedidos'] == 'CAP-C+CAP-A', json.dumps(r, ensure_ascii=False)[:500])
+    ok('Capacitaciones: el aviso de nómina repetida dice cuántas personas y en cuál capacitación; al cancelar NO se guarda, al aceptar sí continúa',
+       r['cancela'] is False and '30/09/2026' in r['msg'] and '2 de 5' in r['msg'] and '3 de 5' in r['msg'] and 'COMEDOR' in r['msg'] and '(5 asistentes' in r['msg'] and r['gNo'] and not r['guardoAlCancelar'] and r['acepta'] is True, json.dumps(r, ensure_ascii=False)[:600])
+    ok('Capacitaciones: con tema diferente no hay aviso (misma gente, otro tema = válido); si la consulta falla o está apagado, se guarda sin aviso',
+       r['otroTema'] is True and r['pOtro'] == '0|0' and r['caido'] is True and r['viejo'] is True and r['pFalla'] == 0 and r['apagado'] is True and r['pedApagado'] == 0, json.dumps(r, ensure_ascii=False)[:500])
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
