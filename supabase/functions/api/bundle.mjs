@@ -12555,7 +12555,8 @@ var require_cv_guardar = __commonJS({
             const colsE = TC.COLS[tipo].map((x) => x[2] === "fotos" ? "fotos, fotos_n" : x[0]).join(", ");
             await tx.request().input("id", sql.Int, fila.id).input("u", sql.NVarChar(100), String(usuario)).input("m", sql.NVarChar(1e3), String(d.motivo || (accion === "eliminarVisita" ? "Sin motivo especificado" : "")).trim()).query(`INSERT INTO ${ELIM[tipo]} (${colsE}, eliminado_por, motivo_eliminacion) SELECT ${colsE}, @u, @m FROM ${T} WHERE id = @id;
                   DELETE FROM ${T} WHERE id = @id;
-                  UPDATE ${T} SET fila = fila - 1 WHERE fila > ${fila.fila};`);
+                  UPDATE ${T} SET fila = 0 - fila WHERE fila > ${fila.fila};
+                  UPDATE ${T} SET fila = (0 - fila) - 1 WHERE fila < 0;`);   /* _RENUM_ORDEN_V1 (12-dic-2026): `fila` tiene indice unico; "fila = fila - 1" fallaba con "duplicate key" si una fila posterior habia sido editada. Dos pasos (a negativo y luego a su numero final): no chocan en ningun orden; mismo resultado. */
             resp = {
               success: true,
               mensaje: (tipo === "casos" ? "Caso N\xB0 " : "Visita N\xB0 ") + d.nro + " archivad" + (tipo === "casos" ? "o" : "a") + " correctamente",
@@ -74493,7 +74494,7 @@ var require_horas_guardar = __commonJS({
         }
         for (const i of o.motivoBorrar) {
           borrarNombres.push(S(Mo.filas[i][0]).trim());
-          await tx.request().input("f", sql.Int, i + 1).query(`DELETE FROM dbo.Horas_Motivos WHERE fila = @f; UPDATE dbo.Horas_Motivos SET fila = fila - 1 WHERE fila > @f;`);
+          await tx.request().input("f", sql.Int, i + 1).query(`DELETE FROM dbo.Horas_Motivos WHERE fila = @f; UPDATE dbo.Horas_Motivos SET fila = 0 - fila WHERE fila > @f; UPDATE dbo.Horas_Motivos SET fila = (0 - fila) - 1 WHERE fila < 0;`);   /* _RENUM_ORDEN_V1 (12-dic-2026): renumerar en dos pasos, no choca con el indice unico de `fila` */
           tocar.add("horas_motivos");
         }
         if (o.logs.length) {
