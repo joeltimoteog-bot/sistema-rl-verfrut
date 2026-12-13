@@ -2144,6 +2144,18 @@ with sync_playwright() as pw:
     pg2.reload(wait_until='load'); pg2.wait_for_timeout(4000)
     r = pg2.evaluate(VER_GH)
     ok('Informe General GH por sede: con Olmos elegida pide Olmos al servidor y el documento lleva la fila "Sede Olmos · solo los registros de esta sede"', r.startswith('Sede Olmos') and 'solo los registros de esta sede' in r and r.endswith('true') and SEDEP['gh_cab'] == ['OLMOS'], r + ' | ' + ','.join(SEDEP['gh_cab']))
+    # _GH_ALC_OLMOS_V1 (13-dic-2026): Alcance con sectores de Olmos segun la sede elegida; en un informe de Olmos, Empresa = "Sede Olmos"
+    ALC = """() => { const R = document.getElementById('rlInformeGH'), raiz = (R && R.shadowRoot) || R; const o = Array.from(raiz.querySelectorAll('#alc option')).map(x => x.textContent);
+        const emp = Array.from(raiz.querySelectorAll('.x-kv tr')).map(t => t.innerText.replace(/\\s+/g, ' ').trim()).filter(t => /^Empresa/.test(t)).join('|'); return JSON.stringify({o, emp}); }"""
+    a1 = json.loads(pg2.evaluate(ALC))
+    ok('Informe General GH (Alcance): con Olmos elegida ofrece solo "General · sede Olmos" y los 5 sectores de Olmos, y la Empresa del documento dice "Sede Olmos"',
+       a1['o'] == ['General · sede Olmos', 'Sector · Bomarea', 'Sector · Pirona', 'Sector · Mosqueta', 'Sector · Hefei', 'Sector · Lefkada'] and 'Sede Olmos' in a1['emp'] and 'Rapel' not in a1['emp'], json.dumps(a1, ensure_ascii=False))
+    pg2.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'PIURA'); }"); pg2.reload(wait_until='load'); pg2.wait_for_timeout(3000)
+    pg2.evaluate("() => { window.rlInformeGeneralGH.abrir(); }"); pg2.wait_for_timeout(300); a2 = json.loads(pg2.evaluate(ALC))
+    pg2.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pg2.reload(wait_until='load'); pg2.wait_for_timeout(3000)
+    pg2.evaluate("() => { window.rlInformeGeneralGH.abrir(); }"); pg2.wait_for_timeout(300); a3 = json.loads(pg2.evaluate(ALC))
+    ok('Informe General GH (Alcance): con Piura, lo de siempre (sin sectores de Olmos); sin elegir sede, todo (Piura y los 5 de Olmos)',
+       a2['o'][0] == 'General · ambas empresas' and len(a2['o']) == 13 and not any('Bomarea' in x for x in a2['o']) and a3['o'][0] == 'General · Piura y Olmos' and len(a3['o']) == 18 and a3['o'][-5:] == ['Sector · Bomarea', 'Sector · Pirona', 'Sector · Mosqueta', 'Sector · Hefei', 'Sector · Lefkada'], json.dumps([a2['o'], a3['o']], ensure_ascii=False)[:600])
     ok('Informe General GH por sede sin errores de JavaScript', not errg, '; '.join(errg[:3]))
     SEDEP['gh'] = None
     pg2.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pg2.close()

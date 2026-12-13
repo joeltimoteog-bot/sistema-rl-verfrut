@@ -79701,8 +79701,11 @@ var require_informe_gh = __commonJS({
       if (A.sede) {   /* _SEDE_GH_V1 */
         const fS = (L) => L ? L.filter((o) => deSedeGH(A, bsOlmosGH(A, o))) : L;
         acc = fS(acc); des = fS(des); sub = fS(sub); que = fS(que); hos = fS(hos);
-        if (A.sede === "OLMOS") { const hO = await objetos("bs_hostigamiento_olmos"); if (hO) hos = (hos || []).concat(hO); }
       }
+      /* _GH_HOST_AMBAS_V1 (13-dic-2026, decision de Joel): el hostigamiento de Olmos vive en su propia tabla (bs_hostigamiento_olmos,
+         correlativo OLM-xxx, sin repetir casos de la tabla de Piura). Antes solo se sumaba con Olmos elegida; ahora tambien cuando
+         se ven las dos sedes. Con Piura elegida no se suma. */
+      if (A.sede !== "PIURA") { const hO = await objetos("bs_hostigamiento_olmos"); if (hO) hos = (hos || []).concat(hO); }
       const out = { accidentes: null, descansos: null, subsidios: null, quejas: null, hostigamiento: null };
       if (acc) {
         const L = acc.filter((o) => en(o.dia_accidente) && enAlcance(A, o.empresa, o.fundo, false)), t = new Cuenta(), e = new Cuenta();

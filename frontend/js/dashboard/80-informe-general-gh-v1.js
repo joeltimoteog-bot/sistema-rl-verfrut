@@ -26,6 +26,18 @@
   var RAZON = { RAPEL: 'Sociedad Agrícola Rapel S.A.C.', VERFRUT: 'Sociedad Exportadora Verfrut S.A.C.' };
   var MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   var SECTORES = ['El Papayo', 'Limones', 'Los Olivares', 'Aproa', 'Algarrobos', 'San Vicente', 'Planta Rapel', 'Olivares Bajo', 'Santa Rosa', 'Punta Arenas'];   /* = informes ETI */
+  /* _GH_ALC_OLMOS_V1 (13-dic-2026, decision de Joel): el Alcance ofrece tambien los sectores de Olmos, segun la sede elegida:
+     Olmos -> General de la sede y sus sectores; Piura -> lo de siempre; sin elegir (las dos) -> todo. En un informe de Olmos
+     el campo Empresa dice "Sede Olmos" (no hay razon social de Olmos registrada en el sistema). */
+  var SECTORES_OLMOS = ['Bomarea', 'Pirona', 'Mosqueta', 'Hefei', 'Lefkada'];
+  function vistaSede() { try { var v = (window.RLSedeVista && window.RLSedeVista.get()) || ''; return v === 'OLMOS' || v === 'PIURA' ? v : ''; } catch (e) { return ''; } }
+  function esSectorOlmos(s) { s = String(s || '').toUpperCase(); return SECTORES_OLMOS.some(function (x) { return x.toUpperCase() === s; }); }
+  function opcionesAlcance() {
+    var v = vistaSede(), sec = function (L) { return L.map(function (s) { return ['S:' + s, 'Sector · ' + s]; }); };
+    if (v === 'OLMOS') return [['', 'General · sede Olmos']].concat(sec(SECTORES_OLMOS));
+    var base = [['', v === 'PIURA' ? 'General · ambas empresas' : 'General · Piura y Olmos'], ['E:RAPEL', 'Empresa · RAPEL'], ['E:VERFRUT', 'Empresa · VERFRUT']].concat(sec(SECTORES));
+    return v === 'PIURA' ? base : base.concat(sec(SECTORES_OLMOS));
+  }
   var ANIO_MIN = 2024;
   var NO_PUBLICADO = 'El informe aún no está publicado en el servidor';
   var BASE = (function () { try { if (typeof AZURE_FN_BASE === 'string' && AZURE_FN_BASE) return AZURE_FN_BASE; } catch (e) {} return 'https://rl-fn-verfrut.azurewebsites.net/api'; })();   /* azure-token.js la lleva a Supabase */
@@ -119,7 +131,7 @@
 
   function documento(P, alcTxt, J) {
     var B = J.bloques || {}, n = 0, emp = J.alcance.empresa || J.alcance.empresaDelSector || '';
-    var razon = RAZON[emp] || (RAZON.RAPEL + ' · ' + RAZON.VERFRUT);
+    var razon = (J.alcance.sede === 'OLMOS' || esSectorOlmos(J.alcance.sector)) ? 'Sede Olmos' : (RAZON[emp] || (RAZON.RAPEL + ' · ' + RAZON.VERFRUT));   /* _GH_ALC_OLMOS_V1 */
     var ROM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI'];
     var h2 = function (t) { n++; return '<h2 class="x-h2">' + ROM[n - 1] + '.&nbsp;&nbsp;' + t + ':</h2>'; };
     var h3 = function (t) { return '<div class="x-h3">' + t + '</div>'; };
@@ -290,7 +302,7 @@
       '<div id="w-m1"><label id="l-m1">Mes</label><select id="m1">' + opt(meses, d.getMonth() + 1) + '</select></div>' +
       '<div id="w-m2" style="display:none"><label>Hasta el mes</label><select id="m2">' + opt(meses, d.getMonth() + 1) + '</select></div>' +
       '<div><label>Año</label><select id="anio">' + opt(anios, y) + '</select></div>' +
-      '<div><label>Alcance</label><select id="alc">' + opt([['', 'General · ambas empresas'], ['E:RAPEL', 'Empresa · RAPEL'], ['E:VERFRUT', 'Empresa · VERFRUT']].concat(SECTORES.map(function (s) { return ['S:' + s, 'Sector · ' + s]; })), '') + '</select></div>' +
+      '<div><label>Alcance</label><select id="alc">' + opt(opcionesAlcance(), '') + '</select></div>' +   /* _GH_ALC_OLMOS_V1 */
       '<div><button class="b p" id="ver" type="button">Ver informe</button></div></div>' +
       '<div id="out"><div class="vacio">Elige el periodo y el alcance, y pulsa <b>Ver informe</b>.</div></div></div></div></div>';
     document.body.appendChild(HOST);
@@ -305,7 +317,7 @@
     var out = q('#out'), b = q('#ver'); if (!out || !b) return;
     var P = periodo(q('#tipo').value, +q('#anio').value, +q('#m1').value, +q('#m2').value), v = q('#alc').value;
     var emp = v.indexOf('E:') === 0 ? v.slice(2) : '', sec = v.indexOf('S:') === 0 ? v.slice(2) : '';
-    var alcTxt = sec ? 'Sector ' + sec : emp ? 'Empresa ' + emp : 'General · RAPEL y VERFRUT';
+    var alcTxt = sec ? 'Sector ' + sec : emp ? 'Empresa ' + emp : ({ OLMOS: 'General · sede Olmos', PIURA: 'General · RAPEL y VERFRUT' }[vistaSede()] || 'General · Piura y Olmos');   /* _GH_ALC_OLMOS_V1 */
     b.disabled = true; out.innerHTML = '<div class="vacio">Leyendo de Supabase la gestión de ' + esc(P.nom) + '…</div>';
     try {
       var J = await pedir({ desde: P.desde, hasta: P.hasta, empresa: emp, sector: sec });
