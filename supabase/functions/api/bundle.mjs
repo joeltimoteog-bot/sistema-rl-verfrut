@@ -73663,7 +73663,34 @@ var require_cv = __commonJS({
           context.res = { status: 503, body: { success: false, error: "Casos/visitas aun no migrados a Azure" } };
           return;
         }
-        context.res = { status: 200, body: await fn(req.body || {}, token(req)) };
+        const outCV = await fn(req.body || {}, token(req));
+        /* ═══ _SEDE_CV_VISTA_V1 (12-dic-2026, Joel: con "Sede: Olmos" elegida salian las visitas de Piura) — CASOS Y VISITAS POR SEDE ELEGIDA ═══
+           Hasta hoy la lista solo se limitaba por dueño (cada supervisor lo suyo o lo de su sede); quien ve las dos sedes recibia siempre todo,
+           eligiera lo que eligiera. Ahora, con una sede en efecto (la elegida, o la propia de quien es de una sola), se entregan solo los
+           registros de esa sede, con la misma regla que al guardar: empresa o fundo / sector de Olmos, o registrado por (o supervisor) un
+           usuario de Olmos. La respuesta filtrada lleva "sede". Sede no comprobable: 503 sin lista (esta lectura no tiene respaldo en Google). */
+        {
+          const tS = token(req);
+          if (tS && tS.usuario && outCV && Array.isArray(outCV.data)) {
+            let mS = "TODO", oS = null;
+            const SDv = require_sede();
+            try {
+              mS = await SDv.modo(pool, { usuario: tS.usuario });
+              if (mS !== "TODO") oS = await SDv.olmos(pool);
+            } catch (eS) {
+              context.log.warn("[cv] SIN_SEDE_CV " + accion + ": " + eS.message);
+              context.res = { status: 503, body: { success: false, sin_sede: true, error: "No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos." } };
+              return;
+            }
+            if (mS === "OLMOS" || mS === "PIURA") {
+              const COLSv = { empresa: "empresa", fundo: "fundo", usuario: "registrado_por", supervisor: "supervisor" };
+              const esO = (x) => SDv.esOlmos({ empresa: x.empresa, fundo: x.fundo || x.sector, registrado_por: x.registrado_por, supervisor: x.supervisor }, oS, COLSv) || oS.nombres.indexOf(SDv._N(x.registrado_por)) >= 0;
+              outCV.data = outCV.data.filter((x) => esO(x) === (mS === "OLMOS"));
+              outCV.sede = mS;
+            }
+          }
+        }
+        context.res = { status: 200, body: outCV };
       } catch (err) {
         context.log.error("[cv] " + accion + ": " + err.message);
         context.res = { status: 500, body: { success: false, error: err.message } };

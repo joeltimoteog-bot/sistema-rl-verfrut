@@ -2011,6 +2011,25 @@ with sync_playwright() as pw:
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
+    # ───────── Selector de sede en Consulta masiva y Estadisticas de atenciones; Horas avisa la otra sede (12-dic-2026) ─────────
+    pc = ctx.new_page(); errc = []
+    pc.on('pageerror', lambda e: errc.append(str(e)[:300]))
+    pc.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pc.wait_for_timeout(3000)
+    RED['google'].clear()
+    r = pc.evaluate("async () => { const d = await _horasBuscarAzure('77777777'); return (d && d.success) + '|' + (d && d.otra_sede) + '|' + String((d && d.error) || '').slice(0, 60); }")
+    ok('Horas: un DNI de la otra sede se avisa como "de la otra sede" (antes: no encontrado) y no se pregunta a Google', r.startswith('false|true|No cuenta con acceso a la información de la sede Piura') and 'horasBuscarTrabajador' not in RED['google'], r + ' | ' + ','.join(RED['google'][:3]))
+    pc.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pc.goto(BASE + 'frontend/pages/consulta-masiva.html', wait_until='load'); pc.wait_for_timeout(2500)
+    r = pc.evaluate("""async () => { window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); const sel = c ? c.tagName + ':' + c.value : 'sin selector';
+        DNIS = ['77777777']; let err = ''; try { const f = (typeof consultar === 'function') ? consultar : (typeof procesar === 'function' ? procesar : null); if (!f) err = 'sin funcion'; else await f(); } catch (e) { err = e.message; }
+        await new Promise(z => setTimeout(z, 800)); return sel + ' || ' + document.getElementById('cBad').textContent + ' || ' + document.getElementById('avisoRed').textContent.slice(0, 120) + ' || ' + err; }""")
+    ok('Consulta masiva por sede: tiene el selector y un DNI de la otra sede sale en "no encontrados" con el aviso de que pertenece a la otra sede', r.startswith('SELECT:OLMOS || 1 || ') and 'pertenecen a la otra sede' in r and 'Tienes elegida la sede Olmos' in r, r)
+    pc.goto(BASE + 'frontend/pages/estadisticas-atenciones.html', wait_until='load'); pc.wait_for_timeout(3000)
+    r = pc.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); return (typeof window.RLSedeVista) + '|' + (c ? c.tagName + ':' + c.value : 'sin selector'); }")
+    ok('Estadisticas de atenciones: carga sede-vista (la sede elegida viaja en cada consulta) y tiene el selector de sede', r == 'object|SELECT:OLMOS', r)
+    ok('Consulta masiva, Estadisticas de atenciones y Horas sin errores de JavaScript', not errc, '; '.join(errc[:3]))
+    pc.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pc.close()
+
     # ───────── Supervisores de Nueva Visita por sede (_SEDE_EQUIPO_V1, 12-dic-2026) ─────────
     ps = ctx.new_page(); errs = []
     ps.on('pageerror', lambda e: errs.append(str(e)[:300]))

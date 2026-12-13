@@ -91,7 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fetch: (dni) => _horasBuscarAzure(dni),   /* _BUSCAR_AZURE_V1: Azure primero, Google de respaldo */
     isFound: (d) => !!(d && d.success && d.trabajador),
     onFound: (d) => { _aplicarTrabajadorAlForm(d.trabajador); cargarSaldoTrabajador(d.trabajador.dni); },
-    onNotFound: _limpiarTrabajadorEnForm,
+    onNotFound: (d) => { _limpiarTrabajadorEnForm(); try { if (d && d.otra_sede && window.mostrarToast) window.mostrarToast('ℹ️ ' + d.error, 'info'); } catch (e) {} },   /* _HORAS_OTRA_SEDE_V1 (12-dic-2026): se dice que es de la otra sede */
     onClear: _limpiarTrabajadorEnForm
   });
   // _HORAS_REGISTRADORES_V3: esta búsqueda automática NO enviaba 'usuario'.
@@ -2059,12 +2059,13 @@ async function _horasBuscarAzure(dni) {
     var t = setTimeout(function () { try { c && c.abort(); } catch (e) {} }, 10000);
     try {
       var r = await fetch(BASE + encodeURIComponent(x), c ? { signal: c.signal } : {});
-      if (r.status === 404) return null;
+      if (r.status === 404) { try { var j4 = await r.json(); if (j4 && j4.otra_sede) otraSede = String(j4.mensaje || j4.error || 'El trabajador pertenece a la otra sede.'); } catch (e4) {} return null; }   /* _HORAS_OTRA_SEDE_V1 (12-dic-2026) */
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var j = await r.json();
       return (j && j.success && j.trabajadores && j.trabajadores[0]) || null;
     } finally { clearTimeout(t); }
   }
+  var otraSede = '';
   try {
     var a = await uno(d);
     if (!a && d.length === 8 && d.charAt(0) === '0') a = await uno(d.substring(1));
@@ -2077,5 +2078,9 @@ async function _horasBuscarAzure(dni) {
         fechaInicio: a.fecha_inicio ? String(a.fecha_inicio).slice(0, 10) : '', empresa: a.empresa || a.empresa_origen || '' } };
     }
   } catch (e) { console.warn('[_BUSCAR_AZURE_V1] Supabase no respondio, se usa Google:', e && e.message); }
+  if (otraSede) {   /* _HORAS_OTRA_SEDE_V1: el servidor dijo que es de la otra sede: se dice asi (no "no se encontro") */
+    var el = ''; try { el = String(sessionStorage.getItem('rl_sede_vista') || '').toUpperCase(); } catch (e) {}
+    return { success: false, otra_sede: true, error: otraSede + ((el === 'OLMOS' || el === 'PIURA') ? ' Tienes elegida la sede ' + (el === 'OLMOS' ? 'Olmos' : 'Piura') + ': cámbiala arriba (selector de sede) para registrar a este personal.' : '') };
+  }
   return apiPost({ action: 'horasBuscarTrabajador', dni: dni });
 }
