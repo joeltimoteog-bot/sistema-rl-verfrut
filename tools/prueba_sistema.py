@@ -748,6 +748,16 @@ with sync_playwright() as pw:
     ok('Casos: caso NUEVO vence a los 3 dias habiles (01/10 → 06/10); un caso registrado antes del cambio conserva sus 5 dias (→ 09/10, 8/10 feriado)', r == '2026-10-06|2026-10-09|5|3', str(r))
     r = pag.evaluate("""() => { const tb = document.getElementById('tbCasos'); if (!tb) return 'sin tabla'; renderTablaCasos([{nro: 1, nombre: 'A', estado_caso: 'CONCLUIDO_CON_RETRASO', estado_gestion: 'CERRADO', fecha_limite: '2026-09-01'}, {nro: 2, nombre: 'B', estado_caso: 'CONCLUIDO_DENTRO_PLAZO', estado_gestion: 'CERRADO', fecha_limite: '2026-09-01'}]); return tb.innerText; }""")
     ok('Casos: el concluido fuera de plazo sale como OBSERVADO POR RETRASO (el concluido a tiempo, CONCLUIDO)', 'OBSERVADO POR RETRASO' in str(r) and 'CONCLUIDO' in str(r), ' '.join(str(r).split())[:200])
+    # _SEDE_CV_VACIO_V1 (13-dic-2026): Visitas y Casos vacios en la sede en efecto lo dicen; con filtros sin resultados o sin sede, el mensaje de siempre
+    SV = """(a) => { const [vista, emp, cacheV, cacheC] = a; const ant = [CACHE.visitas, CACHE.casos, USER.empresa];
+        if (vista) sessionStorage.setItem('rl_sede_vista', vista); else sessionStorage.removeItem('rl_sede_vista'); USER.empresa = emp;
+        CACHE.visitas = cacheV; CACHE.casos = cacheC; renderVisitas([]); renderTablaCasos([]);
+        return new Promise(r => setTimeout(() => { const t = (i) => (document.querySelector('#' + i + ' td.empty') || {textContent: '(sin fila vacia)'}).textContent.trim();
+          const out = t('tbVisitas') + ' | ' + t('tbCasos'); CACHE.visitas = ant[0]; CACHE.casos = ant[1]; USER.empresa = ant[2]; sessionStorage.removeItem('rl_sede_vista'); r(out); }, 300)); }"""
+    r1 = pag.evaluate(SV, ['OLMOS', 'RAPEL', [], []]); r2 = pag.evaluate(SV, ['', 'OLMOS', [], []]); r3 = pag.evaluate(SV, ['OLMOS', 'RAPEL', [{'nro': 1}], [{'nro': 1}]]); r4 = pag.evaluate(SV, ['', 'RAPEL', [], []])
+    ok('Visitas y Casos por sede: con Olmos elegida (o un usuario de Olmos) y sin ningun registro dicen "Aun no hay ... para la sede Olmos"',
+       r1 == 'Aún no hay visitas registradas para la sede Olmos. | Aún no hay casos registrados para la sede Olmos.' and r2 == r1, r1 + ' || ' + r2)
+    ok('Visitas y Casos: con filtros sin resultados, o sin sede elegida, queda el mensaje de siempre', 'sede' not in r3 and 'sede' not in r4 and 'Sin registros de visitas' in r3 and 'No hay registros' in r4, r3 + ' || ' + r4)
     # _ENVIO_INFORME_V1: el plazo del informe se cuenta hasta la fecha en que se envio por correo
     r = pag.evaluate("""() => { const fe = document.getElementById('cFechaEnvioInf'), fr = document.getElementById('cFechaReporte'), fl = document.getElementById('cFechaLimite');
         if (!fe || !fr || !fl) return 'sin campo';
