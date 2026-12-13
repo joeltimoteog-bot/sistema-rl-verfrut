@@ -80909,7 +80909,7 @@ var require_mant_resp = __commonJS({
       const d = b.campos || {};
       const cambios = CAMPOS.concat(EXTRA).filter((c) => c[0] !== "dni" && Object.prototype.hasOwnProperty.call(d, c[1])).map((c) => ({ col: c[0], v: valor(c[0], d[c[1]], c[2]), n: c[2], idx: CAMPOS.findIndex((x) => x[0] === c[0]) }));
       if (!cambios.length) return { status: 200, body: { ok: false, msg: "No hay datos para guardar." } };
-      const p = await pool(), sello = limaSello(), por = usr(t.usuario);
+      const p = await pool(), sello = limaSello(), por = porDe(t);   /* _SEDE_MANT_RESP_V1 */
       let quitarA = [], crearUnidad = null;
       const cCod = cambios.find((c) => c.col === "cod_interno");
       if (cCod && cCod.v) {
@@ -81179,7 +81179,7 @@ var require_mant_resp = __commonJS({
       const d = b.campos || {};
       const estado = Object.prototype.hasOwnProperty.call(d, "estado") ? String(d.estado || "").toUpperCase().trim() : null;
       if (estado !== null && ESTADOS.indexOf(estado) < 0) return { status: 200, body: { ok: false, msg: "Estado inv\xE1lido." } };
-      const p = await pool(), sello = limaSello(), por = usr(t.usuario);
+      const p = await pool(), sello = limaSello(), por = porDe(t);   /* _SEDE_MANT_RESP_V1 */
       const ant = await unidadDe(p, cod);
       if (b.nuevo && ant) return { status: 200, body: { ok: false, existe: true, msg: "Ya existe una unidad con el c\xF3digo " + cod + "." } };
       if (!b.nuevo && !ant) return { status: 200, body: { ok: false, msg: "La unidad " + cod + " ya no existe. Actualiza la lista." } };
@@ -81218,7 +81218,155 @@ var require_mant_resp = __commonJS({
       const resp2 = (await p.request().query("SELECT * FROM dbo.Mant_Responsables")).recordset.map(aItem);
       return { status: 200, body: { ok: true, unidades: await catalogo(p, resp2, por), items: resp2, fuente: "supabase" } };
     }
-    var ACCIONES = { listar, buscar, guardar, sembrar, ficha, unidades, unidad_guardar: unidadGuardar };
+    /* ═══ _SEDE_MANT_RESP_V1 (12-dic-2026, decision de Joel: "todos los modulos deben separar por sede") — RESPONSABLES Y UNIDADES DE MANTENIMIENTO POR SEDE ═══
+       Hasta hoy la lista, la ficha, el catalogo de unidades y la busqueda por DNI entregaban todo a cualquier administrador (y la busqueda
+       por DNI, a cualquier sesion), fuera de la sede que fuera. Ahora:
+       · Un responsable es de Olmos si su empresa es de Olmos, si su usuario del sistema es de Olmos o si su nombre es el de un usuario de Olmos.
+       · Una unidad es de la sede de quien la tiene asignada; sin nadie asignado, de la sede de quien la registro: "por" de un usuario de
+         Olmos, o con la marca " (olmos)" cuando la registro alguien que ve las dos sedes trabajando en Olmos.
+       · Lecturas (listar, ficha, unidades, buscar): solo la sede en efecto (la propia de quien es de una sola, o la elegida por quien ve
+         las dos). Un DNI de la otra sede responde "pertenece a otra sede". La respuesta filtrada lleva "sede".
+       · Escrituras (guardar, unidad_guardar): quien es de una sola sede no puede tocar responsables ni unidades de la otra; un responsable
+         nuevo creado por alguien de Olmos sin empresa queda con empresa OLMOS.
+       · Sede no comprobable: 503 sin_sede (la pantalla ya no cae a la hoja de Google). Sin sede en efecto nada cambia. */
+    var SDM = require_sede();
+    var COLS_MR = { empresa: "empresa", fundo: null, usuario: "usuario_sistema", supervisor: "nombre" };
+    var MARCA_OLMOS = " (olmos)";
+    var SIN_SEDE_MR = { status: 503, body: { ok: false, sin_sede: true, msg: "No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos." } };
+    var otraSede = (msg) => ({ status: 200, body: { ok: false, otra_sede: true, msg: msg || SDM.MSG_OTRA_SEDE } });
+    var porDe = (t) => usr(t.usuario) + (t && t._marcaOlmos ? MARCA_OLMOS : "");
+    function esOItem(o, i) {
+      return SDM.esOlmos({ empresa: i.empresa, usuario_sistema: i.usuarioSistema, nombre: i.usuario }, o, COLS_MR);
+    }
+    function porOlmos(o, por) {
+      const s = usr(por);
+      if (s.slice(-MARCA_OLMOS.length) === MARCA_OLMOS) return true;
+      return o.usuarios.indexOf(s.replace(/^(auto|hoja):/, "")) >= 0;
+    }
+    function esOUnidad(o, u, items) {
+      const c = codigo(u.codInterno || u.cod_interno);
+      const due = items.filter((i) => c && codigo(i.codInterno) === c);
+      if (due.length) return due.some((i) => esOItem(o, i));
+      return porOlmos(o, u.por);
+    }
+    async function todosItems(p) {
+      return (await p.request().query("SELECT * FROM dbo.Mant_Responsables")).recordset.map(aItem);
+    }
+    async function sedeMR(t) {
+      const p = await pool();
+      const real = await SDM.modoReal(p, { usuario: t.usuario }), ver = await SDM.modo(p, { usuario: t.usuario });
+      return { p, real, ver, o: await SDM.olmos(p) };
+    }
+    function filtrarSalida(sd, body, items) {
+      if (sd.ver === "TODO" || !body || !body.ok) return body;
+      const O = sd.ver === "OLMOS", R = Object.assign({}, body), deSede = {};
+      items.forEach((i) => { deSede[i.dni] = esOItem(sd.o, i) === O; });
+      if (Array.isArray(body.items)) R.items = body.items.filter((i) => esOItem(sd.o, i) === O);
+      if (Array.isArray(body.quitados)) R.quitados = body.quitados.filter((i) => esOItem(sd.o, i) === O);
+      if (body.item && esOItem(sd.o, body.item) !== O) R.item = null;
+      if (Array.isArray(body.usuarios)) R.usuarios = body.usuarios.filter((u) => (sd.o.usuarios.indexOf(usr(u.usuario)) >= 0) === O);
+      if (Array.isArray(body.unidades)) R.unidades = body.unidades.filter((u) => esOUnidad(sd.o, u, items) === O).map((u) => {
+        const a = (u.asignados || []).filter((x) => deSede[x.dni] !== false);
+        return a.length === (u.asignados || []).length ? u : Object.assign({}, u, { asignados: a });
+      });
+      if (R.ocupada && Array.isArray(body.de)) R.de = body.de;
+      R.sede = sd.ver;
+      return R;
+    }
+    function leerPorSede(fn) {
+      return async (b, t) => {
+        let sd;
+        try {
+          sd = await sedeMR(t);
+        } catch (e) {
+          return SIN_SEDE_MR;
+        }
+        const r = await fn(b, t);
+        if (sd.ver === "TODO" || r.status !== 200) return r;
+        return { status: r.status, body: filtrarSalida(sd, r.body, await todosItems(sd.p)) };
+      };
+    }
+    async function buscarPorSede(b, t) {
+      let sd;
+      try {
+        sd = await sedeMR(t);
+      } catch (e) {
+        return SIN_SEDE_MR;
+      }
+      if (sd.ver !== "TODO") {
+        const dni = dniOk(b.dni);
+        if (dni) {
+          const r = await sd.p.request().input("d", sql.NVarChar(15), dni).query("SELECT * FROM dbo.Mant_Responsables WHERE dni = @d");
+          if (r.recordset.length && esOItem(sd.o, aItem(r.recordset[0])) !== (sd.ver === "OLMOS")) return otraSede("Ese DNI pertenece a otra sede.");
+        }
+      }
+      const out = await buscar(b);
+      if (sd.ver !== "TODO" && out.body) out.body.sede = sd.ver;
+      return out;
+    }
+    var tiene = (d, k) => Object.prototype.hasOwnProperty.call(d, k);
+    async function guardarPorSede(b, t) {
+      if (!esAdmin(t)) return guardar(b, t);
+      let sd;
+      try {
+        sd = await sedeMR(t);
+      } catch (e) {
+        return SIN_SEDE_MR;
+      }
+      const dni = dniOk(b.dni);
+      if (!dni) return guardar(b, t);
+      const items = await todosItems(sd.p), ant = items.filter((i) => i.dni === dni)[0];
+      const d = Object.assign({}, b.campos || {});
+      const res = {
+        empresa: tiene(d, "empresa") ? d.empresa : ant ? ant.empresa : "",
+        usuarioSistema: tiene(d, "usuarioSistema") ? d.usuarioSistema : ant ? ant.usuarioSistema : "",
+        usuario: tiene(d, "usuario") ? d.usuario : ant ? ant.usuario : ""
+      };
+      if (sd.real !== "TODO") {
+        const O = sd.real === "OLMOS";
+        if (ant && esOItem(sd.o, ant) !== O) return otraSede();
+        if (O && !ant && !String(res.empresa || "").trim() && !esOItem(sd.o, res)) {
+          d.empresa = "OLMOS";
+          res.empresa = "OLMOS";
+        }
+        if (esOItem(sd.o, res) !== O) return otraSede("Ese responsable quedar\xEDa en la otra sede (por su empresa o su usuario del sistema). Revisa la empresa.");
+        const cod = tiene(d, "codInterno") ? codigo(d.codInterno) : "";
+        if (cod) {
+          const un = (await sd.p.request().input("c", sql.NVarChar(60), cod).query("SELECT * FROM dbo.Mant_Unidades WHERE cod_interno = @c")).recordset[0];
+          const otros = items.filter((i) => i.dni !== dni);
+          const hay = un || otros.some((i) => codigo(i.codInterno) === cod);
+          if (hay && esOUnidad(sd.o, un || { codInterno: cod, por: "" }, otros) !== O) return otraSede("La unidad " + cod + " es de la otra sede.");
+        }
+      }
+      const t2 = Object.assign({}, t, { _marcaOlmos: esOItem(sd.o, res) && sd.o.usuarios.indexOf(usr(t.usuario)) < 0 });
+      const r = await guardar(Object.assign({}, b, { campos: d }), t2);
+      if (sd.ver === "TODO" || r.status !== 200) return r;
+      return { status: r.status, body: filtrarSalida(sd, r.body, await todosItems(sd.p)) };
+    }
+    async function unidadGuardarPorSede(b, t) {
+      if (!esAdmin(t)) return unidadGuardar(b, t);
+      let sd;
+      try {
+        sd = await sedeMR(t);
+      } catch (e) {
+        return SIN_SEDE_MR;
+      }
+      const cod = codigo(b.codInterno);
+      let esO = sd.ver === "OLMOS" || sd.real === "OLMOS";
+      if (cod) {
+        const ant = (await sd.p.request().input("c", sql.NVarChar(60), cod).query("SELECT * FROM dbo.Mant_Unidades WHERE cod_interno = @c")).recordset[0];
+        const items = await todosItems(sd.p);
+        if (ant || items.some((i) => codigo(i.codInterno) === cod)) {
+          esO = esOUnidad(sd.o, ant || { codInterno: cod, por: "" }, items);
+          if (sd.real !== "TODO" && esO !== (sd.real === "OLMOS")) return otraSede("La unidad " + cod + " es de la otra sede.");
+        }
+      }
+      const t2 = Object.assign({}, t, { _marcaOlmos: esO && sd.o.usuarios.indexOf(usr(t.usuario)) < 0 });
+      const r = await unidadGuardar(b, t2);
+      if (sd.ver === "TODO" || r.status !== 200) return r;
+      return { status: r.status, body: filtrarSalida(sd, r.body, await todosItems(sd.p)) };
+    }
+    var ACCIONES = { listar: leerPorSede(listar), buscar: buscarPorSede, guardar: guardarPorSede, sembrar, ficha: leerPorSede(ficha), unidades: leerPorSede(unidades), unidad_guardar: unidadGuardarPorSede };
     module.exports = { ACCIONES, CAMPOS, esAdmin, dniOk, fecha, asegurarTablas, aItem };
   }
 });

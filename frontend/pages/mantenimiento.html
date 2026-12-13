@@ -936,7 +936,7 @@ async function guardarProgramacion(){
           <div class="ru-g ru-g3" style="margin-top:10px">
             <div class="ru-f"><label for="ru_correo">Correo</label><input id="ru_correo" maxlength="200"></div>
             <div class="ru-f"><label for="ru_cargo">Cargo</label><input id="ru_cargo" maxlength="150"></div>
-            <div class="ru-f"><label for="ru_empresa">Empresa</label><select id="ru_empresa"><option value="">&#x2014;</option><option>RAPEL</option><option>VERFRUT</option></select></div>
+            <div class="ru-f"><label for="ru_empresa">Empresa</label><select id="ru_empresa"><option value="">&#x2014;</option><option>RAPEL</option><option>VERFRUT</option><option>OLMOS</option></select></div>
             <div class="ru-f"><label for="ru_codSist">C&#xf3;d. sistema</label><input id="ru_codSist" maxlength="60"></div>
             <div class="ru-f"><label for="ru_nMotor">N&#xb0; motor</label><input id="ru_nMotor" maxlength="80"></div>
             <div class="ru-f"><label for="ru_nChasis">N&#xb0; chasis</label><input id="ru_nChasis" maxlength="80"></div>
@@ -985,25 +985,34 @@ async function guardarProgramacion(){
     try {
       /* _MANT_TODOS_V2: UNA sola consulta trae responsables + usuarios activos + DNI del padron (lo cruza Supabase) */
       var f = await api('ficha', {}, 12000);
-      if (f.status === 200 && f.j && f.j.ok && Array.isArray(f.j.items) && f.j.items.length && Array.isArray(f.j.usuarios)){
+      if (f.status === 200 && f.j && f.j.ok && Array.isArray(f.j.items) && (f.j.items.length || f.j.sede) && Array.isArray(f.j.usuarios)){   /* _SEDE_MANT_RESP_V1: una sede sin responsables es una respuesta valida */
         if (load) load.style.display = 'none';
         _CONDUCTORES = f.j.items; window._RESP_FUENTE = 'Supabase';
         window._ruCargarFicha(f.j.usuarios);
         if (window._unCargar) window._unCargar(f.j.unidades);   /* _MANT_UNIDADES_V1: catalogo en la misma consulta */
-        renderConductores(); return;
+        renderConductores(); avisoSede(f.j); return;
       }
+      if (f.j && f.j.sin_sede){ if (load) load.style.display = 'none'; if (msg){ msg.textContent = f.j.msg; msg.style.display = 'block'; } return; }   /* _SEDE_MANT_RESP_V1 */
     } catch(e){ console.warn('[_MANT_TODOS_V2] ficha no respondio, se usa el camino anterior:', e && e.message); }
     try {
       var r = await api('listar', {}, 9000);
-      if (r.status === 200 && r.j && r.j.ok && Array.isArray(r.j.items) && r.j.items.length){
+      if (r.status === 200 && r.j && r.j.ok && Array.isArray(r.j.items) && (r.j.items.length || r.j.sede)){   /* _SEDE_MANT_RESP_V1 */
         if (load) load.style.display = 'none';
         _CONDUCTORES = r.j.items; window._RESP_FUENTE = 'Supabase';
-        renderConductores(); return;
+        renderConductores(); avisoSede(r.j); return;
       }
+      if (r.j && r.j.msg && r.status !== 200 || r.j && r.j.sin_sede){ if (load) load.style.display = 'none'; if (msg){ msg.textContent = r.j.msg; msg.style.display = 'block'; } return; }
     } catch(e){ console.warn('[_MANT_RESP_UI_V1] Supabase no respondio:', e && e.message); }
-    window._RESP_FUENTE = 'Google';
-    return cargarGoogle(forzar);
+    /* _SEDE_MANT_RESP_V1 (12-dic-2026): ya NO se cae a la hoja de Google (BB.DD. RESPONSABLES, congelada desde el 07-dic y toda de Piura):
+       la base es Supabase. Si no responde, se avisa. Volver al camino anterior en un equipo: localStorage.rl_mant_google = 'on'. */
+    try { if (localStorage.getItem('rl_mant_google') === 'on'){ window._RESP_FUENTE = 'Google'; return cargarGoogle(forzar); } } catch(e){}
+    if (load) load.style.display = 'none';
+    if (msg){ msg.textContent = 'El servidor no respondi\u00f3. Intenta de nuevo en unos segundos.'; msg.style.display = 'block'; }
   };
+  function avisoSede(j){   /* _SEDE_MANT_RESP_V1: la sede elegida aun no tiene responsables */
+    var msg = $('ficMsg'); if (!msg) return;
+    if (j && (j.sede === 'OLMOS' || j.sede === 'PIURA') && !(j.items || []).length){ msg.textContent = 'A\u00fan no hay responsables de unidades registrados para la sede ' + (j.sede === 'OLMOS' ? 'Olmos' : 'Piura') + '.'; msg.style.display = 'block'; }
+  }
 
   /* 2) Botones: "Asignar unidad" en la barra y "Editar" en cada fila */
   function ponerBoton(){
@@ -1207,10 +1216,16 @@ async function guardarProgramacion(){
       if (u.indexOf('action=buscarResponsableMantenimiento') >= 0 && tk()){
         var dni = (u.match(/[?&]dni=(\d+)/) || [])[1];
         var self = this, args = arguments;
+        /* _SEDE_MANT_RESP_V1 (12-dic-2026): la busqueda por DNI responde solo Supabase (que separa por sede). Ya no se pregunta a la hoja de
+           Google, que entregaba cualquier DNI a cualquiera. Volver al camino anterior en un equipo: localStorage.rl_mant_google = 'on'. */
+        var conG = false; try { conG = localStorage.getItem('rl_mant_google') === 'on'; } catch(e){}
+        var resp = function(o){ return new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
         if (dni) return api('buscar', { dni: dni }, 6000).then(function(r){
-          if (r.status === 200 && r.j && r.j.ok && r.j.data) return new Response(JSON.stringify({ ok: true, data: r.j.data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          if (r.status === 200 && r.j && r.j.ok && r.j.data) return resp({ ok: true, data: r.j.data });
+          if (!conG && r.j && r.j.msg) return resp({ ok: false, msg: r.j.msg });
+          if (!conG) return resp({ ok: false, msg: 'El servidor no respondi\u00f3. Intenta de nuevo en unos segundos.' });
           return fOrig.apply(self, args);
-        }, function(){ return fOrig.apply(self, args); });
+        }, function(){ return conG ? fOrig.apply(self, args) : resp({ ok: false, msg: 'Sin conexi\u00f3n con el servidor. Intenta de nuevo.' }); });
       }
     } catch(e){}
     return fOrig.apply(this, arguments);
@@ -1534,6 +1549,6 @@ console.log('[_MANT_RAPIDO_V1] listo');
 <script src="../js/tema-rl.js?v=1"></script>  <!-- _TEMA_RL_V1 (16-oct): piel moderna comun (solo presentacion) -->
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
-<script src="/sistema-rl-verfrut/frontend/js/sede-modulo.js?v=1"></script>  <!-- _SEDE_MODULO_V1 (12-dic-2026): selector / etiqueta de sede en la pagina del modulo. Apagar: localStorage.rl_sede_modulo="off" -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-modulo.js?v=2"></script>  <!-- _SEDE_MODULO_V1 (12-dic-2026): selector / etiqueta de sede en la pagina del modulo. Apagar: localStorage.rl_sede_modulo="off" -->
 </body>
 </html>

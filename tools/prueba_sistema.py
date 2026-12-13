@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None, 'mr': None, 'mr_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -279,6 +279,19 @@ def resp_azure(url, post=''):
         if SEDEP['usr'] == 'vacia': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_USR_V1: sede sin usuarios
         if SEDEP['usr'] == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
         return {'success': True, 'data': resp_google('getUsuarios')['data'], 'fuente': 'azure'}
+    if '/api/mant/resp/' in url:   # _SEDE_MANT_RESP_V1: responsables de Mantenimiento. SEDEP['mr']: None = Piura con datos | 'OLMOS' = sede sin responsables | 'sin_sede'
+        acc = url.split('/api/mant/resp/')[1].split('?')[0]; m = SEDEP['mr']
+        if m == 'sin_sede': return {'ok': False, 'sin_sede': True, 'msg': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
+        it = [] if m == 'OLMOS' else [{'dni': '11111111', 'usuario': 'PERSONA PIURA SIM', 'empresa': 'RAPEL', 'codInterno': 'M-01', 'marca': 'HONDA', 'modelo': 'XR', 'fRevalidacion': '01/01/2030', 'numLicencia': 'L1', 'correo': '', 'cargo': '', 'usuarioSistema': ''}]
+        us = [] if m == 'OLMOS' else [{'usuario': 'ptamayo', 'nombre': 'POOL TAMAYO', 'rol': 'supervisor', 'empresa': 'RAPEL', 'correo': '', 'cargo': '', 'dni': '', 'nombreCompleto': ''}]
+        base = {'ok': True, 'fuente': 'supabase'}
+        if m == 'OLMOS': base['sede'] = 'OLMOS'
+        if acc == 'buscar':
+            if m == 'OLMOS': return {'ok': False, 'otra_sede': True, 'msg': 'Ese DNI pertenece a otra sede.'}
+            return dict(base, data={'nombre': 'PERSONA PIURA SIM', 'empresa': 'RAPEL', 'modelo': 'XR', 'marca': 'HONDA', 'codInterno': 'M-01', 'numLicencia': 'L1', 'fExpedicion': '', 'fRevalidacion': '01/01/2030', 'correo': '', 'cargo': ''})
+        if acc in ('ficha', 'listar'): return dict(base, items=it, usuarios=us, unidades=[])
+        if acc == 'unidades': return dict(base, unidades=[])
+        return base
     if '/api/resumen/' in url:   # _SEDE_RES_V1: Resumen General desde Supabase. SEDEP['res']: None = todo | 'OLMOS' = sede sin datos | 'PIURA' = una sede con datos | 'sin_sede'
         acc = url.split('/api/resumen/')[1].split('?')[0]; m = SEDEP['res']
         if m == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
@@ -413,6 +426,7 @@ def enrutar(route):
             return route.fulfill(status=503, body='{"success":false,"error":"aun no migrado"}', headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
         if '/api/cv/' in url and CV['caido']:
             return route.abort()
+        if '/api/mant/resp/' in url and SEDEP['mr'] == 'caido': return route.abort()   # _SEDE_MANT_RESP_V1
         if '/api/acceso/' in url and ACC['modo'] == 'caido':
             return route.abort()
         if '/api/acceso/' in url and ACC['modo'] == '403':
@@ -1944,6 +1958,34 @@ with sync_playwright() as pw:
     ok('Mantenimiento: las consultas (listar) siguen por Google', r is True and 'listarSolicitudesMantenimiento' in RED['google'], ','.join(RED['google']))
     ok('Mantenimiento sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
+
+    # ───────── Responsables de Mantenimiento por sede (_SEDE_MANT_RESP_V1, 12-dic-2026) ─────────
+    pm = ctx.new_page(); errm = []
+    pm.on('pageerror', lambda e: errm.append(str(e)[:300]))
+    pm.on('request', lambda q: SEDEP['mr_cab'].append(q.url.split('/api/mant/resp/')[1].split('?')[0] + ':' + q.headers.get('x-rl-sede', '')) if '/api/mant/resp/' in q.url and q.method == 'POST' else None)
+    FIC = "async () => { _CONDUCTORES = null; abrirFicha(); await new Promise(r => setTimeout(r, 1800)); const m = document.getElementById('ficMsg'); const c = document.getElementById('sedeModCtl'); return JSON.stringify({msg: m && m.style.display !== 'none' ? m.textContent : '', tabla: (document.getElementById('ficTabla') || {innerText: ''}).innerText.replace(/\\s+/g, ' ').slice(0, 200), fuente: window._RESP_FUENTE || '', sel: c ? c.tagName + ':' + (c.value || '') : 'sin selector', olmosEmp: !!document.querySelector('#ru_empresa option[value=\"OLMOS\"], #ru_empresa option:nth-child(4)')}); }"
+    BUS = "async () => { document.getElementById('dni').value = '11111111'; await buscarDNI(); const e = document.getElementById('dniError'); return (e.style.display !== 'none' ? 'ERR:' + e.textContent : 'OK:' + document.getElementById('nombre').value); }"
+    gpide = lambda: [a for a in RED['google'] if a in ('listaConductores', 'buscarResponsableMantenimiento')]
+    SEDEP['mr'] = None; SEDEP['mr_cab'].clear(); RED['google'].clear()
+    pm.goto(BASE + 'frontend/pages/mantenimiento.html', wait_until='load'); pm.wait_for_timeout(2500)
+    r = json.loads(pm.evaluate(FIC)); b = pm.evaluate(BUS)
+    ok('Mantenimiento (responsables): sin sede elegida la Ficha y la busqueda por DNI salen de Supabase como siempre, sin Google', 'PERSONA PIURA SIM' in r['tabla'] and r['fuente'] == 'Supabase' and r['msg'] == '' and b == 'OK:PERSONA PIURA SIM' and not gpide() and 'ficha:' in SEDEP['mr_cab'], json.dumps(r, ensure_ascii=False)[:300] + ' | ' + b + ' | ' + ','.join(gpide()))
+    ok('Mantenimiento (responsables): el formulario ofrece la empresa OLMOS', r['olmosEmp'] is True, str(r['olmosEmp']))
+    SEDEP['mr'] = 'OLMOS'; SEDEP['mr_cab'].clear(); RED['google'].clear()
+    pm.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    pm.reload(wait_until='load'); pm.wait_for_timeout(2500); pm.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); }")
+    r = json.loads(pm.evaluate(FIC)); b = pm.evaluate(BUS)
+    ok('Responsables por sede: con Olmos elegida la Ficha sale VACIA y lo dice, NO cae a la hoja de Google (que es de Piura) y tiene el selector',
+       'Aún no hay responsables de unidades registrados para la sede Olmos' in r['msg'] and 'PERSONA PIURA' not in r['tabla'] and r['sel'] == 'SELECT:OLMOS' and 'listaConductores' not in RED['google'] and 'ficha:OLMOS' in SEDEP['mr_cab'], json.dumps(r, ensure_ascii=False)[:300] + ' | ' + ','.join(gpide()))
+    ok('Responsables por sede: un DNI de la otra sede no se muestra en la solicitud y NO se pregunta a Google', b == 'ERR:Ese DNI pertenece a otra sede.' and 'buscarResponsableMantenimiento' not in RED['google'], b + ' | ' + ','.join(gpide()))
+    SEDEP['mr'] = 'sin_sede'; RED['google'].clear()
+    r = json.loads(pm.evaluate(FIC))
+    ok('Responsables: si el servidor no puede comprobar la sede, lo dice y NO se pide a Google', 'No se pudo comprobar tu sede' in r['msg'] and not gpide(), json.dumps(r, ensure_ascii=False)[:250] + ' | ' + ','.join(gpide()))
+    SEDEP['mr'] = 'caido'; RED['google'].clear()
+    r = json.loads(pm.evaluate(FIC)); b = pm.evaluate(BUS)
+    ok('Responsables: con Supabase caido se avisa y ya NO se cae a la hoja de Google (Ficha ni busqueda por DNI)', 'El servidor no respondió' in r['msg'] and b.startswith('ERR:Sin conexión') and not gpide(), json.dumps(r, ensure_ascii=False)[:250] + ' | ' + b + ' | ' + ','.join(gpide()))
+    ok('Responsables por sede sin errores de JavaScript', not errm, '; '.join(errm[:3]))
+    SEDEP['mr'] = None; pm.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pm.close()
 
     # ───────── EVALUACION 360 (_E360_AZURE_V1) ─────────
     pag = ctx.new_page(); errores = []
