@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'sup': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -89,6 +89,7 @@ def resp_azure(url, post=''):
         return {'success': True, 'version': '1.0', 'aceptado': COMP['aceptado'], 'fecha': '2026-10-19T12:42:00Z' if COMP['aceptado'] else None}
     # _PRUEBA_SUP_INV_V1 (13-nov-2026): desde el 24-oct supervisores y motivos se leen de su tabla (/api/sup/...) y desde el 30-oct
     # el inventario de la suya (/api/inv/invGetAll); antes salian de la copia /api/mod/... Misma respuesta que da el servidor.
+    if '/api/sup/getSupervisores' in url and SEDEP['sup'] == 'OLMOS': return {'success': True, 'fuente': 'azure', 'data': [], 'sede': 'OLMOS'}   # _SEDE_EQUIPO_V1
     if '/api/sup/getSupervisores' in url: return {'success': True, 'fuente': 'azure', 'data': resp_google('getSupervisores')['data']}
     if '/api/sup/getMotivosCasos' in url: return {'success': True, 'fuente': 'azure', 'data': []}
     if '/api/inv/invGetAll' in url: return {'success': True, 'fuente': 'azure', 'productos': [], 'ingresos': [], 'entregas': []}
@@ -107,6 +108,7 @@ def resp_azure(url, post=''):
         if acc in ('getFusiones', 'getSolicitudes', 'getMotivosCasos'): base['data'] = []
         if acc == 'listarSolicitudesMantenimiento': base.update({'ok': True, 'data': [], 'sinCorreo': False, 'estadosExtra': {}})   # _MANT_SOLO_SUPABASE_V1
         if acc == 'getSupervisores': base['data'] = resp_google('getSupervisores')['data']   # _PRELOAD_AZURE_V1: la misma lista que da Google
+        if acc == 'getSupervisores' and SEDEP['sup'] == 'OLMOS': base['data'] = []; base['sede'] = 'OLMOS'   # _SEDE_EQUIPO_V1: Olmos aun sin supervisores
         if acc == 'invGetAll': base.update({'productos': [], 'ingresos': [], 'entregas': []})
         if acc == 'getEstadisticasAdmin': base['data'] = {'stats': {'atenciones': {'total': 5, 'enProceso': 1, 'finalizados': 4, 'esteMes': 2}, 'visitas': {'total': 0, 'enPlazo': 0, 'retrasadas': 0, 'esteMes': 0}, 'casos': {'total': 0, 'enPlazo': 0, 'retrasados': 0, 'esteMes': 0}, 'fusiones': {'total': 0, 'pendientes': 0, 'validados': 0, 'trabajadores': 0, 'esteMes': 0}}, 'porSupervisor': {}, 'tendencia': [], 'filtros': {'anio': '', 'mes': ''}}
         return base
@@ -2008,6 +2010,22 @@ with sync_playwright() as pw:
     pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
+
+    # ───────── Supervisores de Nueva Visita por sede (_SEDE_EQUIPO_V1, 12-dic-2026) ─────────
+    ps = ctx.new_page(); errs = []
+    ps.on('pageerror', lambda e: errs.append(str(e)[:300]))
+    ps.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); ps.wait_for_timeout(4000)
+    VSUP = "async () => { try { abrirNuevaVisita(); } catch (e) { return 'ERR ' + e.message; } await new Promise(z => setTimeout(z, 2500)); const o = Array.from(document.getElementById('vSup').options).slice(1); return o.filter(x => !x.disabled).length + '|' + !!document.getElementById('vSupSinSede') + '|' + Object.keys(localStorage).filter(k => k.indexOf('rl_sup_visitas_v1') === 0).sort().join(','); }"
+    r = ps.evaluate(VSUP)
+    ok('Nueva Visita: sin sede elegida la lista de supervisores sale como siempre (con supervisores, sin aviso, misma copia local)', int(r.split('|')[0]) > 0 and r.split('|')[1] == 'false' and r.split('|')[2] == 'rl_sup_visitas_v1', r)
+    SEDEP['sup'] = 'OLMOS'; SEDEP['usr'] = 'vacia'   # el servidor responde por sede tambien la lista de usuarios (de ahi salen los nombres del equipo que se agregan al formulario)
+    ps.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }")
+    ps.reload(wait_until='load'); ps.wait_for_timeout(4000)
+    r = ps.evaluate(VSUP)
+    ok('Nueva Visita por sede: con Olmos y sin supervisores de Olmos, el formulario NO ofrece a nadie de Piura (ni la lista fija del codigo), lo avisa y usa su propia copia local', r.split('|')[0] == '0' and r.split('|')[1] == 'true' and 'rl_sup_visitas_v1_OLMOS' in r.split('|')[2], r)
+    ok('Nueva Visita por sede sin errores de JavaScript', not errs, '; '.join(errs[:3]))
+    SEDEP['sup'] = None; SEDEP['usr'] = None
+    ps.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); localStorage.removeItem('rl_sup_visitas_v1_OLMOS'); }"); ps.close()
 
     # ───────── Lista de usuarios por sede en Acceso a Modulos (_SEDE_USR_V1, 12-dic-2026) ─────────
     pu = ctx.new_page(); erru = []

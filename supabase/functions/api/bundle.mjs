@@ -83701,7 +83701,12 @@ var require_mod = __commonJS({
        Solicitudes de acceso, Mantenimiento, responsables en rango y la copia del inventario anterior se entregan por sede.
        Regla de siempre: empresa, fundo o sector de Olmos, o registrado / solicitado por un usuario de Olmos (por usuario o por nombre).
        Quien ve las dos sedes recibe la sede que eligio (o todo); las llamadas internas, todo. */
-    var SEDE_MODS2 = { fus: 1, sol: 1, acc: 1, mant: 1, resp: 1, inv: 1 };
+    var SEDE_MODS2 = { fus: 1, sol: 1, acc: 1, mant: 1, resp: 1, inv: 1, sup: 1 };
+    /* _SEDE_EQUIPO_V1 (12-dic-2026, decision de Joel: dejar Olmos operativo sin que vea a Piura) — LISTA DE SUPERVISORES (Nueva Visita) POR SEDE.
+       Un supervisor de la lista es de Olmos si su empresa o su sector son de Olmos, o si su nombre es el de un usuario de Olmos.
+       Cada sede recibe solo los suyos; quien ve las dos, la sede que eligio (o todos). La respuesta filtrada lleva "sede". */
+    var RE_OLMOS_M = new RegExp("(" + SD.EMPRESAS_OLMOS.join("|") + ")");
+    var supOlmos = (sd, x) => RE_OLMOS_M.test(SD._N((x.empresa || "") + " " + (x.sector || ""))) || (sd.o.nombres || []).some((n) => require_sede_personas().mismaPersona(n, x.nombre));
     var SG2 = require_sede_guardar();
     var regDeSede = (sd, reg) => SG2.esOlmosReg(sd, reg) === (sd.modo === "OLMOS");
     function salidaDeSede(sd, modulo, out) {
@@ -83709,7 +83714,8 @@ var require_mod = __commonJS({
       if (modulo === "inv") return sd.modo === "OLMOS" ? { success: true, otra_sede: true, productos: [], receta: [], responsables: [], meta: { total: 0, descripcion: "" }, stock: [], canastasArmadas: 0, canastasEntregadas: 0, historialArmados: [], historialEntregas: [], historialIngresos: [] } : out;
       if (!Array.isArray(out.data)) return out;
       const R = Object.assign({}, out);
-      if (modulo === "fus") R.data = out.data.filter((x) => regDeSede(sd, { empresa: x.sector, fundo: x.sector, usuario: x.usuario, supervisor: x.supervisor }));
+      if (modulo === "sup") { R.data = out.data.filter((x) => supOlmos(sd, x) === (sd.modo === "OLMOS")); R.sede = sd.modo; }   /* _SEDE_EQUIPO_V1 */
+      else if (modulo === "fus") R.data = out.data.filter((x) => regDeSede(sd, { empresa: x.sector, fundo: x.sector, usuario: x.usuario, supervisor: x.supervisor }));
       else if (modulo === "sol") R.data = out.data.filter((x) => (SG2.esOlmosReg(sd, { empresa: x.empresa, fundo: x.fundo, usuario: x.solicitado_por, supervisor: x.supervisor }) || SG2.esOlmosReg(sd, { supervisor: x.solicitado_por })) === (sd.modo === "OLMOS"));
       else if (modulo === "acc") R.data = out.data.filter((x) => regDeSede(sd, { usuario: x.usuario, supervisor: x.nombre }));
       else if (modulo === "mant") {
@@ -84189,7 +84195,7 @@ var require_mod = __commonJS({
                   }
                 }
                 out3.fuente = "azure";
-                context.res = { status: 200, body: out3 };
+                context.res = { status: 200, body: accion === "getSupervisores" ? salidaDeSede(sd, modulo, out3) : out3 };   /* _SEDE_EQUIPO_V1 */
                 return;
               }
             }
@@ -84908,7 +84914,28 @@ var require_personas = __commonJS({
       try {
         const t = sesion(req);
         if (!t || !t.usuario) return res(401, { success: false, error: "Sin sesion valida" });
-        if (accion === "equipo") return res(200, await equipo());
+        if (accion === "equipo") {
+          /* _SEDE_EQUIPO_V1 (12-dic-2026): la lista del equipo (la lee cualquier sesion y trae DNI y correo) sale POR SEDE. Una persona es de
+             Olmos si su usuario es de Olmos, si su empresa o su sector son de Olmos, o si su nombre es el de un usuario de Olmos.
+             Sede no comprobable: 503 sin lista (las pantallas siguen con la lista de usuarios, que tambien va por sede). */
+          const eq = await equipo();
+          let mE = "TODO", oE = null;
+          try {
+            const SDe = require_sede(), poolE = await require_db().getPool();
+            mE = await SDe.modo(poolE, { usuario: t.usuario });
+            if (mE !== "TODO") oE = await SDe.olmos(poolE);
+          } catch (eS) {
+            context.log.warn("[personas] SIN_SEDE_EQUIPO: " + eS.message);
+            return res(503, { success: false, sin_sede: true, error: "No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos." });
+          }
+          if (mE === "OLMOS" || mE === "PIURA") {
+            const SDe = require_sede(), SPe = require_sede_personas(), re = new RegExp("(" + SDe.EMPRESAS_OLMOS.join("|") + ")");
+            const esO = (p) => oE.usuarios.indexOf(String(p.usuario || "").trim().toLowerCase()) >= 0 || re.test(SDe._N([p.empresa, p.sector, p.sector_codigo].filter(Boolean).join(" "))) ||
+              (oE.nombres || []).some((n) => SPe.mismaPersona(n, ((p.nombres || "") + " " + (p.apellidos || "")).trim()) || SPe.mismaPersona(n, p.nombre_mostrar));
+            return res(200, Object.assign({}, eq, { personas: (eq.personas || []).filter((p) => esO(p) === (mE === "OLMOS")), sede: mE }));
+          }
+          return res(200, eq);
+        }
         if (String(t.usuario).trim().toLowerCase() !== SOLO_USUARIO) return res(403, { success: false, error: "El padr\xF3n de personas es solo para el creador del sistema" });
         if (accion === "lista") return res(200, await lista());
         if (accion === "sugerir") return res(200, await sugerir());

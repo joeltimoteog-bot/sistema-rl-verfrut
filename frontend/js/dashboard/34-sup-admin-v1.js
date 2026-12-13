@@ -14,8 +14,14 @@
    ═══════════════════════════════════════════════════════════════════ */
 (function () {
 'use strict';
-var LS = 'rl_sup_visitas_v1';
-var S = { lista: null, cargando: null };
+/* _SEDE_EQUIPO_V1 (12-dic-2026): la lista de supervisores va POR SEDE. La copia local es por sede, y en la sede Olmos NO se usa la
+   lista fija del codigo (es de Piura): si Olmos aun no tiene supervisores registrados, el formulario lo dice. */
+var SEDE_INI = (function () { try {
+  var v = String(sessionStorage.getItem('rl_sede_vista') || '').toUpperCase(); if (v === 'PIURA' || v === 'OLMOS') return v;
+  var u = JSON.parse(sessionStorage.getItem('user') || '{}'); return /OLMOS|BOMAREA|PIRONA|MOSQUETA|HEFEI|LEFKADA/i.test(String(u && u.empresa || '')) ? 'OLMOS' : '';
+} catch (e) { return ''; } })();
+var LS = 'rl_sup_visitas_v1' + (SEDE_INI ? '_' + SEDE_INI : '');
+var S = { lista: null, cargando: null, sede: SEDE_INI };
 try { var c = JSON.parse(localStorage.getItem(LS) || 'null'); if (c && Array.isArray(c.lista)) S.lista = c.lista.filter(function (x) { return x.gestionado; }); } catch (e) {}
 
 /* Solo estos usuarios ven y usan el boton "Supervisores". Para dar acceso a otro, agregarlo aqui y en SUP_ADMIN_USUARIOS del servidor. */
@@ -30,6 +36,7 @@ function cargar(forzar) {
   S.cargando = apiGet({ action: 'getSupervisores' }).then(function (r) {
     if (r && r.success && Array.isArray(r.data)) {
       S.lista = r.data.filter(function (x) { return x.gestionado; }); S._fresco = true;   /* filas viejas sin ACTIVO no se usan hasta importarlas */
+      if (r.sede === 'OLMOS' || r.sede === 'PIURA') S.sede = r.sede;   /* _SEDE_EQUIPO_V1 */
       try { localStorage.setItem(LS, JSON.stringify({ ts: Date.now(), lista: r.data })); } catch (e) {}
       sincronizarLegado();
     }
@@ -69,7 +76,8 @@ function conPadron(L) {
 }
 padronCargar().then(function () { try { completarSeleccion(); } catch (e) {} });
 /* lista a usar: la de la hoja si tiene datos; si no, la de siempre (ambas con el DNI del Padron cuando la persona esta en el) */
-function fuente() { return conPadron((S.lista && S.lista.length) ? S.lista : (typeof SUPERVISORES_LISTA !== 'undefined' ? SUPERVISORES_LISTA.map(function (s) { var o = Object.assign({}, s); o.activo = true; return o; }) : [])); }
+function fuente() { if (S.sede === 'OLMOS') return conPadron(S.lista || []);   /* _SEDE_EQUIPO_V1: en Olmos nunca la lista fija (de Piura) */
+  return conPadron((S.lista && S.lista.length) ? S.lista : (typeof SUPERVISORES_LISTA !== 'undefined' ? SUPERVISORES_LISTA.map(function (s) { var o = Object.assign({}, s); o.activo = true; return o; }) : [])); }
 /* el PDF de la visita busca el cargo en SUPERVISORES_LISTA: se le agregan los nuevos */
 function sincronizarLegado() {
   try {
@@ -95,6 +103,7 @@ function llenarSelect() {
   fijos.concat(reem).forEach(function (s) { sel.appendChild(opt(s, false)); });
   var ret = L.filter(function (s) { return s.activo === false; });
   if (ret.length) { var g = document.createElement('optgroup'); g.label = 'Retirados (solo para ver visitas antiguas)'; ret.forEach(function (s) { g.appendChild(opt(s, true)); }); sel.appendChild(g); }
+  if (S.sede === 'OLMOS' && !L.length) { var av = new Option('Aún no hay supervisores registrados para la sede Olmos', ''); av.disabled = true; av.id = 'vSupSinSede'; sel.appendChild(av); }   /* _SEDE_EQUIPO_V1 */
   if (previo) sel.value = previo;
 }
 
