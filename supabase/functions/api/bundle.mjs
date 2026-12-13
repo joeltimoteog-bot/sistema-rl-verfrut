@@ -11735,7 +11735,7 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
     return { success: true, tipo: "licencias", titulo: "Licencias y descansos · " + alc + " · " + per,
       tarjetas: [{ n: n(r.vigentes), t: "Vigentes hoy", c: "azul" }, { n: n(r.por_vencer), t: "Vencen en los próximos 7 días", c: "ambar" }, { n: n(r.reg), t: "Registradas en el periodo", c: "verde" }],
       lineas: n(r.reg) ? [r.tipo ? "Documento más frecuente en el periodo: " + r.tipo + "." : ""].filter(Boolean) : ["No hay licencias registradas en ese periodo."],
-      detalle: await detalleDe("Licencias registradas por documento", ["Documento", "Registradas"], "SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') AS a, count(*) AS b" + base + " AND fecha_atencion BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),
+      detalle: await detalleDe("Licencias registradas por documento", ["Documento", "Registradas"], "SELECT coalesce(nullif(btrim(detalle_documento), ''), '(sin documento)') AS a, count(*) AS b" + base + " AND fecha_atencion BETWEEN $1::date AND $2::date AND $3::date IS NOT NULL AND $4::date IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 60", v),   /* _ASIS_PARAMS_V1: usa los 4 datos que recibe */
       enlaces: [{ t: "Abrir Mis Atenciones", u: DASH }] };
   }
   if (/ (CESE\w*|FINIQUIT\w*|SUSPENSI\w*) /.test(Q)) {
@@ -11773,7 +11773,7 @@ async function _asistenteConsultas(pg, q, modo, OLM, usuariosOlmos) {
       " (SELECT min(left(f, 10)) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(datos->'fechas') = 'array' AND jsonb_array_length(datos->'fechas') > 0 THEN datos->'fechas' ELSE jsonb_build_array(coalesce(datos->>'fechaProgramada', '')) END) f) AS ini" +
       " FROM eti.programaciones_eti WHERE coalesce(datos->>'estado', '') <> 'ejecutada'" + c + ") p";
     const r = (await pg.query("SELECT count(*) FILTER (WHERE fin < $1) AS vencidas, count(*) FILTER (WHERE fin >= $1 AND ini <= $1) AS en_curso, count(*) FILTER (WHERE ini > $1 AND ini <= $2) AS proximas " + base, v)).rows[0];
-    const sup = (await pg.query("SELECT initcap(lower(btrim(datos->>'supervisor'))) AS s, count(*) AS k " + base + " WHERE fin < $1 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", v)).rows;
+    const sup = (await pg.query("SELECT initcap(lower(btrim(datos->>'supervisor'))) AS s, count(*) AS k " + base + " WHERE fin < $1 AND $2::text IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", v)).rows;   /* _ASIS_PARAMS_V1 (13-dic-2026): recibia 2 datos y usaba 1 -> error 500 "bind message supplies 2 parameters" */
     return { success: true, tipo: "programaciones", titulo: "Programaciones ETI pendientes · " + alc + " · al " + fmt(hoy),
       tarjetas: [{ n: n(r.vencidas), t: "Vencidas sin ejecutar", c: "ambar" }, { n: n(r.en_curso), t: "En curso", c: "azul" }, { n: n(r.proximas), t: "Próximos 7 días", c: "verde" }],
       lineas: sup.length ? ["Vencidas por supervisor: " + sup.map((x) => x.s + " (" + x.k + ")").join(", ") + "."] : ["No hay programaciones vencidas."],

@@ -2268,6 +2268,17 @@ with sync_playwright() as pw:
     pag.evaluate("async () => { _ausAbrir('ptamayo'); sv('aus_tipo','LICENCIA'); sv('aus_reemp','nuevo'); sv('aus_desde','2026-11-01'); await _ausGuardarForm(); }"); pag.wait_for_timeout(1500)
     ok('Usuarios: con Supabase caido la ausencia NO se guarda por Google (_SIN_GOOGLE_ESCRITURAS_V1)', 'cumplAusencia' not in RED['google'], ','.join(RED['google']))
     CUMPLW['modo'] = 'ok'
+    # _SEDE_USR_VISTA_V1 (13-dic-2026): Gestion de Usuarios sigue la sede elegida
+    cabU = []
+    pag.on('request', lambda q: cabU.append(q.headers.get('x-rl-sede', '')) if '/usuarios/lista' in q.url else None)
+    SEDEP['usr'] = 'vacia'; pag.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); }"); pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    pag.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); }")
+    r = pag.evaluate("() => { const c = document.getElementById('sedeModCtl'); return document.getElementById('tbUs').innerText.trim() + ' || ' + (c ? c.tagName + ':' + c.value : 'sin selector') + ' || ' + Object.keys(localStorage).filter(k => /^cache_usuarios/.test(k)).sort().join(','); }")
+    ok('Usuarios por sede: con Olmos elegida pide Olmos al servidor, sin usuarios dice "Aun no hay usuarios registrados para la sede Olmos", tiene el selector y su copia local es aparte',
+       r.startswith('Aún no hay usuarios registrados para la sede Olmos.') and 'SELECT:OLMOS' in r and 'cache_usuarios_OLMOS' in r and 'OLMOS' in cabU, r + ' | ' + ','.join(cabU))
+    SEDEP['usr'] = None; pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); cabU.clear(); pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => document.getElementById('tbUs').innerText")
+    ok('Usuarios: sin sede elegida la lista sale completa como siempre, sin mandar sede', 'jtimoteo' in r and 'Aún no hay' not in r and cabU and all(x == '' for x in cabU), r[:150].replace('\n', ' ') + ' | ' + ','.join(cabU))
     trf = [json.loads(x) for x in RED.get('trf', []) if x]
     ok('Monitor en vivo: en Gestion Usuarios se ve "Entró a Gestión usuarios" y el registro de ausencia (Azure SQL)', any(t.get('accion') in ('Entró a Gestión usuarios', 'Abrió Gestión usuarios') for t in trf) and any(t.get('accion') == 'Registró ausencia / reemplazo' and t.get('destino') in ('Supabase', 'Azure SQL') for t in trf), ', '.join(sorted(set(t.get('accion', '') + '@' + t.get('destino', '') for t in trf)))[:400])
     ok('Gestion Usuarios sin errores de JavaScript', not errores, '; '.join(errores[:3]))
