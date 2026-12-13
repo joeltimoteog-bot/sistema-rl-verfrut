@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'sup': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -279,6 +279,22 @@ def resp_azure(url, post=''):
         if SEDEP['usr'] == 'vacia': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_USR_V1: sede sin usuarios
         if SEDEP['usr'] == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
         return {'success': True, 'data': resp_google('getUsuarios')['data'], 'fuente': 'azure'}
+    if '/api/resumen/' in url:   # _SEDE_RES_V1: Resumen General desde Supabase. SEDEP['res']: None = todo | 'OLMOS' = sede sin datos | 'PIURA' = una sede con datos | 'sin_sede'
+        acc = url.split('/api/resumen/')[1].split('?')[0]; m = SEDEP['res']
+        if m == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
+        n = 0 if m == 'OLMOS' else 7
+        if acc == 'general':
+            d = {'success': True, 'fuente': 'supabase', 'data': {'total': n, 'lista': [] if not n else [{'nro': 1, 'fecha_atencion': time.strftime('%Y-%m-%d'), 'dni': '11111111', 'nombre': 'ANA PIURA SERVIDOR', 'empresa': 'RAPEL', 'detalle_documento': 'CONSTANCIA', 'supervisor': 'SUP PIURA SERVIDOR', 'estado': 'EN PROCESO', 'anio': int(time.strftime('%Y')), 'mes': int(time.strftime('%m'))}],
+                 'porSupervisor': {} if not n else {'SUP PIURA SERVIDOR': {'nombre': 'SUP PIURA SERVIDOR', 'total': 7, 'pendientes': 0, 'resueltos': 4, 'enProceso': 3}}, 'porMes': {} if not n else {time.strftime('%Y-%m'): 7}, 'porAnio': {} if not n else {time.strftime('%Y'): {'total': 7, 'proc': 3, 'res': 4}}, 'porEstado': {'EN PROCESO': 3 if n else 0, 'FINALIZADO': 4 if n else 0}}}
+        else:
+            z = lambda k: {c: (v if n else 0) for c, v in k.items()}
+            d = {'success': True, 'fuente': 'supabase', 'atenciones': z({'total': 7, 'hoy': 1, 'este_mes': 2, 'en_proceso': 3, 'finalizados': 4}), 'visitas': z({'total': 5, 'en_plazo': 4, 'retrasadas': 1, 'este_mes': 2, 'hoy': 0, 'sin_cerrar': 1}),
+                 'casos': z({'total': 6, 'en_plazo': 5, 'retrasados': 1, 'este_mes': 1, 'hoy': 0, 'en_proceso': 2, 'finalizados': 4}), 'fusiones': z({'total': 8, 'pendientes': 1, 'validados': 7, 'este_mes': 1, 'trabajadores': 40}),
+                 'capacitaciones': dict(z({'total': 9, 'asistentes': 90, 'total_asistentes': 90, 'este_mes': 6, 'asistentes_mes': 60, 'top_sup_count': 0}), top_supervisor='-'),
+                 'comparativa': {k: z({'RAPEL': 3, 'VERFRUT': 2}) for k in ('atenciones', 'visitas', 'casos', 'fusiones', 'capacitaciones')},
+                 'tendencia': [{'mes': time.strftime('%Y-%m'), 'atenciones': n, 'visitas': 0, 'casos': 0, 'fusiones': 0, 'capacitaciones': 0}], 'alertas': [], 'timestamp': '2026-12-12T20:00:00.000Z'}
+        if m in ('OLMOS', 'PIURA'): d['sede'] = m
+        return d
     if '/atenciones/stats' in url:
         return {'success': True, 'resumen_global': {'hoy': 1, 'este_mes': 2, 'este_anio': 3, 'en_proceso': 1, 'finalizados': 2, 'total': 3},
                 'por_mes': {time.strftime('%Y-%m'): 2}, 'por_anio': {time.strftime('%Y'): 3}, 'por_estado': {'EN PROCESO': 1, 'FINALIZADO': 2}, 'por_empresa': {'RAPEL': 2, 'VERFRUT': 1},
@@ -2079,6 +2095,43 @@ with sync_playwright() as pw:
     ok('Informe General GH por sede sin errores de JavaScript', not errg, '; '.join(errg[:3]))
     SEDEP['gh'] = None
     pg2.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pg2.close()
+
+    # ───────── Resumen General desde Supabase y por sede (_SEDE_RES_V1, 12-dic-2026) ─────────
+    pr = ctx.new_page(); errr = []
+    pr.on('pageerror', lambda e: errr.append(str(e)[:300]))
+    pr.on('request', lambda q: SEDEP['res_cab'].append(q.url.split('/api/resumen/')[1].split('?')[0] + ':' + q.headers.get('x-rl-sede', '')) if '/api/resumen/' in q.url and q.method == 'POST' else None)
+    FBSIM = "() => { window._fbSuscribirEstadisticasR = (cb) => { window.__cbE = cb; }; window._fbSuscribirModulosR = (cb) => { window.__cbM = cb; }; }"
+    FBDA = "() => { if (window.__cbM) window.__cbM({visitas:{total:999,este_mes:999,en_plazo:999,retrasadas:0},casos:{total:999,este_mes:999,en_plazo:999},fusiones:{total:999,este_mes:999},capacitaciones:{total:999,este_mes:999,total_asistentes:999}}); if (window.__cbE) window.__cbE({resumen_global:{hoy:999,este_mes:999,en_proceso:999,finalizados:999,total:999,ultima_actualizacion:Date.now()},por_supervisor:{a:{nombre:'SUPERVISOR DE FIREBASE',total:999,en_proceso:1,finalizados:2,este_mes:3}}}); return !!(window.__cbE && window.__cbM); }"
+    LEE = "() => { const t = (i) => (document.getElementById(i) || {textContent: '?'}).textContent.trim(); const av = document.getElementById('rSedeAviso'); const c = document.getElementById('sedeModCtl'); return JSON.stringify({rT: t('rT'), rP: t('rP'), kHoy: t('kpiHoy'), kTot: t('kpiTotal'), vis: t('visTotal'), mVis: t('rMVisTotal'), mCap: t('rMCapTotal'), sup: t('supR').replace(/\\s+/g, ' ').slice(0, 90), tabla: t('tbRes').replace(/\\s+/g, ' ').slice(0, 60), aviso: av && av.style.display !== 'none' ? av.textContent : '', sel: c ? c.tagName + ':' + (c.value || '') : 'sin selector', llaves: Object.keys(localStorage).filter(k => /^rl_(resumen|rej)_cache/.test(k)).sort().join(','), fb: _rFbPermitido(), tipos: (typeof window.RLSedeVista) + (typeof window.RLSedeModulo)}); }"
+    pide = lambda: [a for a in RED['google'] if a in ('getResumenGeneral', 'resumenEjecutivo')]
+    SEDEP['res'] = None; SEDEP['res_cab'].clear(); RED['google'].clear()
+    pr.goto(BASE + 'frontend/pages/resumen.html', wait_until='load'); pr.evaluate(FBSIM); pr.wait_for_timeout(4500)
+    pr.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); }")
+    r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General: la lista y el resumen ejecutivo salen de Supabase (ya NO se piden a Google), sin sede elegida no se manda sede y se ve todo', r['rT'] == '7' and r['rP'] == '3' and 'SUP PIURA SERVIDOR' in r['sup'] and 'ANA PIURA SERVIDOR' in r['tabla'] and r['vis'] == '5' and r['aviso'] == '' and not pide() and 'general:' in SEDEP['res_cab'] and 'ejecutivo:' in SEDEP['res_cab'] and r['tipos'] == 'objectobject' and r['sel'] == 'SELECT:', json.dumps(r, ensure_ascii=False)[:500] + ' | ' + ','.join(SEDEP['res_cab'][:4]) + ' | ' + ','.join(pide()))
+    ok('Resumen General: la copia local es por usuario y sede (la copia comun anterior ya no existe)', r['llaves'] == 'rl_rej_cache_jtimoteo_T,rl_resumen_cache_jtimoteo_T', r['llaves'])
+    f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General: quien ve las dos sedes sin elegir ninguna conserva las cifras en tiempo real de Firebase (como siempre)', f and r['fb'] is True and r['kHoy'] == '999' and r['mVis'] == '999' and 'SUPERVISOR DE FIREBASE' in r['sup'], json.dumps(r, ensure_ascii=False)[:400])
+    SEDEP['res'] = 'OLMOS'; SEDEP['res_cab'].clear(); RED['google'].clear()
+    pr.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); localStorage.setItem('rl_resumen_cache', JSON.stringify({ts: Date.now(), data: {total: 555, lista: [{nro: 1, nombre: 'COPIA COMUN DE PIURA', supervisor: 'X'}], porSupervisor: {X: {nombre: 'COPIA COMUN DE PIURA', total: 555, pendientes: 0, resueltos: 0, enProceso: 0}}}})); }")
+    pr.reload(wait_until='load'); pr.evaluate(FBSIM); pr.wait_for_timeout(4500)
+    pr.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); }")
+    f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General por sede: con Olmos elegida pide Olmos al servidor, sale VACIO y lo dice ("aun no hay ... para la sede Olmos"), con el selector en Olmos',
+       r['rT'] == '0' and 'Aún no hay atenciones registradas para la sede Olmos' in r['sup'] and 'registradas para la sede Olmos' in r['aviso'] and r['sel'] == 'SELECT:OLMOS' and r['vis'] == '0' and 'general:OLMOS' in SEDEP['res_cab'] and 'ejecutivo:OLMOS' in SEDEP['res_cab'] and not [c for c in SEDEP['res_cab'] if c.endswith(':')] and not pide(), json.dumps(r, ensure_ascii=False)[:500] + ' | ' + ','.join(SEDEP['res_cab'][:4]))
+    ok('Resumen General por sede: con una sede elegida NO se pintan las cifras de Firebase (son de las dos sedes) ni la copia local comun de antes', f and r['fb'] is False and '999' not in json.dumps(r) and '555' not in json.dumps(r) and 'COPIA COMUN' not in json.dumps(r) and r['mVis'] == '0' and r['mCap'] == '0' and r['llaves'] == 'rl_rej_cache_jtimoteo_OLMOS,rl_rej_cache_jtimoteo_T,rl_resumen_cache_jtimoteo_OLMOS,rl_resumen_cache_jtimoteo_T', json.dumps(r, ensure_ascii=False)[:500])
+    SEDEP['res'] = 'PIURA'; SEDEP['res_cab'].clear(); RED['google'].clear()
+    pr.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); Object.keys(localStorage).filter(k => /^rl_(resumen|rej)_cache/.test(k)).forEach(k => localStorage.removeItem(k)); }")
+    pr.reload(wait_until='load'); pr.evaluate(FBSIM); f0 = pr.evaluate(FBDA); pr.wait_for_timeout(4500)
+    f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General por sede: a quien es de una sola sede (el servidor responde con su sede) tampoco se le pintan las cifras de Firebase, ni antes ni despues de la respuesta',
+       f and r['fb'] is False and '999' not in json.dumps(r) and 'FIREBASE' not in json.dumps(r) and r['rT'] == '7' and r['mVis'] == '5' and r['aviso'] == '' and 'general:' in SEDEP['res_cab'] and not pide(), json.dumps(r, ensure_ascii=False)[:500])
+    SEDEP['res'] = 'sin_sede'; RED['google'].clear()
+    pr.evaluate("() => { Object.keys(localStorage).filter(k => /^rl_(resumen|rej)_cache/.test(k)).forEach(k => localStorage.removeItem(k)); }")
+    pr.reload(wait_until='load'); pr.wait_for_timeout(3500); r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General: si el servidor no puede comprobar la sede, la pantalla lo dice y NO se pide a Google', 'No se pudo comprobar tu sede' in r['sup'] and 'No se pudo comprobar tu sede' in r['tabla'] and not pide() and r['llaves'] == '', json.dumps(r, ensure_ascii=False)[:400] + ' | ' + ','.join(pide()))
+    ok('Resumen General por sede sin errores de JavaScript', not errr, '; '.join(errr[:3]))
+    SEDEP['res'] = None; pr.close()
 
     # ───────── KPIs por sede (_SEDE_KPI_V1, 12-dic-2026) ─────────
     pk = ctx.new_page(); errk = []

@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=19"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_RES_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
@@ -251,6 +252,7 @@ body.presmode #btnPres{background:linear-gradient(135deg,#e23c3c,#b91c1c)}
     </div>
   </div>
   <div class="content">
+    <div id="rSedeAviso" style="display:none;margin:0 0 14px;padding:12px 16px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px"></div>  <!-- _SEDE_RES_V1 -->
 
     <!-- ══════════════ RESUMEN EJECUTIVO ══════════════ -->
     <div id="secEjecutivo">
@@ -422,7 +424,47 @@ if (!esAdmin && !_pOk('navRes')) { location.href = 'dashboard.html'; throw 'no a
 console.log('[resumen] SESSION OK — usuario:', USER.usuario, '| rol:', USER.rol, '| empresa:', USER.empresa);
 console.log('[resumen] API URL:', API);
 
-const CACHE_KEY = 'rl_resumen_cache';
+/* ═══ _SEDE_RES_V1 (12-dic-2026, decision de Joel: "todos los modulos deben separar por sede") — RESUMEN GENERAL DESDE SUPABASE Y POR SEDE ═══
+   La lista y el resumen ejecutivo ya NO se piden al Apps Script de Google (no conoce sedes: mostraba las dos a quien tuviera el modulo).
+   Salen de Supabase (rutas resumen/general y resumen/ejecutivo, misma forma de respuesta) y el servidor entrega solo la sede de quien
+   consulta, o la que eligio quien ve las dos. Sin respaldo en Google: si el servidor no responde, la pantalla lo dice.
+   · La copia local (carga rapida) es por usuario y por sede elegida; la copia anterior, que era comun, se borra.
+   · Las cifras "en tiempo real" de Firebase son de las dos sedes juntas: solo se pintan cuando el servidor ya confirmo que quien
+     consulta ve las dos sedes y no eligio ninguna. Con una sede en efecto no se usan. */
+const _R_VISTA = (function(){ try { return (window.RLSedeVista && window.RLSedeVista.get()) || ''; } catch(e) { return ''; } })();
+const _R_SUF = '_' + String((USER && USER.usuario) || '').toLowerCase() + '_' + (_R_VISTA || 'T');
+const CACHE_KEY = 'rl_resumen_cache' + _R_SUF;
+const REJ_KEY = 'rl_rej_cache' + _R_SUF;
+try { localStorage.removeItem('rl_resumen_cache'); localStorage.removeItem('rl_rej_cache'); } catch(e) {}
+const RES_API = 'https://rl-fn-verfrut.azurewebsites.net/api/resumen/';   /* nombre antiguo: azure-token.js lo envia a Supabase */
+let _R_SEDE_SRV = null;            /* null = aun no se sabe · '' = ve las dos sedes · 'OLMOS' | 'PIURA' = sede con que respondio el servidor */
+const _R_ESPERA = { est: null, mod: null, cbEst: null, cbMod: null };
+function _rSedeEfecto() { return _R_SEDE_SRV || _R_VISTA || ''; }
+function _rSedeNombre() { return _rSedeEfecto() === 'OLMOS' ? 'Olmos' : 'Piura'; }
+function _rFbPermitido() { return !_R_VISTA && _R_SEDE_SRV === ''; }
+function _rSedeServidor(sd) {
+  sd = (sd === 'OLMOS' || sd === 'PIURA') ? sd : '';
+  const antes = _R_SEDE_SRV; _R_SEDE_SRV = sd;
+  if (sd || _R_VISTA) {
+    _R_ESPERA.est = null; _R_ESPERA.mod = null;
+    try { window._fbDatosEstadisticasR = null; window._fbDatosModulosR = null; _rFbEstadisticas = null; } catch(e) {}
+    const b = document.getElementById('fbBadgeResumen'); if (b) b.style.display = 'none';
+    return;
+  }
+  if (antes !== '') {   /* recien confirmado que ve las dos sedes: se pinta lo que Firebase ya habia enviado */
+    try { if (_R_ESPERA.mod && _R_ESPERA.cbMod) { const m = _R_ESPERA.mod; _R_ESPERA.mod = null; _R_ESPERA.cbMod(m); } } catch(e) {}
+    try { if (_R_ESPERA.est && _R_ESPERA.cbEst) { const d = _R_ESPERA.est; _R_ESPERA.est = null; _R_ESPERA.cbEst(d); } } catch(e) {}
+  }
+}
+async function resSB(accion, cuerpo) {
+  const h = { 'Content-Type': 'application/json' };
+  try { const t = sessionStorage.getItem('rl_token'); if (t) h['Authorization'] = 'Bearer ' + t; } catch(e) {}
+  const r = await fetch(RES_API + accion, { method: 'POST', headers: h, body: JSON.stringify(cuerpo || {}) });
+  let d = null; try { d = await r.json(); } catch(e) {}
+  if (!d || typeof d !== 'object') d = { success: false, error: r.status === 401 ? 'Tu sesión venció. Cierra sesión y vuelve a entrar.' : 'El servidor no respondió. Intenta de nuevo en unos segundos.' };
+  if (d.success) _rSedeServidor(d.sede);
+  return d;
+}
 const CACHE_TTL = 15 * 60 * 1000;
 let CACHE = {};
 let resData = [];
@@ -516,7 +558,7 @@ function _aplicarDatosResumen(data) {
           <div class="sup-st"><div class="n" style="color:#22c55e">${val.resueltos}</div><div class="l">Resuelto</div></div>
         </div>
       </div>`).join('') :
-    '<div class="empty">No hay datos para los filtros seleccionados</div>';
+    '<div class="empty">' + ((_rSedeEfecto() && !data.total && !v('rMes') && !v('rAnio') && v('rEmp') === 'AMBAS') ? 'Aún no hay atenciones registradas para la sede ' + _rSedeNombre() : 'No hay datos para los filtros seleccionados') + '</div>';   /* _SEDE_RES_V1 */
   filtrarRes();
   _actualizarIndicadorCacheR();
 }
@@ -574,7 +616,7 @@ async function cargarResumen(forzar = false) {
   const params = {action:'getResumenGeneral', empresa:emp, mes, anio};
   console.log('[resumen] cargarResumen → params:', params);
   try {
-    const d = await apiGet(params);
+    const d = await resSB('general', { empresa: emp, mes: mes, anio: anio });   /* _SEDE_RES_V1: antes apiGet(params) a Google */
     console.log('[resumen] respuesta API — lista:', (d.data?.lista||[]).length, 'registros');
     if (!d.success) {
       const err = d.error || 'Error al cargar los datos';
@@ -595,7 +637,7 @@ async function cargarResumen(forzar = false) {
 
 async function _actualizarEnBackgroundR() {
   try {
-    const d = await apiGet({action:'getResumenGeneral', empresa:'AMBAS', mes:'', anio:''});
+    const d = await resSB('general', { empresa: 'AMBAS', mes: '', anio: '' });   /* _SEDE_RES_V1 */
     if (d.success) {
       guardarCacheLS(d.data);
       _aplicarDatosResumen(d.data);
@@ -745,12 +787,24 @@ function _set(id, val) {
 async function cargarResumenEjecutivo() {
   const empresa = document.getElementById('filtroEmpresaResumen')?.value || 'AMBAS';
   try {
-    const resp = await apiPost({ action: 'resumenEjecutivo', empresa });
+    const resp = await resSB('ejecutivo', { empresa });   /* _SEDE_RES_V1: antes apiPost({action:'resumenEjecutivo'}) a Google */
     if (!resp.success) { console.warn('[RejEjec] Error:', resp.error); return; }
-    try{localStorage.setItem('rl_rej_cache',JSON.stringify({ts:Date.now(),empresa:empresa,resp:resp}));}catch(e){}
+    try{localStorage.setItem(REJ_KEY,JSON.stringify({ts:Date.now(),empresa:empresa,resp:resp}));}catch(e){}
+    {   /* _SEDE_RES_V1: aviso cuando la sede aun no tiene nada, y totales por modulo cuando no se usa Firebase */
+      const av = document.getElementById('rSedeAviso'), sdR = (resp.sede === 'OLMOS' || resp.sede === 'PIURA') ? resp.sede : '';
+      const nada = ['atenciones','visitas','casos','fusiones','capacitaciones'].every(function(k){ return !(resp[k] && resp[k].total); });
+      if (av) {
+        if (sdR && nada && empresa === 'AMBAS') { av.innerHTML = 'ℹ️ <b>Aún no hay atenciones, visitas, casos, fusiones ni capacitaciones registradas para la sede ' + (sdR === 'OLMOS' ? 'Olmos' : 'Piura') + '.</b> Aparecerán aquí cuando se registren.'; av.style.display = ''; }
+        else av.style.display = 'none';
+      }
+      if (!_rFbPermitido() || !window._fbDatosModulosR) {
+        _set('rMVisTotal', resp.visitas ? resp.visitas.total : 0); _set('rMCasTotal', resp.casos ? resp.casos.total : 0);
+        _set('rMFusTotal', resp.fusiones ? resp.fusiones.total : 0); _set('rMCapTotal', resp.capacitaciones ? resp.capacitaciones.total : 0);
+      }
+    }
 
     // --- Firebase-first: si hay Firebase fresco, NO sobreescribir cards ---
-    const _hayFb = _rFbEstaFresco();
+    const _hayFb = _rFbPermitido() && _rFbEstaFresco();   /* _SEDE_RES_V1 */
     if (_hayFb) {
       console.log('[RejEjec] Firebase fresco -- solo actualizo comparativa/tendencia/alertas');
       _rejRenderMiniVisitas(resp.visitas || {});
@@ -1014,7 +1068,8 @@ function _rFbCargarModulos(data) {
 
 function _rFbIniciarModulos(intentos) {
   if (typeof window._fbSuscribirModulosR === 'function') {
-    window._fbSuscribirModulosR(function(data) {
+    window._fbSuscribirModulosR(_R_ESPERA.cbMod = function(data) {
+      if (data && !_rFbPermitido()) { _R_ESPERA.mod = (_R_VISTA || _R_SEDE_SRV) ? null : data; return; }   /* _SEDE_RES_V1 */
       if (data) {
         window._fbDatosModulosR = data;
         _rFbAplicarKPIs();
@@ -1030,7 +1085,8 @@ function _rFbIniciarModulos(intentos) {
 let _rFbEstadisticas = null;
 function _rFbIniciarConRetry(intentos) {
   if (typeof window._fbSuscribirEstadisticasR === 'function') {
-    window._fbSuscribirEstadisticasR(function(data) {
+    window._fbSuscribirEstadisticasR(_R_ESPERA.cbEst = function(data) {
+      if (data && !_rFbPermitido()) { _R_ESPERA.est = (_R_VISTA || _R_SEDE_SRV) ? null : data; return; }   /* _SEDE_RES_V1 */
       if (data) {
         window._fbDatosEstadisticasR = data;
         _rFbAplicarKPIs();
@@ -1174,7 +1230,7 @@ function _renderVersus(r,v){
 // ── Cache instantáneo del Resumen Ejecutivo (tendencia/alertas/comparativa) ──
 (function(){
   try{
-    const raw=localStorage.getItem('rl_rej_cache'); if(!raw) return;
+    const raw=localStorage.getItem(REJ_KEY); if(!raw) return;   /* _SEDE_RES_V1 */
     const c=JSON.parse(raw);
     if(Date.now()-c.ts > 10*60*1000) return;
     const sel=document.getElementById('filtroEmpresaResumen');
@@ -1206,5 +1262,6 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.bo
 <script src="../js/tema-rl.js?v=1"></script>  <!-- _TEMA_RL_V1 (16-oct): piel moderna comun (solo presentacion) -->
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-modulo.js?v=2"></script>  <!-- _SEDE_MODULO_V1 + _SEDE_RES_V1 (12-dic-2026): selector / etiqueta de sede. Apagar: localStorage.rl_sede_modulo="off" -->
 </body>
 </html>

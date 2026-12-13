@@ -83701,6 +83701,258 @@ module.exports = { atender, atenderInterno, _calcular: calcular, _destinatarios:
   }
 });
 
+// resumen/index.js
+var require_resumen = __commonJS({
+  "resumen/index.js"(exports, module) {
+    /* ═══ _SEDE_RES_V1 (12-dic-2026, decision de Joel: "todos los modulos deben separar por sede") — RESUMEN GENERAL DESDE SUPABASE Y POR SEDE ═══
+       El Resumen General pedia su lista (getResumenGeneral) y su resumen ejecutivo (resumenEjecutivo) al Apps Script de Google, que no
+       conoce sedes: quien tenia el modulo veia las dos. Estas dos rutas devuelven LA MISMA FORMA de respuesta, leyendo las tablas de Supabase:
+         resumen/general   { empresa, mes, anio } -> { success, data: { total, lista (1000 mas recientes), porSupervisor, porMes, porAnio, porEstado } }
+         resumen/ejecutivo { empresa }            -> { success, atenciones, visitas, casos, fusiones, capacitaciones, comparativa, tendencia, alertas, timestamp }
+       Sede (shared/sede.js): con una sede en efecto (la propia de quien es de una sola, o la elegida por quien ve las dos) cada bloque sale
+       solo de esa sede, con la regla de su modulo: Atenciones (empresa, fundo, usuario, supervisor; y el area, igual que atenciones/stats),
+       Casos y Visitas (_SEDE_CV_VISTA_V1), Fusiones (sector, usuario, supervisor) y Capacitaciones (empresa, creada por).
+       La respuesta filtrada lleva "sede". Sin sede en efecto nada se filtra. Sede no comprobable: 503 sin datos (no hay respaldo en Google). */
+    var { sql, getPool } = require_db();
+    var { exigirAuth } = require_auth();
+    var SD = require_sede();
+    var U = (v) => String(v == null ? "" : v).trim().toUpperCase();
+    var p2 = (n) => ("0" + n).slice(-2);
+    function dia(v) {
+      if (v === null || v === void 0 || v === "") return "";
+      if (v instanceof Date) {
+        if (isNaN(v)) return "";
+        const iso = v.toISOString();
+        return iso.slice(11, 19) === "00:00:00" ? iso.slice(0, 10) : new Date(v.getTime() - 5 * 36e5).toISOString().slice(0, 10);
+      }
+      const s = String(v).trim();
+      let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m) return m[1] + "-" + m[2] + "-" + m[3];
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return m[3] + "-" + p2(+m[2]) + "-" + p2(+m[1]);
+      return "";
+    }
+    var COLS_AT = ["nro", "fecha_atencion", "hora_inicio", "hora_termino", "nro_semana", "mes", "anio", "dni", "nombre", "sexo", "fecha_inicio_periodo", "empresa", "fundo", "cargo", "ruta", "codigo", "fundo_actual", "celular", "supervisor", "detalle_documento", "fecha_inicio_doc", "fecha_termino_doc", "dias_transcurridos", "responsable_recepcion", "observaciones", "estado", "fecha_registro", "usuario_sistema", "nro_licencia", "parentesco", "autorizado_por", "fecha_termino_periodo"];
+    var FECHAS_AT = { fecha_atencion: 1, fecha_inicio_periodo: 1, fecha_inicio_doc: 1, fecha_termino_doc: 1, fecha_termino_periodo: 1 };
+    /* la sede (y el area) con que se responde: { modo, o, filtros: [sql], poner(request) } */
+    async function sedeDe(pool, authUser) {
+      const o = await SD.olmos(pool), modo = await SD.modo(pool, authUser);
+      const filtros = [];
+      if (modo !== "TODO") {
+        const c = SD.condOlmos({ input() {
+        } }, o, null, "sd");
+        filtros.push(modo === "OLMOS" ? c : "NOT " + c);
+      }
+      const modoAr = await SD.modoArea(pool, authUser);
+      const cAr = modoAr === "TODO" ? "" : SD.condBienestar({ input() {
+      } }, o, null, "sdb");
+      if (cAr) filtros.push(modoAr === "BIENESTAR" ? cAr : "NOT " + cAr);
+      return { modo, o, filtros, poner(request) {
+        if (modo !== "TODO") SD.condOlmos(request, o, null, "sd");
+        if (cAr) SD.condBienestar(request, o, null, "sdb");
+        return request;
+      } };
+    }
+    var COLS_CV = { empresa: "empresa", fundo: "fundo", usuario: "registrado_por", supervisor: "supervisor" };
+    var COLS_US = { empresa: "empresa", fundo: "fundo", usuario: "usuario", supervisor: "supervisor" };
+    var COLS_CAP = { empresa: "empresa", fundo: null, usuario: "usuario", supervisor: null };
+    var deSede = (S, esO) => S.modo === "TODO" || !!esO === (S.modo === "OLMOS");
+    var cvOlmos = (S, x) => SD.esOlmos({ empresa: x.empresa, fundo: x.fundo || x.sector, registrado_por: x.registrado_por, supervisor: x.supervisor }, S.o, COLS_CV) || S.o.nombres.indexOf(SD._N(x.registrado_por)) >= 0;
+    async function general(pool, S, b) {
+      const emp = U(b.empresa), mes = parseInt(b.mes, 10), anio = parseInt(b.anio, 10);
+      const w = ["1=1"].concat(S.filtros);
+      const rq = () => {
+        const r = S.poner(pool.request());
+        if (emp && emp !== "AMBAS") r.input("emp", sql.NVarChar, emp);
+        if (mes) r.input("mes", sql.Int, mes);
+        if (anio) r.input("anio", sql.Int, anio);
+        return r;
+      };
+      if (emp && emp !== "AMBAS") w.push("UPPER(LTRIM(RTRIM(ISNULL(empresa, '')))) = @emp");
+      if (mes) w.push("mes = @mes");
+      if (anio) w.push("anio = @anio");
+      const W = w.join(" AND ");
+      const a = (await rq().query(`SELECT anio, mes, estado, COUNT(*) AS n FROM dbo.Atenciones WHERE ${W} GROUP BY anio, mes, estado`)).recordset;
+      const s = (await rq().query(`SELECT supervisor, estado, COUNT(*) AS n FROM dbo.Atenciones WHERE ${W} GROUP BY supervisor, estado`)).recordset;
+      const l = (await rq().query(`SELECT TOP 1000 ${COLS_AT.join(", ")} FROM dbo.Atenciones WHERE ${W} ORDER BY fecha_atencion DESC, nro DESC`)).recordset;
+      let total = 0;
+      const porMes = {}, porAnio = {}, porEstado = { "EN PROCESO": 0, "FINALIZADO": 0 }, ps = {};
+      a.forEach((x) => {
+        const n = Number(x.n) || 0, e = U(x.estado), fin = e === "FINALIZADO" || e === "RESUELTO", an = Number(x.anio) || 0, me = Number(x.mes) || 0;
+        total += n;
+        if (e === "EN PROCESO") porEstado["EN PROCESO"] += n;
+        if (fin) porEstado["FINALIZADO"] += n;
+        if (an > 0 && me > 0) {
+          const mk = an + "-" + p2(me);
+          porMes[mk] = (porMes[mk] || 0) + n;
+          const ak = String(an);
+          if (!porAnio[ak]) porAnio[ak] = { total: 0, proc: 0, res: 0 };
+          porAnio[ak].total += n;
+          if (e === "EN PROCESO") porAnio[ak].proc += n;
+          if (fin) porAnio[ak].res += n;
+        }
+      });
+      s.forEach((x) => {
+        const n = Number(x.n) || 0, e = U(x.estado), k = String(x.supervisor == null ? "" : x.supervisor).trim() || "Sin asignar";
+        if (!ps[k]) ps[k] = { nombre: k, total: 0, pendientes: 0, resueltos: 0, enProceso: 0 };
+        ps[k].total += n;
+        if (e === "PENDIENTE") ps[k].pendientes += n;
+        if (e === "RESUELTO" || e === "FINALIZADO") ps[k].resueltos += n;
+        if (e === "EN PROCESO") ps[k].enProceso += n;
+      });
+      const lista = l.map((x) => {
+        const o = {};
+        COLS_AT.forEach((c) => {
+          const v = x[c];
+          o[c] = FECHAS_AT[c] ? dia(v) : v instanceof Date ? v.toISOString() : v === null || v === void 0 ? "" : v;
+        });
+        return o;
+      });
+      return { success: true, data: { total, lista, porSupervisor: ps, porMes, porAnio, porEstado } };
+    }
+    async function ejecutivo(pool, S, b) {
+      let emp = U(b.empresa) || "AMBAS";
+      if (emp !== "RAPEL" && emp !== "VERFRUT") emp = "AMBAS";
+      const deEmp = (v) => emp === "AMBAS" || U(v).indexOf(emp) !== -1;
+      const ahora = new Date(Date.now() - 5 * 36e5), hoy = ahora.toISOString().slice(0, 10), mesAct = hoy.slice(0, 7);
+      const tend = {}, meses = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth() - i, 1)), k = d.toISOString().slice(0, 7);
+        meses.push(k);
+        tend[k] = { atenciones: 0, visitas: 0, casos: 0, fusiones: 0, capacitaciones: 0 };
+      }
+      const comparativa = { atenciones: { RAPEL: 0, VERFRUT: 0 }, visitas: { RAPEL: 0, VERFRUT: 0 }, casos: { RAPEL: 0, VERFRUT: 0 }, fusiones: { RAPEL: 0, VERFRUT: 0 }, capacitaciones: { RAPEL: 0, VERFRUT: 0 } };
+      const comp = (k, empresa) => {
+        const e = U(empresa);
+        if (e.indexOf("RAPEL") !== -1) comparativa[k].RAPEL++;
+        else if (e.indexOf("VERFRUT") !== -1) comparativa[k].VERFRUT++;
+      };
+      /* ── Atenciones ── */
+      const W = ["1=1"].concat(S.filtros).join(" AND ");
+      const at = { total: 0, hoy: 0, este_mes: 0, en_proceso: 0, finalizados: 0 };
+      const a1 = (await S.poner(pool.request()).input("hoy", sql.Date, new Date(hoy + "T00:00:00Z")).query(`SELECT empresa, estado, COUNT(*) AS n, SUM(CASE WHEN fecha_atencion = @hoy THEN 1 ELSE 0 END) AS hoy FROM dbo.Atenciones WHERE ${W} GROUP BY empresa, estado`)).recordset;
+      a1.forEach((x) => {
+        const n = Number(x.n) || 0, e = U(x.estado), em = U(x.empresa);
+        if (em.indexOf("RAPEL") !== -1) comparativa.atenciones.RAPEL += n;
+        else if (em.indexOf("VERFRUT") !== -1) comparativa.atenciones.VERFRUT += n;
+        if (!deEmp(x.empresa)) return;
+        at.total += n;
+        at.hoy += Number(x.hoy) || 0;
+        if (e === "EN PROCESO") at.en_proceso += n;
+        else if (e === "FINALIZADO" || e === "RESUELTO") at.finalizados += n;
+      });
+      const a2 = (await S.poner(pool.request()).input("desde", sql.Date, new Date(meses[0] + "-01T00:00:00Z")).query(`SELECT fecha_atencion, empresa, COUNT(*) AS n FROM dbo.Atenciones WHERE ${W} AND fecha_atencion >= @desde GROUP BY fecha_atencion, empresa`)).recordset;
+      a2.forEach((x) => {
+        if (!deEmp(x.empresa)) return;
+        const k = dia(x.fecha_atencion).slice(0, 7), n = Number(x.n) || 0;
+        if (tend[k]) tend[k].atenciones += n;
+        if (k === mesAct) at.este_mes += n;
+      });
+      /* ── Visitas y Casos ── */
+      const cv = await require_tablas_cv().leerCV(pool) || { casos: [], visitas: [] };
+      const vis = { total: 0, en_plazo: 0, retrasadas: 0, este_mes: 0, hoy: 0, sin_cerrar: 0 };
+      (cv.visitas || []).forEach((v) => {
+        if (!deSede(S, cvOlmos(S, v))) return;
+        comp("visitas", v.empresa);
+        if (!deEmp(v.empresa)) return;
+        vis.total++;
+        const e = U(v.estado), f = String(v.fecha_reg || "").slice(0, 10);
+        if (e === "EN PLAZO") vis.en_plazo++;
+        else if (e === "RETRASADO") vis.retrasadas++;
+        if (f.slice(0, 7) === mesAct) vis.este_mes++;
+        if (f === hoy) vis.hoy++;
+        if (e !== "CERRADO" && e !== "FINALIZADO") vis.sin_cerrar++;
+        if (tend[f.slice(0, 7)]) tend[f.slice(0, 7)].visitas++;
+      });
+      const cas = { total: 0, en_plazo: 0, retrasados: 0, este_mes: 0, hoy: 0, en_proceso: 0, finalizados: 0 };
+      (cv.casos || []).forEach((c) => {
+        if (!deSede(S, cvOlmos(S, c))) return;
+        comp("casos", c.empresa);
+        if (!deEmp(c.empresa)) return;
+        cas.total++;
+        const e = U(c.estado), g = U(c.estado_gestion), f = String(c.fecha_reg || "").slice(0, 10);
+        if (e === "EN PLAZO") cas.en_plazo++;
+        else if (e === "RETRASADO") cas.retrasados++;
+        if (g.indexOf("PROCESO") !== -1) cas.en_proceso++;
+        else if (g.indexOf("CONCLUIDO") !== -1 || g.indexOf("FINALIZADO") !== -1 || g.indexOf("CERRADO") !== -1) cas.finalizados++;
+        if (f.slice(0, 7) === mesAct) cas.este_mes++;
+        if (f === hoy) cas.hoy++;
+        if (tend[f.slice(0, 7)]) tend[f.slice(0, 7)].casos++;
+      });
+      /* ── Fusiones (la tabla no tiene empresa: como siempre, no se filtran por empresa ni entran a la comparativa) ── */
+      const fus = { total: 0, pendientes: 0, validados: 0, este_mes: 0, trabajadores: 0 };
+      (await pool.request().query("SELECT fecha, usuario, sector, supervisor, total_trab, estado FROM dbo.Fusiones_Buses")).recordset.forEach((x) => {
+        if (!deSede(S, SD.esOlmos({ empresa: x.sector, fundo: x.sector, usuario: x.usuario, supervisor: x.supervisor }, S.o, COLS_US))) return;
+        fus.total++;
+        const e = String(x.estado || "").trim().toLowerCase(), f = dia(x.fecha);
+        if (e === "pendiente") fus.pendientes++;
+        else if (e === "validado") fus.validados++;
+        if (f.slice(0, 7) === mesAct) fus.este_mes++;
+        fus.trabajadores += parseInt(x.total_trab, 10) || 0;
+        if (tend[f.slice(0, 7)]) tend[f.slice(0, 7)].fusiones++;
+      });
+      /* ── Capacitaciones ── */
+      const cap = { total: 0, asistentes: 0, total_asistentes: 0, este_mes: 0, asistentes_mes: 0, top_supervisor: "-", top_sup_count: 0 };
+      const porSup = {};
+      (await pool.request().query("SELECT empresa, fecha, total_asistentes, creada_por, creada_por_nombre FROM dbo.Cap_Cabeceras")).recordset.forEach((x) => {
+        if (!deSede(S, SD.esOlmos({ empresa: x.empresa, usuario: x.creada_por }, S.o, COLS_CAP))) return;
+        comp("capacitaciones", x.empresa);
+        if (!deEmp(x.empresa)) return;
+        cap.total++;
+        const n = parseInt(x.total_asistentes, 10) || 0, f = dia(x.fecha);
+        cap.asistentes += n;
+        if (f.slice(0, 7) === mesAct) {
+          cap.este_mes++;
+          cap.asistentes_mes += n;
+          const sup = String(x.creada_por || "").trim();
+          if (sup) porSup[sup] = { count: (porSup[sup] ? porSup[sup].count : 0) + n, nombre: String(x.creada_por_nombre || "").trim() || sup };
+        }
+        if (tend[f.slice(0, 7)]) tend[f.slice(0, 7)].capacitaciones++;
+      });
+      cap.total_asistentes = cap.asistentes;
+      const top = Object.keys(porSup).sort((x, y) => porSup[y].count - porSup[x].count)[0];
+      if (top) {
+        cap.top_supervisor = porSup[top].nombre;
+        cap.top_sup_count = porSup[top].count;
+      }
+      const alertas = [];
+      if (cas.retrasados > 0) alertas.push({ tipo: "critico", icon: "\u{1F534}", msg: cas.retrasados + " casos retrasados requieren atenci\xF3n" });
+      if (vis.sin_cerrar > 10) alertas.push({ tipo: "advertencia", icon: "\u{1F7E1}", msg: vis.sin_cerrar + " visitas sin cerrar" });
+      if (fus.pendientes > 0) alertas.push({ tipo: "info", icon: "\u{1F7E0}", msg: fus.pendientes + " fusiones pendientes de validaci\xF3n" });
+      if (cap.este_mes === 0) alertas.push({ tipo: "critico", icon: "\u{1F534}", msg: "Sin capacitaciones registradas este mes" });
+      else if (cap.este_mes < 5) alertas.push({ tipo: "advertencia", icon: "\u{1F7E1}", msg: "Solo " + cap.este_mes + " capacitaciones este mes (meta: 10)" });
+      return { success: true, atenciones: at, visitas: vis, casos: cas, fusiones: fus, capacitaciones: cap, comparativa, tendencia: meses.map((k) => Object.assign({ mes: k }, tend[k])), alertas, timestamp: (/* @__PURE__ */ new Date()).toISOString() };
+    }
+    module.exports = async function(context, req) {
+      const accion = context.bindingData && context.bindingData.accion;
+      const authUser = exigirAuth(context, req);
+      if (authUser === null) return;
+      if (accion !== "general" && accion !== "ejecutivo") {
+        context.res = { status: 404, body: { success: false, error: "Accion no disponible: " + accion } };
+        return;
+      }
+      try {
+        const pool = await getPool();
+        let S;
+        try {
+          S = await sedeDe(pool, authUser);
+        } catch (eS) {
+          context.log.warn("[resumen] SIN_SEDE_RES " + accion + ": " + eS.message);
+          context.res = { status: 503, body: { success: false, sin_sede: true, error: "No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos." } };
+          return;
+        }
+        const out = await (accion === "general" ? general : ejecutivo)(pool, S, req.body || {});
+        if (S.modo === "OLMOS" || S.modo === "PIURA") out.sede = S.modo;
+        out.fuente = "supabase";
+        context.res = { status: 200, body: out };
+      } catch (err) {
+        context.log.error("[resumen] " + accion + ": " + err.message);
+        context.res = { status: 500, body: { success: false, error: "No se pudo armar el resumen. Intenta de nuevo." } };
+      }
+    };
+  }
+});
+
 // mod/index.js
 var require_mod = __commonJS({
   "mod/index.js"(exports, module) {
@@ -86478,6 +86730,7 @@ var require_rutas_edge = __commonJS({
       { fn: "preav-guardar", ruta: "preav/{accion}", metodos: ["POST"], llave: false, h: require_preav_guardar2() },
       { fn: "prec", ruta: "prec/{accion}", metodos: ["POST", "OPTIONS"], llave: false, h: require_prec() },
       { fn: "respaldo", ruta: "respaldo/{accion}", metodos: ["POST"], llave: true, h: require_respaldo() },
+      { fn: "resumen", ruta: "resumen/{accion}", metodos: ["POST"], llave: false, h: require_resumen() },   /* _SEDE_RES_V1 */
       { fn: "sol-guardar", ruta: "sol/guardar/{accion}", metodos: ["POST"], llave: false, h: require_sol_guardar2() },
       { fn: "sup-guardar", ruta: "sup/{accion}", metodos: ["POST"], llave: false, h: require_sup_guardar2() },
       { fn: "tablas-cv", ruta: "mantenimiento/tablas/{tipo}/{accion}", metodos: ["GET", "POST"], llave: true, h: require_tablas_cv2() },
