@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -274,6 +274,8 @@ def resp_azure(url, post=''):
         return {'success': True, 'fuente': 'azure', 'preavisos': [{'nro': 1, 'fecha_registro': '2026-12-01', 'dni': '11111111', 'nombre': 'ANA PIURA', 'empresa': 'RAPEL', 'cargo': 'OBRERO', 'sector': 'EL PAPAYO', 'tipo_falta': 'FALTA', 'hechos': 'h', 'fecha_emision': '2026-12-01', 'plazo': 6, 'fecha_limite': '2026-12-09', 'desenlace': '', 'observacion': '', 'registrado_por': 'JOEL', 'fecha_desenlace': '', 'apelado': ''}]}
     if '/api/usuarios/lista' in url:   # _PRELOAD_AZURE_V1
         RED.setdefault('usrlista', []).append(1)
+        if SEDEP['usr'] == 'vacia': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_USR_V1: sede sin usuarios
+        if SEDEP['usr'] == 'sin_sede': return {'success': False, 'sin_sede': True, 'error': 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.'}
         return {'success': True, 'data': resp_google('getUsuarios')['data'], 'fuente': 'azure'}
     if '/atenciones/stats' in url:
         return {'success': True, 'resumen_global': {'hoy': 1, 'este_mes': 2, 'este_anio': 3, 'en_proceso': 1, 'finalizados': 2, 'total': 3},
@@ -2006,6 +2008,20 @@ with sync_playwright() as pw:
     pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
+
+    # ───────── Lista de usuarios por sede en Acceso a Modulos (_SEDE_USR_V1, 12-dic-2026) ─────────
+    pu = ctx.new_page(); erru = []
+    pu.on('pageerror', lambda e: erru.append(str(e)[:300]))
+    pu.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pu.wait_for_timeout(4000)
+    ABRE = "async () => { await permAbrir(); const o = Array.from(document.getElementById('permUsuario').options).map(x => x.textContent); document.getElementById('permOverlay').style.display = 'none'; return (o.length - 1) + '|' + o[0].slice(0, 44); }"
+    RED['google'].clear(); r = pu.evaluate(ABRE)
+    ok('Acceso a Modulos: la lista de usuarios sigue saliendo de Supabase como siempre', int(r.split('|')[0]) > 0 and '— elige un usuario —' in r and 'permisosUsuarios' not in RED['google'], r)
+    SEDEP['usr'] = 'vacia'; RED['google'].clear(); r = pu.evaluate(ABRE)
+    ok('Lista de usuarios por sede: si la sede no tiene usuarios la lista queda VACIA y NO se pide a Google (que traeria los de la otra sede)', r.startswith('0|— elige un usuario —') and 'permisosUsuarios' not in RED['google'], r + ' | ' + ','.join(RED['google'][:4]))
+    SEDEP['usr'] = 'sin_sede'; RED['google'].clear(); r = pu.evaluate(ABRE)
+    ok('Lista de usuarios por sede: si el servidor no pudo comprobar la sede, se avisa y NO se pide a Google', r.startswith('0|Error: No se pudo comprobar tu sede') and 'permisosUsuarios' not in RED['google'], r + ' | ' + ','.join(RED['google'][:4]))
+    ok('Lista de usuarios por sede sin errores de JavaScript', not erru, '; '.join(erru[:3]))
+    SEDEP['usr'] = None; pu.close()
 
     # ───────── Informe General de GH por sede (_SEDE_GH_V1, 12-dic-2026) ─────────
     pg2 = ctx.new_page(); errg = []

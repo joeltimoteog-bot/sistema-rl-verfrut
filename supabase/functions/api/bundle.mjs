@@ -86043,6 +86043,23 @@ var require_usuarios_lista = __commonJS({
             };
             return o;
           });
+          /* ═══ _SEDE_USR_V1 (12-dic-2026, decision de Joel: desde una sede no se ve la otra) — LISTA DE USUARIOS POR SEDE ═══
+             Un usuario es de Olmos si su empresa es de Olmos (la misma regla de shared/sede.js). Quien es de una sola sede recibe solo
+             los usuarios de su sede; quien ve las dos recibe la sede que eligio (o todos). La respuesta filtrada lleva "sede".
+             La lista de bajas (?bajas=1: solo usuario y nombre de cuentas eliminadas) no cambia. Sede no comprobable: 503 sin lista. */
+          let mU = "TODO";
+          try {
+            mU = await require_sede().modo(pool, { usuario: t.usuario });
+          } catch (eS) {
+            context.log.warn("[usuarios-lista] SIN_SEDE_USR: " + eS.message);
+            context.res = { status: 503, body: { success: false, sin_sede: true, error: "No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos." } };
+            return;
+          }
+          if (mU === "OLMOS" || mU === "PIURA") {
+            const SDu = require_sede(), deO = (u) => SDu.EMPRESAS_OLMOS.indexOf(SDu._N(u.empresa)) >= 0;
+            context.res = { status: 200, body: { success: true, data: data.filter((u) => deO(u) === (mU === "OLMOS")), fuente: "azure", sede: mU } };
+            return;
+          }
           context.res = { status: 200, body: { success: true, data, fuente: "azure" } };
         }
       } catch (err) {

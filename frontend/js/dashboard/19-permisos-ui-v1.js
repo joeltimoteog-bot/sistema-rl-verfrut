@@ -267,6 +267,7 @@ function permCerrar() {
    AZURE (/usuarios/lista, con el login firmado); Google queda de respaldo. Antes solo iba a Google y
    si Google respondia mal (p. ej. "Accion no reconocida: undefined" bajo carga) la lista quedaba vacia. */
 async function _permListaUsuarios() {
+  var _sinSede = false;   /* _SEDE_USR_V1 (12-dic-2026) */
   try {
     var tk = sessionStorage.getItem('rl_token');
     if (tk && typeof AZURE_FN_BASE !== 'undefined' && window.AbortController) {
@@ -274,12 +275,14 @@ async function _permListaUsuarios() {
       var r = await fetch(AZURE_FN_BASE + '/usuarios/lista', { method: 'GET', signal: ctl.signal, headers: { 'Authorization': 'Bearer ' + tk } });
       clearTimeout(t);
       var j = await r.json();
-      if (j && j.success && Array.isArray(j.data) && j.data.length) {
+      if (j && j.sin_sede) _sinSede = true;
+      if (j && j.success && Array.isArray(j.data) && (j.data.length || j.sede)) {   /* _SEDE_USR_V1: una lista por sede vale aunque venga vacia */
         return { success: true, fuente: 'azure', usuarios: j.data.map(function (u) { return { usuario: u.usuario, nombre: u.nombre, rol: u.rol, activo: u.activo !== false }; })
           .sort(function (a, b) { return String(a.usuario).localeCompare(String(b.usuario)); }) };
       }
     }
   } catch (e) { console.warn('[_PERM_USUARIOS_AZURE_V1] Supabase: ' + (e && e.message) + ' -> Google'); }
+  if (_sinSede) return { success: false, error: 'No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.' };   /* _SEDE_USR_V1: sin sede comprobada no se pide la lista a Google */
   var d = await apiPost({ action: 'permisosUsuarios', usuario: USER.usuario, rol: USER.rol });
   if ((!d || !d.success) ) {   /* Google respondio mal: un reintento */
     await new Promise(function (r) { setTimeout(r, 1500); });

@@ -89,7 +89,7 @@
 
   /* ── datos ── */
   async function listaUsuarios() {
-    var yo = usr();
+    var yo = usr(), _sinSede = false;
     try {
       var tk = sessionStorage.getItem('rl_token');
       if (tk && typeof AZURE_FN_BASE !== 'undefined' && window.AbortController) {
@@ -97,11 +97,13 @@
         var r = await fetch(AZURE_FN_BASE + '/usuarios/lista', { method: 'GET', signal: ctl.signal, headers: { 'Authorization': 'Bearer ' + tk } });
         clearTimeout(t);
         var j = await r.json();
-        if (j && j.success && Array.isArray(j.data) && j.data.length) {
+        if (j && j.sin_sede) _sinSede = true;   /* _SEDE_USR_V1 (12-dic-2026): si el servidor no pudo comprobar la sede, no se pide la lista a Google */
+        if (j && j.success && Array.isArray(j.data) && (j.data.length || j.sede)) {   /* _SEDE_USR_V1: una lista por sede vale aunque venga vacia */
           return j.data.map(function (u) { return { usuario: String(u.usuario || '').toLowerCase(), nombre: u.nombre || '', rol: u.rol || '', empresa: u.empresa || '', sector: u.sector || '', activo: u.activo !== false }; });
         }
       }
     } catch (e) { console.warn('[_ACCESO_UI_V3] usuarios Supabase: ' + (e && e.message) + ' -> Google'); }
+    if (_sinSede) throw new Error('No se pudo comprobar tu sede en este momento. Intenta de nuevo en unos segundos.');
     var d = await apiPost({ action: 'permisosUsuarios', usuario: yo.usuario, rol: yo.rol });
     if (!d || !d.success) { await new Promise(function (r) { setTimeout(r, 1500); }); d = await apiPost({ action: 'permisosUsuarios', usuario: yo.usuario, rol: yo.rol }); }
     if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo leer la lista de usuarios');
