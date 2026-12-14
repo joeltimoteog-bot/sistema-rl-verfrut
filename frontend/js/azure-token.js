@@ -132,6 +132,18 @@
       var a = accionGas(url, init), cerrar = false;
       var esW = !!SG_ESCRITURAS[a] && !sgCopiaHoja(url, init);   /* _SIN_GOOGLE_ESCRITURAS_V1 */
       try { cerrar = (!!SG_CERRADAS[a] || esW) && !MODO_GOOGLE && localStorage.getItem('rl_sin_google') !== 'off'; } catch (e) { cerrar = false; }
+      /* _SIN_AVISO_COLA_V1 (14-dic-2026, decision de Joel: solo Supabase): cvAplicarDesdeAzure (el aviso a Google despues de
+         guardar en Supabase) ya no sale. Desde el 07-dic Google ya no copia nada a las hojas (_COLA_SIN_HOJA_V1); el aviso solo
+         adelantaba 3 correos (mantenimiento nuevo / programado y apelacion de preaviso), que la tarea de Google de cada 5 min
+         envia igual. Se responde "hecho" al instante: la pantalla ya no espera hasta 15 s.
+         Volver a lo de antes en un navegador: localStorage.rl_aviso_cola_google = 'on' */
+      if (a === 'cvAplicarDesdeAzure' && !cerrar && !MODO_GOOGLE) {
+        var avisar = false; try { avisar = localStorage.getItem('rl_aviso_cola_google') === 'on' || localStorage.getItem('rl_sin_google') === 'off'; } catch (e) { avisar = false; }
+        if (!avisar) {
+          sgMedir(a, true);
+          try { return new Response(JSON.stringify({ success: true, omitido: true, aplicadas: 0, quedan: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }); } catch (e) { return null; }
+        }
+      }
       sgMedir(a, cerrar);
       if (!cerrar) return null;
       try { console.warn('[_SIN_GOOGLE_V1] ' + a + ': el respaldo en Google esta cerrado (todo va con Supabase)'); } catch (e) {}
