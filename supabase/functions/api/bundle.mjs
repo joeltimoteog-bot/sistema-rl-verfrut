@@ -12362,23 +12362,55 @@ var require_cv_guardar = __commonJS({
       if (d.fecha_envio_informe) c[33] = d.fecha_envio_informe;
       return c;
     }
-    function estadoVisita(d) {
-      let estado = "EN PLAZO";
-      if (d.fecha_fin) {
-        const ff = new Date(d.fecha_fin);
-        if (!isNaN(ff.getTime())) {
-          const hoy = new Date(Date.now() - LIMA);
-          const cur = new Date(ff.getTime() - LIMA);
-          let dias = 0;
-          cur.setUTCDate(cur.getUTCDate() + 1);
-          while (cur <= hoy) {
-            if (cur.getUTCDay() !== 0) dias++;
-            cur.setUTCDate(cur.getUTCDate() + 1);
-          }
-          if (dias > 7) estado = "RETRASADO";
+    /* ═══ _VIS_PLAZO_LUNES_V1 (13-dic-2026, decision de Joel) — ESTADO DE UNA VISITA NUEVA = REGLA DEL LUNES ═══
+       Regla de Joel: la semana de visitas es lun-vie (temporada alta) o lun-sab (baja); el informe se entrega a mas tardar el LUNES
+       siguiente; si se registra despues, esta RETRASADO. Cuenta la fecha de REGISTRO en el sistema (decision de Joel).
+       Limite = primer lunes despues de la fecha fin; si ese lunes no es laborable (feriado del calendario de Cumplimiento o canje
+       "se descansa"), el siguiente dia laborable. Es la misma regla que ya calculaba la pantalla (fechaLimiteInforme).
+       Antes el servidor ignoraba eso y usaba "mas de 7 dias sin contar domingos", que dejaba EN PLAZO informes del martes al jueves.
+       Solo para visitas nuevas: las ya guardadas no se recalculan (decision de Joel). Si el calendario no se puede leer, se usa
+       lun-vie sin feriados (el limite queda en el lunes). */
+    var _calVis = { t: 0, dias: [1, 2, 3, 4, 5], fer: {} };
+    async function calVisita(pool) {
+      if (Date.now() - _calVis.t < 12e4) return _calVis;
+      const c = { t: Date.now(), dias: [1, 2, 3, 4, 5], fer: {} };
+      try {
+        const M = require_cumpl_motor();
+        const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave = 'config'");
+        let cfg = r && r.recordset && r.recordset[0] ? r.recordset[0].datos : null;
+        if (typeof cfg === "string") cfg = JSON.parse(cfg);
+        if (cfg) {
+          c.dias = M.calParseDias(cfg.dias || cfg.dias_laborables);
+          M.calParseFeriados(cfg.feriados).forEach((f) => { c.fer[f] = 1; });
         }
+        const K = await M.canjesRefrescar();
+        ((K && K.trabaja) || []).forEach((f) => { delete c.fer[f]; });
+        ((K && K.descansa) || []).forEach((f) => { c.fer[f] = 1; });
+      } catch (e) {
+        console.warn("[cv-guardar] _VIS_PLAZO_LUNES_V1 calendario no leido, se usa lun-vie sin feriados: " + e.message);
       }
-      return estado;
+      _calVis = c;
+      return c;
+    }
+    function estadoVisita(d, cal, ahoraMs) {
+      if (!d.fecha_fin) return "EN PLAZO";
+      cal = cal || { dias: [1, 2, 3, 4, 5], fer: {} };
+      const ymdU = (x) => x.toISOString().slice(0, 10);
+      const s = String(d.fecha_fin).trim();
+      let ff;
+      if (/^\d{4}-\d\d-\d\d/.test(s) && !(d.fecha_fin instanceof Date)) ff = new Date(s.slice(0, 10) + "T00:00:00Z");
+      else {
+        const x = new Date(d.fecha_fin);
+        if (isNaN(x.getTime())) return "EN PLAZO";
+        ff = new Date(ymdU(new Date(x.getTime() - LIMA)) + "T00:00:00Z");
+      }
+      if (isNaN(ff.getTime())) return "EN PLAZO";
+      const lim = new Date(ff.getTime());
+      do lim.setUTCDate(lim.getUTCDate() + 1); while (lim.getUTCDay() !== 1);
+      let g = 0;
+      while ((cal.dias.indexOf(lim.getUTCDay()) < 0 && lim.getUTCDay() !== 1 || cal.fer[ymdU(lim)]) && g++ < 30) lim.setUTCDate(lim.getUTCDate() + 1);
+      const hoy = new Date(ymdU(new Date((ahoraMs == null ? Date.now() : ahoraMs) - LIMA)) + "T00:00:00Z");
+      return hoy > lim ? "RETRASADO" : "EN PLAZO";
     }
     function fotosDe(d) {
       if (Array.isArray(d.fotos_urls)) return d.fotos_urls.filter(Boolean).join("|");
@@ -12487,6 +12519,7 @@ var require_cv_guardar = __commonJS({
       if ((accion === "saveCaso" || accion === "updateCaso") && d.fecha_envio_informe !== void 0 && d.fecha_envio_informe !== "") {
         if (!await esAdminUsuario(pool, usuario)) delete d.fecha_envio_informe;
       }
+      const _calV = accion === "saveVisita" ? await calVisita(pool) : null;   /* _VIS_PLAZO_LUNES_V1 */
       const tx = new sql.Transaction(pool);
       await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       let resp, nro = null, cuerpoHoja = Object.assign({}, d), _histAntes = null;
@@ -12502,7 +12535,7 @@ var require_cv_guardar = __commonJS({
           let celdas, extra = {};
           if (accion === "saveCaso") celdas = filaNuevoCaso(d, nro, ahora);
           else {
-            const estado = estadoVisita(d), fotosStr = fotosDe(d);
+            const estado = estadoVisita(d, _calV), fotosStr = fotosDe(d);
             celdas = filaNuevaVisita(d, nro, ahora, estado, fotosStr);
             extra = { estado, fotos_count: fotosStr ? fotosStr.split("|").length : 0, enlace_informe: d.enlace_informe || "" };
             cuerpoHoja._estadoAzure = estado;
