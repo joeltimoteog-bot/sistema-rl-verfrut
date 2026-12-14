@@ -13926,6 +13926,42 @@ var require_cap_guardar = __commonJS({
   }
 });
 
+// shared/admin-marcado.js
+var require_admin_marcado = __commonJS({
+  "shared/admin-marcado.js"(exports, module) {
+    "use strict";
+    /* _ADM_MARCADO_V1 (14-dic-2026, decision de Joel): en Horas, Horarios, Cartas de Preaviso y Programador de Almuerzos
+       puede trabajar, ademas de la lista de siempre, todo ADMINISTRADOR (activo, no eliminado) al que Joel le marco ese
+       modulo en Acceso a Modulos (permisosmodulos). Un supervisor con el modulo marcado NO pasa por aqui: sigue como antes.
+       Cache de 1 minuto. Interruptor: ADMIN_MARCADO=off vuelve a solo la lista. Si la base no responde: no (como antes). */
+    var { sql } = require_db();
+    var ROLES = ["administrador", "administrador 01", "administrador 02", "admin", "admin01", "admin02"];
+    var _c = {};
+    var si = (v) => v === true || v === 1 || String(v == null ? "" : v).trim() === "1" || String(v == null ? "" : v).trim().toLowerCase() === "true";
+    async function marcado(pool, usuario, modulo) {
+      if (String(process.env.ADMIN_MARCADO || "").toLowerCase() === "off") return false;
+      const u = String(usuario || "").trim().toLowerCase(), m = String(modulo || "").trim();
+      if (!u || !m || !pool) return false;
+      const k = u + "|" + m, c = _c[k];
+      if (c && Date.now() - c.t < 6e4) return c.v;
+      let v = false;
+      try {
+        const r = await pool.request().input("u", sql.NVarChar(100), u).query("SELECT TOP 1 rol, eliminado FROM dbo.usuarios WHERE LOWER(usuario) = @u AND activo = 1");
+        const x = r.recordset && r.recordset[0];
+        if (x && !si(x.eliminado) && ROLES.indexOf(String(x.rol || "").trim().toLowerCase()) >= 0) {
+          const q = await pool.request().input("u", sql.NVarChar(100), u).input("m", sql.NVarChar(60), m).query("SELECT permitido FROM dbo.permisosmodulos WHERE LOWER(LTRIM(RTRIM(usuario))) = @u AND modulo = @m");
+          v = !!(q.recordset && q.recordset.length && si(q.recordset[0].permitido));
+        }
+      } catch (e) {
+        return false;
+      }
+      _c[k] = { t: Date.now(), v };
+      return v;
+    }
+    module.exports = { marcado, ROLES };
+  }
+});
+
 // shared/alm-guardar.js
 var require_alm_guardar = __commonJS({
   "shared/alm-guardar.js"(exports, module) {
@@ -13999,7 +14035,7 @@ var require_alm_guardar = __commonJS({
     async function ejecutar(pool, accion, b, usuario, prueba, ahoraMs, sede) {
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       b = b || {};
-      if (accion !== "registrarEnvioAlmuerzos" && !tiene(usuario)) return { status: 200, body: { success: false, error: SIN_PERMISO[accion] } };
+      if (accion !== "registrarEnvioAlmuerzos" && !tiene(usuario) && !await require_admin_marcado().marcado(pool, usuario, "navAlmuerzos")) return { status: 200, body: { success: false, error: SIN_PERMISO[accion] } };   /* _ADM_MARCADO_V1 */
       const sdA = sede && sede.sd || null, alcance = sede && (sede.vista === "OLMOS" || sede.vista === "PIURA") ? sede.vista : "TODO";   /* _SEDE_ALM_V1 */
       const clave = accion === "registrarEnvioAlmuerzos" ? K_BIT : K_LISTA, ancho = accion === "registrarEnvioAlmuerzos" ? ANCHO_BIT : ANCHO_LISTA;
       await CG.asegurarTablas(pool);
@@ -14116,8 +14152,8 @@ var require_alm_guardar = __commonJS({
         throw e;
       }
     }
-    function getAlmuerzos(T, usuario, vista) {
-      if (!tiene(usuario)) return { success: false, error: SIN_PERMISO.getAlmuerzos, colaboradores: [] };
+    function getAlmuerzos(T, usuario, vista, marcadoA) {
+      if (!tiene(usuario) && marcadoA !== true) return { success: false, error: SIN_PERMISO.getAlmuerzos, colaboradores: [] };
       const t = (v) => S(v).trim();
       const out = [], conSede = vista === "OLMOS" || vista === "PIURA";   /* _SEDE_ALM_V1 */
       T.filas.forEach((r) => {
@@ -14190,7 +14226,7 @@ var require_alm_guardar2 = __commonJS({
             context.res = { status: 503, body: { success: false, error: "Tabla de almuerzos aun no cargada" } };
             return;
           }
-          context.res = { status: 200, body: H.getAlmuerzos(T, String(t.usuario), sedeA.vista) };
+          context.res = { status: 200, body: H.getAlmuerzos(T, String(t.usuario), sedeA.vista, await require_admin_marcado().marcado(pool, t.usuario, "navAlmuerzos")) };   /* _ADM_MARCADO_V1 */
           return;
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false, void 0, sedeA);
@@ -74522,7 +74558,9 @@ var require_horas_guardar = __commonJS({
         } catch (eP) {
           cortes = {};
         }
-        const M = HE.crear({ registros: R.filas, motivos: Mo.filas, horarios: Ho.filas, ahora, admins: ADMINS, registradores: REGISTRADORES, cortes });
+        const uH = String(usuario || "").trim().toLowerCase();   /* _ADM_MARCADO_V1: administrador con Horas marcado = administrador de Horas */
+        const ADMS = uH && ADMINS.indexOf(uH) < 0 && REGISTRADORES.indexOf(uH) < 0 && await require_admin_marcado().marcado(pool, uH, "navHoras") ? ADMINS.concat([uH]) : ADMINS;
+        const M = HE.crear({ registros: R.filas, motivos: Mo.filas, horarios: Ho.filas, ahora, admins: ADMS, registradores: REGISTRADORES, cortes });
         const o = M.ejecutar(accion, body), resp = o.res;
         if (!resp || !resp.success) {
           await tx.rollback();
@@ -75750,7 +75788,7 @@ var require_preav_guardar = __commonJS({
     }
     async function ejecutar(pool, accion, b, usuario, prueba, ahoraMs) {
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
-      if (!esAdmin(usuario)) return { status: 200, body: { success: false, error: SIN_PERMISO[accion] } };
+      if (!esAdmin(usuario) && !await require_admin_marcado().marcado(pool, usuario, "navPreaviso")) return { status: 200, body: { success: false, error: SIN_PERMISO[accion] } };   /* _ADM_MARCADO_V1 */
       b = b || {};
       await CG.asegurarTablas(pool);
       await TH.asegurar(pool, CLAVE);
@@ -75847,8 +75885,8 @@ var require_preav_guardar = __commonJS({
         throw e;
       }
     }
-    function getPreavisos(T, usuario) {
-      if (!esAdmin(usuario)) return { success: false, error: SIN_PERMISO.getPreavisos, preavisos: [] };
+    function getPreavisos(T, usuario, marcadoP) {
+      if (!esAdmin(usuario) && marcadoP !== true) return { success: false, error: SIN_PERMISO.getPreavisos, preavisos: [] };
       const fmt = (v) => esD(v) ? v.$d ? ymdLima(new Date(v.$d).getTime()) : "" : String(v || "");
       const sv = (v) => esD(v) ? v.$s : String(v || "");
       const lista = T.filas.filter((r) => r[0] !== "" && r[0] !== null && r[0] !== void 0).map((r) => ({
@@ -77034,7 +77072,7 @@ var require_hor_guardar = __commonJS({
     async function ejecutar(pool, accion, b, usuario, prueba, ahoraMs) {
       if (ACCIONES.indexOf(accion) < 0) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       b = b || {};
-      if (!esAdmin(usuario)) return { status: 200, body: { success: false, error: accion === "horariosGuardar" ? "Solo un administrador puede cambiar los horarios." : "Solo un administrador puede borrar horarios." } };
+      if (!esAdmin(usuario) && !await require_admin_marcado().marcado(pool, usuario, "navHoras")) return { status: 200, body: { success: false, error: accion === "horariosGuardar" ? "Solo un administrador puede cambiar los horarios." : "Solo un administrador puede borrar horarios." } };   /* _ADM_MARCADO_V1 */
       await CG.asegurarTablas(pool);
       await TH.asegurar(pool, CLAVE);
       const huella = String(b.client_id || "").replace(/[^\w-]/g, "").slice(0, 90);
@@ -85480,7 +85518,7 @@ var require_preav_guardar2 = __commonJS({
             context.res = { status: 503, body: { success: false, error: "Tabla de preavisos aun no cargada" } };
             return;
           }
-          const outP = H.getPreavisos(T, String(t.usuario));
+          const outP = H.getPreavisos(T, String(t.usuario), await require_admin_marcado().marcado(pool, t.usuario, "navPreaviso"));   /* _ADM_MARCADO_V1 */
           if (outP && outP.success) {
             try {
               const mP = await SDp.modo(pool, { usuario: String(t.usuario).trim().toLowerCase() });
@@ -85499,7 +85537,7 @@ var require_preav_guardar2 = __commonJS({
           context.res = { status: 200, body: outP };
           return;
         }
-        if (H.esAdmin(t.usuario)) {   /* quien no tiene permiso recibe el "sin permisos" de siempre */
+        if (H.esAdmin(t.usuario) || await require_admin_marcado().marcado(pool, t.usuario, "navPreaviso")) {   /* _ADM_MARCADO_V1: tambien su control de sede. Quien no tiene permiso recibe el "sin permisos" de siempre */
           let sdW;
           try { sdW = await SGp.de(pool, t.usuario); } catch (eS) {
             context.log.error("[preav-guardar] sede: " + eS.message);
