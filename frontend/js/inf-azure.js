@@ -15,8 +15,13 @@
   var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/inf/';
   var ESCRIBE = { saveInformeIntegral: 1, updateInformeIntegral: 1 }, LEE = { getInformesIntegrales: 1 };
   var apagadoHasta = 0, enCurso = {};
+  /* _E360_SIN_GOOGLE_V1 (14-dic-2026, decision de Joel: solo Supabase): si Supabase falla se avisa el error y no se va a Google;
+     despues de guardar ya no se le avisa a Google. Volver a lo de antes: localStorage.rl_e360_respaldo_google = 'on' */
+  function conGoogle() { try { return localStorage.getItem('rl_e360_respaldo_google') === 'on'; } catch (e) { return false; } }
+  var MSG_SG = 'El servidor no respondió. Revisa tu conexión e intenta de nuevo en unos segundos.', MSG_SG_W = 'El servidor no respondió y NO se guardó. Revisa tu conexión e intenta de nuevo en unos segundos.';
+  function msgDe(r, w) { return (r && r.status >= 400 && r.status < 500 && r.status !== 401 && r.j && r.j.error) || (r && r.status === 401 ? 'Tu sesión expiró. Vuelve a ingresar al sistema.' : (w ? MSG_SG_W : MSG_SG)); }
   function tok() { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } }
-  function activo() { return !!tok() && Date.now() >= apagadoHasta; }
+  function activo() { return !conGoogle() || (!!tok() && Date.now() >= apagadoHasta); }
   function h32(s, seed) { var h = seed >>> 0; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function huella(b) {
     var o = {}; Object.keys(b).sort().forEach(function (k) { if (k !== 'client_id') o[k] = b[k]; });
@@ -52,11 +57,12 @@
         if (intento < 2) await new Promise(function (z) { setTimeout(z, 1500); });
       }
       if (valida(r)) {
-        if (r.j.success) { try { Promise.resolve(postPrevio.call(self, { action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y la copia JSON, en 2do plano */
+        if (r.j.success && conGoogle()) { try { Promise.resolve(postPrevio.call(self, { action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y la copia JSON, en 2do plano */
         console.log('[_INF_AZURE_V1] ' + b.action + ' en Supabase' + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : '') + (r.j.success ? '' : ': ' + r.j.error));
         return r.j;
       }
       if (r && r.status === 503) apagadoHasta = Date.now() + 5 * 60 * 1000;
+      if (!conGoogle()) { console.warn('[_E360_SIN_GOOGLE_V1] ' + b.action + ': Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' (sin respaldo en Google)'); return { success: false, error: msgDe(r, true) }; }
       console.warn('[_INF_AZURE_V1] ' + b.action + ': Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' -> se guarda por Google (respaldo)');
       return postPrevio.apply(self, args);
     })();
@@ -73,10 +79,11 @@
       try { r = await llamar(p.action, cuerpo, 10000); } catch (e) { r = null; }
       if (valida(r)) return r.j;
       if (r && r.status === 503) apagadoHasta = Date.now() + 5 * 60 * 1000;
+      if (!conGoogle()) { console.warn('[_E360_SIN_GOOGLE_V1] ' + p.action + ': Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' (sin respaldo en Google)'); return { success: false, error: msgDe(r, false), data: [] }; }
       console.warn('[_INF_AZURE_V1] ' + p.action + ': Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' -> camino de siempre');
       return getPrevio.apply(self, args);
     })();
   };
   try { apiPost = window.apiPost; apiGet = window.apiGet; } catch (e) {}
-  console.log('[_INF_AZURE_V1] listo: informes integrales, Supabase primero');
+  console.log('[_INF_AZURE_V1] listo: informes integrales en Supabase' + (conGoogle() ? ' (respaldo Google encendido)' : ''));
 })();
