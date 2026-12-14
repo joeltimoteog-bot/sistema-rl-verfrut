@@ -79433,7 +79433,9 @@ var require_informe_gh = __commonJS({
       return L.slice(0, tope).concat([o]);
     };
     function enAlcance(A, empresa, sector, sectorPrimero) {
-      if (A.sector) return secKey(sector) === A.sector;
+      /* _GH_EMP_OLMOS_V1 (13-dic-2026, Joel: "Olmos se subdivide por empresa: Bomarea SRL y las demas"): para las empresas de Olmos el
+         alcance cuenta el registro si la empresa O el fundo/sector es esa empresa (antes solo el fundo/sector). Piura: sin cambio. */
+      if (A.sector) return secKey(sector) === A.sector || (["BOMAREA", "PIRONA", "MOSQUETA", "HEFEI", "LEFKADA"].indexOf(A.sector) >= 0 && String(empresa || "").toUpperCase().indexOf(A.sector) >= 0);
       if (!A.empresa) return true;
       const porSector = EMP_SECTOR[secKey(sector)] || "", porEmpresa = empresa ? empKey(empresa) : "";
       return (sectorPrimero ? porSector || porEmpresa : porEmpresa || porSector) === A.empresa;

@@ -34,9 +34,10 @@
   function esSectorOlmos(s) { s = String(s || '').toUpperCase(); return SECTORES_OLMOS.some(function (x) { return x.toUpperCase() === s; }); }
   function opcionesAlcance() {
     var v = vistaSede(), sec = function (L) { return L.map(function (s) { return ['S:' + s, 'Sector · ' + s]; }); };
-    if (v === 'OLMOS') return [['', 'General · sede Olmos']].concat(sec(SECTORES_OLMOS));
+    var empO = function () { return SECTORES_OLMOS.map(function (s) { return ['S:' + s, 'Empresa · ' + s]; }); };   /* _GH_EMP_OLMOS_V1: en Olmos son empresas */
+    if (v === 'OLMOS') return [['', 'General · sede Olmos']].concat(empO());
     var base = [['', v === 'PIURA' ? 'General · ambas empresas' : 'General · Piura y Olmos'], ['E:RAPEL', 'Empresa · RAPEL'], ['E:VERFRUT', 'Empresa · VERFRUT']].concat(sec(SECTORES));
-    return v === 'PIURA' ? base : base.concat(sec(SECTORES_OLMOS));
+    return v === 'PIURA' ? base : base.concat(empO());
   }
   var ANIO_MIN = 2024;
   var NO_PUBLICADO = 'El informe aún no está publicado en el servidor';
@@ -317,7 +318,7 @@
     var out = q('#out'), b = q('#ver'); if (!out || !b) return;
     var P = periodo(q('#tipo').value, +q('#anio').value, +q('#m1').value, +q('#m2').value), v = q('#alc').value;
     var emp = v.indexOf('E:') === 0 ? v.slice(2) : '', sec = v.indexOf('S:') === 0 ? v.slice(2) : '';
-    var alcTxt = sec ? 'Sector ' + sec : emp ? 'Empresa ' + emp : ({ OLMOS: 'General · sede Olmos', PIURA: 'General · RAPEL y VERFRUT' }[vistaSede()] || 'General · Piura y Olmos');   /* _GH_ALC_OLMOS_V1 */
+    var alcTxt = sec ? (esSectorOlmos(sec) ? 'Empresa ' : 'Sector ') + sec : emp ? 'Empresa ' + emp : ({ OLMOS: 'General · sede Olmos', PIURA: 'General · RAPEL y VERFRUT' }[vistaSede()] || 'General · Piura y Olmos');   /* _GH_ALC_OLMOS_V1 */
     b.disabled = true; out.innerHTML = '<div class="vacio">Leyendo de Supabase la gestión de ' + esc(P.nom) + '…</div>';
     try {
       var J = await pedir({ desde: P.desde, hasta: P.hasta, empresa: emp, sector: sec });
