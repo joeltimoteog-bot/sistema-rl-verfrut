@@ -80227,7 +80227,19 @@ var require_inv_eventos = __commonJS({
         else if (m.tipo === "JUSTIFICACION") p.justificaciones++;
         else if (m.tipo === "ANULACION") p.anulaciones++;
       });
-      return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy } };
+      /* _INV_GRAFICOS_V1 (14-dic-2026, pedido de Joel): por dia, unidades que ENTRARON (recepciones) y que SALIERON (consumo de los
+         armados + salidas justificadas de producto), para el grafico de tendencia del Dashboard. Solo con la casilla Actividad. */
+      let porDia = [];
+      if (id !== 0) {
+        try {
+          porDia = (await q.query(`WITH x AS (
+              SELECT fecha, sum(unidades)::numeric AS ing, 0::numeric AS sal FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado GROUP BY 1
+              UNION ALL SELECT a.fecha, 0, sum((c->>'cantidad')::numeric) FROM rl.inve_armados a, jsonb_array_elements(coalesce(a.consumo, '[]'::jsonb)) c WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1
+              UNION ALL SELECT fecha, 0, sum(cantidad) FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1)
+            SELECT fecha::text AS fecha, sum(ing)::float8 AS ingresos, sum(sal)::float8 AS salidas FROM x WHERE fecha IS NOT NULL GROUP BY 1 ORDER BY 1`, [id])).rows;
+        } catch (eD) { porDia = []; }
+      }
+      return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy, porDia } };
     }
     var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];

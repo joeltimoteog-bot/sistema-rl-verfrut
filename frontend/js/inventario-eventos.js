@@ -506,6 +506,7 @@
       '<div class="stat-card green"><div class="stat-label">Unidades recibidas hoy (' + esc(dd) + ')</div><div class="stat-val" id="dbUndHoy">' + (D ? f(undHoy) : '…') + '</div><div class="stat-sub">' + (D ? f(recHoy.length) + ' ' + (recHoy.length === 1 ? 'ingreso registrado' : 'ingresos registrados') : 'cargando…') + '</div></div>' +
       '<div class="stat-card"><div class="stat-label">Avance de lo pedido</div><div class="stat-val">' + (pctT == null ? '—' : pctT + '%') + '</div><div class="stat-sub">' + (pedT > 0 ? f(recT) + ' de ' + f(pedT) + ' unidades' : 'sin cantidades pedidas') + '</div></div>' +
       '<div class="stat-card amber"><div class="stat-label">' + esc(unidad(2)) + ' que se pueden armar</div><div class="stat-val">' + f(e.max_armables) + '</div><div class="stat-sub">' + f(e.armadas) + ' armadas · ' + f(e.entregadas) + ' entregadas</div></div></div>';
+    h += graficosDash(e, D);   /* _INV_GRAFICOS_V1 */
     h += '<div class="card" style="margin-bottom:14px"><div class="card-title">📦 Avance por producto</div>';
     if (!PR.length) h += '<div class="empty">Aún no hay productos en este evento.</div>';
     else h += '<div class="tbl-wrap"><table class="tbl" id="dbProd"><thead><tr><th>Producto</th><th>Pedido</th><th>Recibido</th><th style="min-width:160px">Avance</th><th>En almacén</th></tr></thead><tbody>' +
@@ -538,6 +539,70 @@
     h += '</div>';
     c.innerHTML = h; enlazar(c);
     var b = $('dbBtn'); if (b) b.addEventListener('click', function () { dashRefrescar(); });
+  }
+
+
+  /* ───────────── _INV_GRAFICOS_V1 (14-dic-2026, pedido de Joel): gráficos del Dashboard (SVG propio, sin librerías) ───────────── */
+  var GC = { azul: '#0a2463', verde: '#16a34a', ambar: '#f59e0b', rojo: '#dc2626', gris: '#94a3b8' };
+  var corto = function (n) { n = Number(n) || 0; var a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M' : a >= 1e4 ? Math.round(n / 1e3) + 'k' : f(n); };
+  var ddmmC = function (s) { var p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : String(s || ''); };
+  function leyenda(series) {
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:#334155;margin:4px 0 6px">' + series.map(function (s) {
+      return '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:' + s.color + ';display:inline-block"></span>' + esc(s.nombre) + '</span>'; }).join('') + '</div>';
+  }
+  /* barras agrupadas: grupos [{nombre, valores:[...]}], series [{nombre, color}] */
+  function svgBarras(id, grupos, series) {
+    if (!grupos.length) return '<div class="empty">Sin datos todavía.</div>';
+    var W = 640, H = 240, iz = 46, de = 10, ar = 16, ab = 42, aw = W - iz - de, ah = H - ar - ab;
+    var max = 0; grupos.forEach(function (g) { g.valores.forEach(function (v) { if ((Number(v) || 0) > max) max = Number(v) || 0; }); }); if (!max) max = 1;
+    var gw = aw / grupos.length, bw = Math.max(4, Math.min(48, (gw * 0.78) / series.length)), h = '';
+    for (var k = 0; k <= 4; k++) { var y = ar + ah - ah * k / 4; h += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" stroke="#e2e8f0"/><text x="' + (iz - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#64748b">' + corto(max * k / 4) + '</text>'; }
+    grupos.forEach(function (g, i) {
+      var x0 = iz + gw * i + (gw - bw * series.length) / 2;
+      g.valores.forEach(function (v, j) {
+        v = Number(v) || 0; var bh = Math.max(v > 0 ? 1 : 0, ah * v / max), x = x0 + bw * j, y = ar + ah - bh;
+        h += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (bw - 2).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + series[j].color + '"><title>' + esc(g.nombre + ' · ' + series[j].nombre + ': ' + f(v)) + '</title></rect>';
+        if (bw >= 22 && v > 0) h += '<text x="' + (x + (bw - 2) / 2).toFixed(1) + '" y="' + (y - 4).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#334155">' + corto(v) + '</text>';
+      });
+      var et = String(g.nombre); if (et.length > 18) et = et.slice(0, 17) + '…';
+      h += '<text x="' + (iz + gw * i + gw / 2).toFixed(1) + '" y="' + (H - ab + 16) + '" text-anchor="middle" font-size="11" fill="#334155">' + esc(et) + '<title>' + esc(g.nombre) + '</title></text>';
+    });
+    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">' + h + '</svg>';
+  }
+  /* lineas por dia: fechas ['YYYY-MM-DD'], series [{nombre, color, valores:[]}] */
+  function svgLineas(id, fechas, series) {
+    if (!fechas.length) return '<div class="empty">Sin datos todavía.</div>';
+    var W = 640, H = 240, iz = 46, de = 14, ar = 16, ab = 34, aw = W - iz - de, ah = H - ar - ab;
+    var max = 0; series.forEach(function (s) { s.valores.forEach(function (v) { if ((Number(v) || 0) > max) max = Number(v) || 0; }); }); if (!max) max = 1;
+    var n = fechas.length, X = function (i) { return n === 1 ? iz + aw / 2 : iz + aw * i / (n - 1); }, Y = function (v) { return ar + ah - ah * (Number(v) || 0) / max; }, h = '';
+    for (var k = 0; k <= 4; k++) { var y = ar + ah - ah * k / 4; h += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" stroke="#e2e8f0"/><text x="' + (iz - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#64748b">' + corto(max * k / 4) + '</text>'; }
+    var paso = Math.max(1, Math.ceil(n / 10));
+    fechas.forEach(function (d, i) { if (i % paso === 0 || i === n - 1) h += '<text x="' + X(i).toFixed(1) + '" y="' + (H - ab + 16) + '" text-anchor="middle" font-size="11" fill="#334155">' + esc(ddmmC(d)) + '</text>'; });
+    series.forEach(function (s) {
+      var pts = s.valores.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ');
+      if (n > 1) h += '<polyline points="' + pts + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+      s.valores.forEach(function (v, i) { h += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3.5" fill="' + s.color + '"><title>' + esc(ddmmC(fechas[i]) + ' · ' + s.nombre + ': ' + f(v)) + '</title></circle>'; });
+    });
+    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">' + h + '</svg>';
+  }
+  function graficosDash(e, D) {
+    var tarjeta = function (t, sub, cuerpo) { return '<div class="card" style="margin-bottom:14px"><div class="card-title">' + t + '</div>' + (sub ? '<div style="color:#64748b;font-size:12.5px;margin:-4px 0 6px">' + sub + '</div>' : '') + cuerpo + '</div>'; };
+    var h = '', U = unidad(2);
+    /* 1. entrega y stock */
+    var g1 = [{ nombre: U.charAt(0).toUpperCase() + U.slice(1), valores: [e.armadas, e.entregadas, Math.max(0, Number(e.saldo) || 0)] }];
+    var g1p = (e.productos || []).map(function (p) { return { nombre: p.producto, valores: [p.recibido, (Number(p.usado) || 0) + (Number(p.salidas) || 0), Math.max(0, Number(p.stock) || 0)] }; });
+    h += tarjeta('📊 Entrega y stock', esc(U) + ': armadas, entregadas y las que quedan en almacén. Productos: lo recibido, lo que salió y lo que queda.',
+      svgBarras('grEntrega', g1, [{ nombre: 'Armadas', color: GC.azul }, { nombre: 'Entregadas', color: GC.verde }, { nombre: 'En almacén', color: GC.ambar }]) +
+      (g1p.length ? '<div style="height:10px"></div>' + svgBarras('grStock', g1p, [{ nombre: 'Recibido', color: GC.azul }, { nombre: 'Salió (armado y salidas)', color: GC.rojo }, { nombre: 'En almacén', color: GC.ambar }]) : ''));
+    /* 2. tendencia diaria de mercaderia: ingresos y salidas */
+    var PD = (D && D.porDia) || [];
+    h += tarjeta('📈 Tendencia diaria de mercadería', 'Unidades que ingresaron (recepciones) y que salieron (consumo del armado y salidas justificadas), por día.',
+      !D ? '<div class="empty">⏳ Cargando...</div>' : svgLineas('grMerca', PD.map(function (x) { return x.fecha; }), [{ nombre: 'Ingresos', color: GC.verde, valores: PD.map(function (x) { return x.ingresos; }) }, { nombre: 'Salidas', color: GC.rojo, valores: PD.map(function (x) { return x.salidas; }) }]));
+    /* 3. tendencia diaria de armado y entrega */
+    var DI = e.dias || [];
+    h += tarjeta('📉 Tendencia diaria de armado y entrega', esc(U) + ' armadas y entregadas (lista + tickets + donaciones) cada día.',
+      svgLineas('grArmEnt', DI.map(function (x) { return x.fecha; }), [{ nombre: 'Armadas', color: GC.azul, valores: DI.map(function (x) { return x.armadas; }) }, { nombre: 'Entregadas', color: GC.verde, valores: DI.map(function (x) { return x.entregadas; }) }]));
+    return h;
   }
 
   /* ───────────── pestaña Actividad (_INV_ACTIVIDAD_V1): quién registró qué y a qué hora ───────────── */

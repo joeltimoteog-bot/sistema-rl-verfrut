@@ -1996,6 +1996,44 @@ with sync_playwright() as pw:
        and '100%' in r['t1'] and '50%' in r['t1'] and '8,102' in r['t1'] and 'Jose <i>Siancas</i>' in r['t1'] and 'PEPSI <b>X</b>' in r['t1'] and r.get('filas1') == 2 and r.get('nuevos1') == 0 and not r.get('xss'), json.dumps(r, ensure_ascii=False)[:1500])
     ok('Inventario Dashboard: se actualiza solo (pide de nuevo el evento y la actividad) y el ingreso que llega se ve al instante resaltado como nuevo; al salir de la pestaña deja de pedir',
        r.get('solo') and r.get('filas2') == 3 and 'Recibió 10 caja × 100 = 1000 de PANETÓN' in r.get('nuevos2', '') and 'nuevo' in r['nuevos2'].lower() and '4,282' in r.get('t2', '') and r.get('paro'), json.dumps([r.get('solo'), r.get('filas2'), r.get('nuevos2'), r.get('t2'), r.get('paro')], ensure_ascii=False)[:900])
+    # ── _INV_GRAFICOS_V1 (14-dic): graficos del Dashboard: entrega y stock (barras), tendencia diaria de mercaderia y de armado/entrega (lineas) ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.dash) return { sin: true };
+        const f0 = window.fetch, u0 = sessionStorage.getItem('user');
+        const E1 = { id: 1, titulo: 'ENTREGA DE CANASTAS NAVIDEÑAS 2026', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 300, entregadas: 120, cierres: 0, saldo: 180 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: { actividad: true }, eventos: [E1], sectores: [], responsables: [],
+          evento: Object.assign({}, E1, { max_armables: 7902, receta: [], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [],
+            dias: [{ fecha: '2026-12-16', armadas: 200, entregadas: 80 }, { fecha: '2026-12-17', armadas: 100, entregadas: 40 }],
+            productos: [{ producto: 'PANETÓN <b>X</b>', pedido: 8202, recibido: 8202, usado: 300, salidas: 7, stock: 7895, en_receta: true }, { producto: 'PEPSI', pedido: 8202, recibido: 3282, usado: 300, salidas: 0, stock: 2982, en_receta: true }] }) });
+        const act = () => ({ success: true, sede: 'PIURA', evento_id: 1, total: 0, movimientos: [], hoy: {}, porUsuario: [],
+          porDia: [{ fecha: '2026-12-04', ingresos: 5382, salidas: 0 }, { fecha: '2026-12-11', ingresos: 3282, salidas: 0 }, { fecha: '2026-12-16', ingresos: 0, salidas: 407 }] });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0];
+          return new Response(JSON.stringify(acc === 'estado' ? est() : acc === 'actividad' ? act() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms)), tit = sel => [...document.querySelectorAll(sel + ' title')].map(t => t.textContent);
+        try {
+          sessionStorage.setItem('rl_inv_bienvenida', '1');
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, JSON.parse(u0 || '{}'), { usuario: 'jtimoteo', nombre: 'JOEL', rol: 'administrador' })));
+          window._invEv.S.dashMs = 0; window._invEv.act.datos = null; window._invEv.act.ev = null; window._invEv.dash.desde = '';
+          await window._invEv.cargar(1); window._invEv.ir('dashboard'); await espera(400);
+          const t = (g('tab-ev-dashboard').innerText || '').replace(/\\s+/g, ' ');
+          const r = { barras1: document.querySelectorAll('#grEntrega rect').length, barras2: document.querySelectorAll('#grStock rect').length,
+            lineasM: document.querySelectorAll('#grMerca polyline').length, puntosM: document.querySelectorAll('#grMerca circle').length,
+            lineasA: document.querySelectorAll('#grArmEnt polyline').length, puntosA: document.querySelectorAll('#grArmEnt circle').length,
+            t1: tit('#grEntrega').join(' | '), t2: tit('#grStock').join(' | '), tM: tit('#grMerca').join(' | '), tA: tit('#grArmEnt').join(' | '),
+            xss: !!document.querySelector('#grStock b, #tab-ev-dashboard svg b'), titulos: t.slice(0, 4000) };
+          window._invEv.ir('inicio');
+          return r;
+        } finally { window.fetch = f0; if (u0 !== null) sessionStorage.setItem('user', u0); } }""")
+    ok('Inventario Dashboard, gráfico de barras "Entrega y stock": canastas armadas / entregadas / en almacén y por producto recibido / salió / en almacén',
+       r.get('sin') is not True and r.get('barras1') == 3 and r.get('barras2') == 6 and 'Armadas: 300' in r.get('t1', '') and 'Entregadas: 120' in r['t1'] and 'En almacén: 180' in r['t1']
+       and 'PANETÓN <b>X</b> · Salió (armado y salidas): 307' in r.get('t2', '') and 'PEPSI · En almacén: 2,982' in r['t2'] and not r.get('xss'), json.dumps(r, ensure_ascii=False)[:1500])
+    ok('Inventario Dashboard, tendencias diarias: mercadería (ingresos y salidas por día) y armado / entrega por día, con sus fechas',
+       r.get('lineasM') == 2 and r.get('puntosM') == 6 and '04/12 · Ingresos: 5,382' in r.get('tM', '') and '16/12 · Salidas: 407' in r['tM']
+       and r.get('lineasA') == 2 and r.get('puntosA') == 4 and '16/12 · Armadas: 200' in r.get('tA', '') and '17/12 · Entregadas: 40' in r['tA']
+       and 'Tendencia diaria de mercadería'.lower() in r.get('titulos', '').lower() and 'Tendencia diaria de armado y entrega'.lower() in r['titulos'].lower(), json.dumps(r, ensure_ascii=False)[:1500])
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
