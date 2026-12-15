@@ -66,7 +66,7 @@
   /* _INV_CASILLAS_V1: partes habilitadas para el usuario (las dice el servidor). Si el servidor aún no las envía, como antes. */
   var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad' };
   var P = function (k) { var E = S.est; if (!E) return false; if (!E.permisos) return k === 'config' ? !!E.config : k !== 'actividad'; return !!E.permisos[k]; };
-  var tabPermitida = function (t) { return t === 'inicio' || t === 'config' || (t === 'entrega' ? P('entrega') || P('reporte') : P(t)); };
+  var tabPermitida = function (t) { return t === 'inicio' || t === 'config' || (t === 'dashboard' ? dashPermitido() : t === 'entrega' ? P('entrega') || P('reporte') : P(t)); };
   function restringida(nombre) {
     return '<div class="card ev-restringida" style="text-align:center;padding:36px 20px"><div style="font-size:40px">🔒</div><div style="font-size:17px;font-weight:800;color:#0a2463;margin-top:8px">' + esc(nombre) + ' restringida</div>' +
       '<div style="color:#475569;margin-top:8px;font-size:14px;line-height:1.5">No puedes ingresar: esta parte está restringida por temas de seguridad.<br>Si necesitas acceso, llama a <b>Joel Timoteo</b> para que te lo habilite.</div></div>';
@@ -74,7 +74,7 @@
   /* solo se muestran las pestañas de las partes habilitadas (Evento y Configuración siempre; Configuración avisa si está restringida) */
   function casillasArmazon() {
     if (!S.est || S.est.elegirSede) return;
-    ['recepcion', 'armar', 'entrega', 'actividad'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
+    ['recepcion', 'armar', 'entrega', 'actividad', 'dashboard'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
     if (!tabPermitida(S.tab)) { S.tab = 'inicio'; if (typeof window.showTab === 'function') window.showTab('ev-inicio', $('evBtn-inicio')); }
   }
   var abierto = function () { var e = ev(); return !!e && e.estado === 'ABIERTO'; };
@@ -142,7 +142,7 @@
   var val = function (id) { var e = $(id); return e ? String(e.value).trim() : ''; };
 
   /* ───────────── armazón: pestañas nuevas y pestañas anteriores ───────────── */
-  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['config', '⚙️ Configuración']];
+  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['dashboard', '📊 Dashboard'], ['config', '⚙️ Configuración']];   /* _INV_DASHBOARD_V1 */
   function armazon() {
     var tabs = document.querySelector('.tabs'); if (!tabs || $('tab-ev-inicio')) return !!tabs;
     var viejos = Array.prototype.slice.call(tabs.querySelectorAll('.tab-btn'));
@@ -457,6 +457,89 @@
     c.innerHTML = h; enlazar(c);
   }
 
+
+  /* ───────────── _INV_DASHBOARD_V1 (14-dic-2026, pedido de Joel): Dashboard en vivo de los ingresos ─────────────
+     Solo administradores (rol administrador) con la casilla Actividad (inv_actividad; Joel la tiene siempre). Muestra lo que se
+     va registrando: unidades recibidas hoy, avance de cada producto contra lo pedido, ingresos de hoy por persona y los últimos
+     ingresos (lo nuevo resaltado). Se actualiza solo cada 20 segundos mientras la pestaña está abierta. Solo lectura: usa los mismos
+     datos que Evento y Actividad (el servidor ya exige la casilla para Actividad). */
+  var DASH = { reloj: null, desde: '', t: 0, cargando: false };
+  var esAdminRol = function () { return /^admin/i.test(String(usr().rol || '').trim()); };
+  var dashPermitido = function () { return esAdminRol() && P('actividad'); };
+  async function dashRefrescar() {
+    if (DASH.cargando) return; DASH.cargando = true;
+    try { await cargar(S.id); await actCargar(); DASH.t = Date.now(); } finally { DASH.cargando = false; }
+    if (S.tab === 'dashboard') pDashboard();
+  }
+  function dashReloj() {
+    if (DASH.reloj) return;
+    DASH.reloj = setInterval(function () {
+      if (S.tab !== 'dashboard') { clearInterval(DASH.reloj); DASH.reloj = null; DASH.desde = ''; return; }
+      if (document.hidden) return;
+      dashRefrescar();
+    }, S.dashMs || 20000);
+  }
+  function pDashboard() {
+    var c = $('tab-ev-dashboard'); if (!c) return;
+    var E = S.est, e = ev(), h = cabecera('evAl-dash');
+    if (!E) { c.innerHTML = h; return; }
+    if (!dashPermitido()) { c.innerHTML = h + restringida('El Dashboard'); enlazar(c); return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    dashReloj();
+    var D = (ACT.datos && ACT.ev === e.id) ? ACT.datos : null;
+    if (!D && !ACT.cargando && !(ACT.error && ACT.ev === e.id)) actCargar();
+    var hy = hoy(), MV = D ? (D.movimientos || []) : [];
+    var REC = MV.filter(function (m) { return m.tipo === 'RECEPCION'; });
+    if (D && DASH.desde === '') DASH.desde = (REC[0] || {}).ts || '0';
+    var recHoy = REC.filter(function (m) { return !m.anulado && diaLima(m.ts) === hy; });
+    var undHoy = recHoy.reduce(function (s, m) { return s + (Number(m.cantidad) || 0); }, 0);
+    var PR = e.productos || [], pedT = 0, recT = 0;
+    PR.forEach(function (p) { if (p.pedido != null) { pedT += Number(p.pedido) || 0; recT += Math.min(Number(p.recibido) || 0, Number(p.pedido) || 0); } });
+    var pctT = pedT > 0 ? Math.round(recT / pedT * 100) : null;
+    var dd = hy.split('-').reverse().join('/');
+    h += '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between"><div><div class="card-title" style="margin:0">📊 Dashboard en vivo · ' + esc(nombreEv(e)) + '</div>' +
+      '<div style="color:#64748b;font-size:12.5px;margin-top:4px">Lo que registran los usuarios aparece aquí solo. Se actualiza cada 20 segundos. ' +
+      (DASH.t || ACT.t ? 'Última actualización: <b id="dbHora">' + esc(horaL(new Date(DASH.t || ACT.t).toISOString(), true)) + '</b>' : '') + '</div></div>' +
+      '<button class="btn btn-gray btn-sm" id="dbBtn" type="button">🔄 Actualizar ahora</button></div>' +
+      (ACT.error && ACT.ev === e.id ? '<div class="alert alert-err" style="margin-top:10px">' + esc(ACT.error) + '</div>' : '') + '</div>';
+    h += '<div class="grid3" style="margin-bottom:14px">' +
+      '<div class="stat-card green"><div class="stat-label">Unidades recibidas hoy (' + esc(dd) + ')</div><div class="stat-val" id="dbUndHoy">' + (D ? f(undHoy) : '…') + '</div><div class="stat-sub">' + (D ? f(recHoy.length) + ' ' + (recHoy.length === 1 ? 'ingreso registrado' : 'ingresos registrados') : 'cargando…') + '</div></div>' +
+      '<div class="stat-card"><div class="stat-label">Avance de lo pedido</div><div class="stat-val">' + (pctT == null ? '—' : pctT + '%') + '</div><div class="stat-sub">' + (pedT > 0 ? f(recT) + ' de ' + f(pedT) + ' unidades' : 'sin cantidades pedidas') + '</div></div>' +
+      '<div class="stat-card amber"><div class="stat-label">' + esc(unidad(2)) + ' que se pueden armar</div><div class="stat-val">' + f(e.max_armables) + '</div><div class="stat-sub">' + f(e.armadas) + ' armadas · ' + f(e.entregadas) + ' entregadas</div></div></div>';
+    h += '<div class="card" style="margin-bottom:14px"><div class="card-title">📦 Avance por producto</div>';
+    if (!PR.length) h += '<div class="empty">Aún no hay productos en este evento.</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="dbProd"><thead><tr><th>Producto</th><th>Pedido</th><th>Recibido</th><th style="min-width:160px">Avance</th><th>En almacén</th></tr></thead><tbody>' +
+      PR.map(function (p) {
+        var ped = p.pedido == null ? null : Number(p.pedido) || 0, rc = Number(p.recibido) || 0, pc = ped ? Math.min(100, Math.round(rc / ped * 100)) : null;
+        var col = pc == null ? '#94a3b8' : pc >= 100 ? '#16a34a' : pc >= 50 ? '#f59e0b' : '#dc2626';
+        return '<tr><td><b>' + esc(p.producto) + '</b></td><td>' + (ped == null ? '—' : f(ped)) + '</td><td><b>' + f(rc) + '</b></td><td>' +
+          (pc == null ? '<span style="color:#64748b">sin pedido</span>' : '<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;background:#e2e8f0;border-radius:6px;height:10px;overflow:hidden"><div style="width:' + pc + '%;height:100%;background:' + col + '"></div></div><b style="min-width:38px;text-align:right">' + pc + '%</b></div>') +
+          '</td><td>' + f(p.stock) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    h += '</div>';
+    var Q = {};
+    recHoy.forEach(function (m) { var k = m.usuario || '—'; var q = Q[k] || (Q[k] = { nombre: m.nombre || k, usuario: k, n: 0, und: 0, ultimo: m.ts }); q.n++; q.und += Number(m.cantidad) || 0; if (m.ts > q.ultimo) q.ultimo = m.ts; });
+    var L = Object.keys(Q).map(function (k) { return Q[k]; }).sort(function (a, b) { return b.und - a.und; });
+    h += '<div class="card" style="margin-bottom:14px"><div class="card-title">👥 Ingresos de hoy por persona</div>';
+    if (!D) h += '<div class="empty">⏳ Cargando...</div>';
+    else if (!L.length) h += '<div class="empty">Hoy todavía nadie ha registrado ingresos.</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="dbPersonas"><thead><tr><th>Persona</th><th>Ingresos</th><th>Unidades</th><th>Último</th></tr></thead><tbody>' +
+      L.map(function (p) { return '<tr><td><b>' + esc(p.nombre) + '</b><br><span style="color:#64748b;font-size:11.5px">' + esc(p.usuario) + '</span></td><td>' + f(p.n) + '</td><td><b>' + f(p.und) + '</b></td><td>' + esc(horaL(p.ultimo, true)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    h += '</div>';
+    var UL = REC.slice(0, 15);
+    h += '<div class="card"><div class="card-title">🕒 Últimos ingresos (lo último primero)</div>';
+    if (!D) h += '<div class="empty">⏳ Cargando...</div>';
+    else if (!UL.length) h += '<div class="empty">Todavía no hay ingresos en este evento.</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="dbUltimos"><thead><tr><th>Fecha y hora</th><th>Quién</th><th>Qué ingresó</th></tr></thead><tbody>' +
+      UL.map(function (m) {
+        var nuevo = DASH.desde && DASH.desde !== '0' ? m.ts > DASH.desde : (DASH.desde === '0');
+        return '<tr' + (nuevo ? ' class="db-nuevo" style="background:#ecfdf5"' : '') + '><td style="white-space:nowrap"><b>' + esc(horaL(m.ts)) + '</b>' + (nuevo ? ' <span class="badge badge-ok">nuevo</span>' : '') + '</td><td>' + esc(m.nombre) + '</td><td' + (m.anulado ? ' style="color:#94a3b8;text-decoration:line-through"' : '') + '>' + esc(m.texto) + (m.anulado ? ' (anulado)' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    h += '</div>';
+    c.innerHTML = h; enlazar(c);
+    var b = $('dbBtn'); if (b) b.addEventListener('click', function () { dashRefrescar(); });
+  }
+
   /* ───────────── pestaña Actividad (_INV_ACTIVIDAD_V1): quién registró qué y a qué hora ───────────── */
   var ACT = { datos: null, ev: null, t: 0, reloj: null, cargando: false, error: '', nuevoDesde: '', quien: '' };
   var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'] };
@@ -475,6 +558,7 @@
     }
     if (S.tab === 'actividad') pActividad();
     else if (S.tab === 'inicio' && esDueno(usr())) pInicio();   /* _INV_BIENV_DUENO_V1: el saludo del dueño muestra quién registra hoy */
+    else if (S.tab === 'dashboard') pDashboard();   /* _INV_DASHBOARD_V1 */
   }
   function actReloj() {
     if (ACT.reloj) return;
@@ -624,7 +708,7 @@
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
     dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
     if (S.est && S.est.elegirSede) { var cs = $('tab-ev-' + S.tab); if (cs) pSede(cs); return; }   /* _INV_SEDE_V1: primero la sede */
-    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, actividad: pActividad, config: pConfig })[S.tab]();
+    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, actividad: pActividad, dashboard: pDashboard, config: pConfig })[S.tab]();
   }
 
   async function iniciar() {
@@ -634,7 +718,7 @@
     ir('inicio');
     await cargar(null);
   }
-  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api, sede: sedeElegir, puede: P, act: ACT, actCargar: actCargar };
+  window._invEv = { S: S, cargar: cargar, ir: ir, pintar: pintar, api: api, sede: sedeElegir, puede: P, act: ACT, actCargar: actCargar, dash: DASH };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(iniciar, 0); }); else setTimeout(iniciar, 0);
   console.log('[_INV_EVENTOS_V1] listo: inventario por eventos');
 })();

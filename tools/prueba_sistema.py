@@ -1946,6 +1946,56 @@ with sync_playwright() as pw:
        json.dumps(r, ensure_ascii=False)[:1200])
     ok('Inventario: el botón del saludo lleva a Actividad; un usuario normal sigue viendo la bienvenida de siempre (Joel Timoteo, confidencial) y no el saludo de Joel',
        r.get('fueAct') and 'Bienvenido' in r.get('comun', '') and 'Joel Timoteo' in r['comun'] and 'confidencial' in r['comun'] and r.get('sinDueno'), json.dumps([r.get('fueAct'), r.get('comun'), r.get('sinDueno')], ensure_ascii=False))
+    # ── _INV_DASHBOARD_V1 (14-dic): Dashboard en vivo de los ingresos, solo administradores con la casilla Actividad ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.dash) return { sin: true };
+        const f0 = window.fetch, u0 = sessionStorage.getItem('user'); let vez = 0, pedAct = 0, pedEst = 0, PERM = { actividad: true };
+        const ahora = new Date().toISOString(), luego = new Date(Date.now() + 1000).toISOString(), ayer = new Date(Date.now() - 3 * 864e5).toISOString();
+        const E1 = { id: 1, titulo: 'ENTREGA DE CANASTAS NAVIDEÑAS 2026', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 100, entregadas: 40, cierres: 0, saldo: 60 };
+        const est = () => { pedEst++; return { success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: Object.assign({ recepcion: false, armar: false, entrega: false, reporte: false, cierre: false, config: false, actividad: false }, PERM),
+          eventos: [E1], sectores: [], responsables: [], evento: Object.assign({}, E1, { dias: [], max_armables: 8102, receta: [], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [],
+            productos: [{ producto: 'PANETÓN X 900 GR.', unidad: 'und', por_canasta: 1, pedido: 8202, recibido: 8202, usado: 100, salidas: 0, stock: 8102, en_receta: true },
+                        { producto: 'PEPSI <b>X</b>', unidad: 'und', por_canasta: 1, pedido: 8202, recibido: 4101, usado: 100, salidas: 0, stock: 4001, en_receta: true }] }) }; };
+        const R1 = { tipo: 'RECEPCION', ts: ahora, usuario: 'jsiancas', nombre: 'Jose <i>Siancas</i>', texto: 'Recibió 547 paquete × 6 = 3282 de PEPSI', cantidad: 3282, anulado: false };
+        const R0 = { tipo: 'RECEPCION', ts: ayer, usuario: 'jsiancas', nombre: 'Jose <i>Siancas</i>', texto: 'Recibió viejo', cantidad: 2100, anulado: false };
+        const A1 = { tipo: 'ARMADO', ts: ahora, usuario: 'maria', nombre: 'María', texto: 'Armó 100', cantidad: 100, anulado: false };
+        const R2 = { tipo: 'RECEPCION', ts: luego, usuario: 'maria', nombre: 'María', texto: 'Recibió 10 caja × 100 = 1000 de PANETÓN', cantidad: 1000, anulado: false };
+        const act = () => { pedAct++; vez++; const mv = vez >= 2 ? [R2, R1, A1, R0] : [R1, A1, R0]; return { success: true, sede: 'PIURA', evento_id: 1, ahora, total: mv.length, movimientos: mv, hoy: {}, porUsuario: [] }; };
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0];
+          return new Response(JSON.stringify(acc === 'estado' ? est() : acc === 'actividad' ? act() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), vis = id => { const e = g(id); return !!e && e.style.display !== 'none'; }, espera = ms => new Promise(z => setTimeout(z, ms));
+        const txt = () => ((g('tab-ev-dashboard') || {}).innerText || '').replace(/\\s+/g, ' ');
+        const U = JSON.parse(u0 || '{}');
+        try {
+          sessionStorage.setItem('rl_inv_bienvenida', '1');
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'jsiancas', nombre: 'JOSE', rol: 'supervisor' })));
+          await window._invEv.cargar(1); const supNoVe = !vis('evBtn-dashboard');
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'lcovenas', nombre: 'EDUARDO', rol: 'administrador' })));
+          PERM = {}; await window._invEv.cargar(1); const adminSinCasillaNoVe = !vis('evBtn-dashboard');
+          PERM = { actividad: true }; await window._invEv.cargar(1); const adminVe = vis('evBtn-dashboard');
+          window._invEv.S.dashMs = 400; window._invEv.act.datos = null; window._invEv.act.ev = null; window._invEv.dash.desde = '';
+          g('evBtn-dashboard').click(); await espera(250);
+          const t1 = txt(), filas1 = document.querySelectorAll('#dbUltimos tbody tr').length, nuevos1 = document.querySelectorAll('#dbUltimos .db-nuevo').length;
+          const xss = !!document.querySelector('#tab-ev-dashboard i, #dbProd b b');
+          const p0 = pedAct, e0 = pedEst; await espera(1000);
+          const t2 = txt(), filas2 = document.querySelectorAll('#dbUltimos tbody tr').length, nuevos2 = [...document.querySelectorAll('#dbUltimos .db-nuevo')].map(x => x.innerText.replace(/\\s+/g, ' ')).join(' / ');
+          const solo = pedAct > p0 && pedEst > e0;
+          window._invEv.ir('inicio'); await espera(700); const p1 = pedAct; await espera(700); const paro = pedAct === p1 && window._invEv.dash.reloj === null;
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'jsiancas', nombre: 'JOSE', rol: 'supervisor' })));
+          window._invEv.ir('dashboard'); await espera(100); const supDirecto = txt();
+          window._invEv.ir('inicio'); window._invEv.S.dashMs = 0;
+          return { supNoVe, adminSinCasillaNoVe, adminVe, t1: t1.slice(0, 1500), filas1, nuevos1, xss, t2: t2.slice(0, 600), filas2, nuevos2, solo, paro, supDirecto: supDirecto.slice(0, 300) };
+        } finally { window.fetch = f0; if (u0 !== null) sessionStorage.setItem('user', u0); } }""")
+    ok('Inventario Dashboard: solo lo ven administradores con la casilla Actividad (un supervisor no, un administrador sin la casilla no); si un supervisor llega a la pestaña, ve el aviso de restringido',
+       r.get('sin') is not True and r.get('supNoVe') and r.get('adminSinCasillaNoVe') and r.get('adminVe') and 'restringid' in r.get('supDirecto', '').lower() and 'Joel Timoteo' in r['supDirecto'], json.dumps(r, ensure_ascii=False)[:900])
+    ok('Inventario Dashboard: muestra unidades recibidas hoy (sin contar otros días ni armados), avance por producto contra lo pedido (100% y 50%), ingresos de hoy por persona y los últimos ingresos; textos sin interpretar HTML',
+       'DASHBOARD EN VIVO · ENTREGA DE CANASTAS NAVIDEÑAS 2026 LO' in r.get('t1', '').upper() and '3,282' in r['t1'] and '1 ingreso registrado' in r['t1'].lower() and '75%' in r['t1'] and '12,303 de 16,404' in r['t1'].lower()
+       and '100%' in r['t1'] and '50%' in r['t1'] and '8,102' in r['t1'] and 'Jose <i>Siancas</i>' in r['t1'] and 'PEPSI <b>X</b>' in r['t1'] and r.get('filas1') == 2 and r.get('nuevos1') == 0 and not r.get('xss'), json.dumps(r, ensure_ascii=False)[:1500])
+    ok('Inventario Dashboard: se actualiza solo (pide de nuevo el evento y la actividad) y el ingreso que llega se ve al instante resaltado como nuevo; al salir de la pestaña deja de pedir',
+       r.get('solo') and r.get('filas2') == 3 and 'Recibió 10 caja × 100 = 1000 de PANETÓN' in r.get('nuevos2', '') and 'nuevo' in r['nuevos2'].lower() and '4,282' in r.get('t2', '') and r.get('paro'), json.dumps([r.get('solo'), r.get('filas2'), r.get('nuevos2'), r.get('t2'), r.get('paro')], ensure_ascii=False)[:900])
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
