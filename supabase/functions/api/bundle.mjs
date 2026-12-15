@@ -13958,7 +13958,25 @@ var require_admin_marcado = __commonJS({
       _c[k] = { t: Date.now(), v };
       return v;
     }
-    module.exports = { marcado, ROLES };
+    /* _AT_EXCEL_AMBAS_V1 (15-dic-2026, decision de Joel): true si el usuario es ADMINISTRADOR activo y no eliminado (rol leido de la base). */
+    var _ca = {};
+    async function esAdmin(pool, usuario) {
+      const u = String(usuario || "").trim().toLowerCase();
+      if (!u || !pool) return false;
+      const c = _ca[u];
+      if (c && Date.now() - c.t < 6e4) return c.v;
+      let v = false;
+      try {
+        const r = await pool.request().input("u", sql.NVarChar(100), u).query("SELECT TOP 1 rol, eliminado FROM dbo.usuarios WHERE LOWER(usuario) = @u AND activo = 1");
+        const x = r.recordset && r.recordset[0];
+        v = !!(x && !si(x.eliminado) && ROLES.indexOf(String(x.rol || "").trim().toLowerCase()) >= 0);
+      } catch (e) {
+        return false;
+      }
+      _ca[u] = { t: Date.now(), v };
+      return v;
+    }
+    module.exports = { marcado, esAdmin, ROLES };
   }
 });
 
@@ -64048,7 +64066,14 @@ var require_atenciones_list = __commonJS({
           }
         }
         {
-          const fsd = await SD.filtroSQL(pool, request, authUser, null, "sd");
+          /* _AT_EXCEL_AMBAS_V1 (15-dic-2026, decision de Joel): con todas_areas=1 (boton "Excel por fechas") un ADMINISTRADOR
+             (de RR.LL. o de Bienestar) recibe las atenciones de ambas areas. La sede (Olmos/Piura) se aplica igual.
+             Supervisores y cualquier otra llamada: sin cambios. Apagar: secreto AT_EXCEL_AMBAS=off. */
+          let sinArea = false;
+          if (String(q.todas_areas || "") === "1" && String(process.env.AT_EXCEL_AMBAS || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
+            try { sinArea = await require_admin_marcado().esAdmin(pool, authUser.usuario); } catch (e) { sinArea = false; }
+          }
+          const fsd = await SD.filtroSQL(pool, request, authUser, null, "sd", sinArea ? { sinArea: true } : void 0);
           if (fsd.sql) where.push(fsd.sql);
         }
         let ahora = null;

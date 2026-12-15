@@ -39,7 +39,7 @@
     return '';
   }
   async function pagina(d, h, pag) {
-    var u = AZURE_FN_BASE + '/atenciones?limit=1000&page=' + pag + '&desde=' + encodeURIComponent(d) + '&hasta=' + encodeURIComponent(h);
+    var u = AZURE_FN_BASE + '/atenciones?limit=1000&page=' + pag + '&desde=' + encodeURIComponent(d) + '&hasta=' + encodeURIComponent(h) + '&todas_areas=1';   /* _AT_EXCEL_AMBAS_V1 (15-dic): el servidor da ambas areas solo a administradores */
     try { if (typeof AZURE_FN_KEY_ATLIST !== 'undefined' && AZURE_FN_KEY_ATLIST) u += '&code=' + encodeURIComponent(AZURE_FN_KEY_ATLIST); } catch (e) {}
     var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var to = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 30000);
