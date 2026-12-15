@@ -1746,8 +1746,8 @@ with sync_playwright() as pw:
         } finally { window.fetch = f0; } }""")
     ok('Inventario por eventos: pestañas nuevas (Evento, Recepción, Armar, Entrega del día, Configuración); las de registro anteriores quedan ocultas y queda "Evento anterior" de consulta',
        r.get('nuevas') and r.get('viejas') and r.get('anterior'), json.dumps(r, ensure_ascii=False)[:300])
-    ok('Inventario por eventos: mensaje de bienvenida con Joel Timoteo y aviso de confidencialidad; cuenta del evento (4,000 armadas, 3,800 entregadas, saldo 200) y alerta del saldo 209 del evento anterior',
-       'Bienvenido' in r.get('ini', '') and 'Joel Timoteo' in r['ini'] and 'confidencial' in r['ini'] and '4,000' in r['ini'] and '3,800' in r['ini'] and '209' in r['ini'] and 'sin cerrar' in r['ini'] and 'máximo 500' in r['ini'], r.get('ini', '')[:700])
+    ok('Inventario por eventos: Joel (creador) ve su saludo con el evento; cuenta del evento (4,000 armadas, 3,800 entregadas, saldo 200) y alerta del saldo 209 del evento anterior',
+       'Hola Joel' in r.get('ini', '') and 'observar lo registrado por los usuarios' in r['ini'] and '4,000' in r['ini'] and '3,800' in r['ini'] and '209' in r['ini'] and 'sin cerrar' in r['ini'] and 'máximo 500' in r['ini'], r.get('ini', '')[:700])
     ok('Inventario por eventos: recepción por cajas (50 × 24 = 1,200) y se envía al evento elegido',
        r.get('tot') == '1,200' and r['rec'].get('evento_id') == 5 and r['rec'].get('producto') == 'Panetón' and str(r['rec'].get('empaques')) == '50' and str(r['rec'].get('und_empaque')) == '24', json.dumps(r.get('rec'), ensure_ascii=False))
     ok('Inventario por eventos: al armar muestra cuánto se descuenta y avisa si falta (600 canastas: faltan 200 de leche); dice el máximo',
@@ -1907,6 +1907,45 @@ with sync_playwright() as pw:
        r.get('pedidosSolo', 0) >= 2 and r.get('filas2') == 3 and 'Donación de 20 a Parroquia' in r.get('nuevos2', '') and 'nuevo' in r['nuevos2'].lower() and 'Recibió' not in r['nuevos2'] and r.get('filtrado') == 1, json.dumps([r.get('pedidosSolo'), r.get('filas2'), r.get('nuevos2'), r.get('filtrado')], ensure_ascii=False))
     ok('Inventario, Actividad: al salir de la pestaña deja de pedir; si el servidor la niega se muestra su aviso (llamar a Joel Timoteo)',
        r.get('sinPedir') and r.get('relojApagado') and 'Joel Timoteo' in r.get('rechazo', ''), json.dumps([r.get('sinPedir'), r.get('relojApagado'), r.get('rechazo')], ensure_ascii=False))
+    # ── _INV_BIENV_DUENO_V1 (14-dic): Joel ve "Hola Joel" con el evento y quien registra HOY; un usuario normal, la bienvenida de siempre ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invEv.actCargar) return { sin: true };
+        const f0 = window.fetch, u0 = sessionStorage.getItem('user'); let pedAct = 0;
+        const hoyL = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const ahora = new Date().toISOString(), ayer = new Date(Date.now() - 3 * 864e5).toISOString();
+        const E1 = { id: 1, titulo: 'ENTREGA DE CANASTAS NAVIDEÑAS 2026', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 0, entregadas: 0, cierres: 0, saldo: 0 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: true, permisos: { recepcion: true, armar: true, entrega: true, reporte: true, cierre: true, config: true, actividad: true },
+          eventos: [E1], sectores: [], responsables: [], evento: Object.assign({}, E1, { dias: [], productos: [], max_armables: 0, receta: [], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [] }) });
+        const act = () => ({ success: true, sede: 'PIURA', evento_id: 1, ahora, total: 3, hoy: { movimientos: 2 }, porUsuario: [],
+          movimientos: [{ tipo: 'RECEPCION', ts: ahora, usuario: 'jsiancas', nombre: 'Jose <i>Siancas</i>', texto: 'x', cantidad: 10 }, { tipo: 'RECEPCION', ts: ahora, usuario: 'jsiancas', nombre: 'Jose <i>Siancas</i>', texto: 'y', cantidad: 5 },
+                        { tipo: 'ARMADO', ts: ayer, usuario: 'otro', nombre: 'Otro Antiguo', texto: 'z', cantidad: 1 }] });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0]; if (acc === 'actividad') pedAct++;
+          return new Response(JSON.stringify(acc === 'estado' ? est() : acc === 'actividad' ? act() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms)), txt = () => (g('tab-ev-inicio').innerText || '').replace(/\\s+/g, ' ');
+        try {
+          sessionStorage.removeItem('rl_inv_bienvenida');
+          const U = JSON.parse(u0 || '{}');
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'jtimoteo', nombre: 'JOEL ANGEL TIMOTEO GONZA' })));
+          window._invEv.act.datos = null; window._invEv.act.ev = null; window._invEv.act.error = '';
+          await window._invEv.cargar(1); window._invEv.ir('inicio'); await espera(600);
+          const dueno = ((g('evBienvenidaDueno') || {}).innerText || '').replace(/\\s+/g, ' '), xss = !!document.querySelector('#evBienvenidaDueno i'), boton = !!g('evDuenoAct');
+          const sinBienvenidaComun = !g('evBienvenida');
+          if (g('evDuenoAct')) g('evDuenoAct').click(); await espera(150); const fueAct = window._invEv.S.tab === 'actividad';
+          window._invEv.ir('inicio'); await espera(100);
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'jsiancas', nombre: 'JOSE SIANCAS' })));
+          window._invEv.ir('inicio'); await espera(150);
+          const comun = txt(), sinDueno = !g('evBienvenidaDueno');
+          return { dueno: dueno.slice(0, 700), xss, boton, sinBienvenidaComun, fueAct, comun: comun.slice(0, 400), sinDueno, pedAct, hoyL };
+        } finally { window.fetch = f0; if (u0 !== null) sessionStorage.setItem('user', u0); sessionStorage.setItem('rl_inv_bienvenida', '1'); } }""")
+    ok('Inventario: Joel ve "Hola Joel", el evento (sin repetir el año) y quién registra HOY con su cantidad; lo de otros días no cuenta; el nombre no se interpreta como HTML',
+       r.get('sin') is not True and 'Hola Joel' in r.get('dueno', '') and 'observar lo registrado por los usuarios' in r['dueno'] and 'ENTREGA DE CANASTAS NAVIDEÑAS 2026 (sede Piura).' in r['dueno'] and 'NAVIDEÑAS 2026 2026' not in r['dueno']
+       and 'Jose <i>Siancas</i>' in r['dueno'] and '(jsiancas)' in r['dueno'] and '2 registros' in r['dueno'] and 'Otro Antiguo' not in r['dueno'] and not r.get('xss') and r.get('boton') and r.get('sinBienvenidaComun') and r.get('pedAct', 0) >= 1,
+       json.dumps(r, ensure_ascii=False)[:1200])
+    ok('Inventario: el botón del saludo lleva a Actividad; un usuario normal sigue viendo la bienvenida de siempre (Joel Timoteo, confidencial) y no el saludo de Joel',
+       r.get('fueAct') and 'Bienvenido' in r.get('comun', '') and 'Joel Timoteo' in r['comun'] and 'confidencial' in r['comun'] and r.get('sinDueno'), json.dumps([r.get('fueAct'), r.get('comun'), r.get('sinDueno')], ensure_ascii=False))
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

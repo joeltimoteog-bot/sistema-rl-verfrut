@@ -197,13 +197,45 @@
     return '<div class="alert alert-warn">Este evento es solo de consulta: no se puede registrar en él. Elige arriba el evento abierto.</div>';
   }
 
+  /* _INV_BIENV_DUENO_V1 (14-dic-2026, pedido de Joel): el creador del sistema no ve la bienvenida de un usuario más, sino un saludo
+     con lo que registran los usuarios: el evento elegido y quiénes registran HOY (de la pestaña Actividad, que ya es suya). */
+  var esDueno = function (u) { return String((u && u.usuario) || '').trim().toLowerCase() === 'jtimoteo'; };
+  var nombreEv = function (e) { var t = String((e && e.titulo) || '').trim(), a = String((e && e.anio) || ''); return a && t.slice(-a.length) !== a ? t + ' ' + a : t; };
+  var diaLima = function (ts) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts)); } catch (x) { return ''; } };
+  var capi = function (s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); };
+  function bienvenidaDueno(e, u) {
+    var nom = capi(String(u.nombre || 'Joel').trim().split(/\s+/)[0] || 'Joel');
+    var est = 'margin-top:6px;color:#334155;font-size:13.5px;line-height:1.5';
+    var h = '<div class="card" id="evBienvenidaDueno" style="margin-bottom:14px;border-left:4px solid #0a2463"><div style="font-size:16px;font-weight:800;color:#0a2463">👋 Hola ' + esc(nom) + '</div>';
+    if (!e) return h + '<div style="' + est + '">Aquí puedes observar lo registrado por los usuarios en cada evento. Elige un evento para verlo.</div></div>';
+    h += '<div style="' + est + '">Aquí puedes observar lo registrado por los usuarios en el evento <b>' + esc(nombreEv(e)) + '</b>' + (S.sede ? ' (sede ' + esc(SEDE_NOMBRE[S.sede]) + ')' : '') + '.</div>';
+    if (!P('actividad')) return h + '</div>';
+    var D = (ACT.datos && ACT.ev === e.id) ? ACT.datos : null;
+    if (!D) {
+      if (ACT.error && ACT.ev === e.id) return h + '<div style="' + est + ';color:#92400e">No se pudo revisar quién registra hoy. Míralo en 📡 Actividad.</div></div>';
+      if (!ACT.cargando) actCargar();
+      return h + '<div style="' + est + ';color:#64748b">⏳ Revisando quién registra hoy...</div></div>';
+    }
+    if (Date.now() - ACT.t > 60000 && !ACT.cargando) actCargar();
+    var hy = hoy(), Q = {};
+    (D.movimientos || []).forEach(function (m) { if (!m || diaLima(m.ts) !== hy) return; var k = m.usuario || '—'; (Q[k] = Q[k] || { nombre: m.nombre || k, usuario: k, n: 0 }).n++; });
+    var L = Object.keys(Q).map(function (k) { return Q[k]; }).sort(function (a, b) { return b.n - a.n; });
+    var dd = hy.split('-').reverse().join('/');
+    if (!L.length) h += '<div style="' + est + '">Hoy (' + esc(dd) + ') todavía nadie ha registrado en este evento.</div>';
+    else h += '<div style="' + est + '">' + (L.length === 1 ? 'Quien está registrando' : 'Quienes están registrando') + ' hoy (' + esc(dd) + '): ' +
+      L.map(function (p) { return '<b>' + esc(p.nombre) + '</b>' + (p.usuario && p.usuario !== p.nombre ? ' (' + esc(p.usuario) + ')' : '') + ' · ' + p.n + ' ' + (p.n === 1 ? 'registro' : 'registros'); }).join('; ') + '.</div>';
+    h += '<div style="margin-top:10px"><button class="btn btn-gray btn-sm" id="evDuenoAct" type="button">📡 Ver el detalle en Actividad</button></div>';
+    return h + '</div>';
+  }
+
   /* ───────────── pestaña Evento ───────────── */
   function pInicio() {
     var c = $('tab-ev-inicio'); if (!c) return;
     var E = S.est, e = ev(), u = usr();
     var h = '';
     var visto = false; try { visto = sessionStorage.getItem('rl_inv_bienvenida') === '1'; } catch (x) {}
-    if (!visto) {
+    if (esDueno(u)) h += bienvenidaDueno(e, u);   /* _INV_BIENV_DUENO_V1 */
+    else if (!visto) {
       h += '<div class="card" id="evBienvenida" style="margin-bottom:14px;border-left:4px solid #0a2463"><div style="display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">' +
         '<div style="flex:1;min-width:240px"><div style="font-size:16px;font-weight:800;color:#0a2463">Bienvenido(a)' + (u.nombre ? ', ' + esc(String(u.nombre).split(' ')[0]) : '') + ', al Inventario de canastas del equipo de Relaciones Laborales</div>' +
         '<div style="margin-top:6px;color:#334155;font-size:13.5px;line-height:1.5">Aquí se registra lo que llega, lo que se arma y lo que se entrega en cada evento. Si tienes dudas o consultas, no dudes en llamar a <b>Joel Timoteo</b>, Coordinador de Relaciones Laborales y creador del sistema, quien te podrá ayudar.</div>' +
@@ -442,6 +474,7 @@
       ACT.datos = j; ACT.ev = e.id;
     }
     if (S.tab === 'actividad') pActividad();
+    else if (S.tab === 'inicio' && esDueno(usr())) pInicio();   /* _INV_BIENV_DUENO_V1: el saludo del dueño muestra quién registra hoy */
   }
   function actReloj() {
     if (ACT.reloj) return;
@@ -533,6 +566,7 @@
       var okc = typeof window.appConfirm === 'function' ? await window.appConfirm('¿Anular este registro? Las cuentas se recalculan.') : true; if (!okc) return;
       await enviar(b.dataset.acc, { id: parseInt(b.dataset.id, 10) }, b.dataset.al, 'Registro anulado.');
     }); });
+    on('evDuenoAct', 'click', function () { ir('actividad'); });   /* _INV_BIENV_DUENO_V1 */
     on('evBienvenidaOk', 'click', function () { try { sessionStorage.setItem('rl_inv_bienvenida', '1'); } catch (e) {} var b = $('evBienvenida'); if (b) b.remove(); });
     /* cierre */
     var ciT = function () { var w = $('ciProdW'); if (w) w.style.display = val('ciTipo') === 'PRODUCTO' ? '' : 'none'; }; on('ciTipo', 'change', ciT); ciT();
