@@ -2034,6 +2034,44 @@ with sync_playwright() as pw:
        r.get('lineasM') == 2 and r.get('puntosM') == 6 and '04/12 · Ingresos: 5,382' in r.get('tM', '') and '16/12 · Salidas: 407' in r['tM']
        and r.get('lineasA') == 2 and r.get('puntosA') == 4 and '16/12 · Armadas: 200' in r.get('tA', '') and '17/12 · Entregadas: 40' in r['tA']
        and 'Tendencia diaria de mercadería'.lower() in r.get('titulos', '').lower() and 'Tendencia diaria de armado y entrega'.lower() in r['titulos'].lower(), json.dumps(r, ensure_ascii=False)[:1500])
+    # ── _INV_REP_INGRESOS_V1 (15-dic): el Reporte del dia (PDF) trae tambien los ingresos de productos de esa fecha ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv) return { sin: true };
+        const f0 = window.fetch, j0 = window.jspdf, u0 = sessionStorage.getItem('user'); const T = [], TB = []; let guardado = '';
+        function Doc() {} Doc.prototype = { setFont(){}, setFontSize(){}, setTextColor(){}, setDrawColor(){}, setLineWidth(){}, line(){}, addPage(){},
+          text(t) { T.push(Array.isArray(t) ? t.join(' ') : String(t)); }, splitTextToSize(t) { return [String(t)]; },
+          autoTable(o) { TB.push({ head: o.head[0], body: o.body }); this.lastAutoTable = { finalY: 100 }; }, save(n) { guardado = n; } };
+        window.jspdf = { jsPDF: Doc };
+        const E1 = { id: 1, titulo: 'ENTREGA DE CANASTAS NAVIDEÑAS 2026', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 0, entregadas: 0, cierres: 0, saldo: 0 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: { reporte: true }, eventos: [E1], sectores: [], responsables: [],
+          evento: Object.assign({}, E1, { dias: [], max_armables: 0, receta: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [],
+            productos: [{ producto: 'PEPSI', recibido: 3282, usado: 0, salidas: 0, stock: 3282, en_receta: true }],
+            recepciones: [{ id: 7, fecha: '2026-12-15', producto: 'PEPSI COLA X 1.5 LT', marca: 'PEPSI', contenido: '1500 ML', empaque: 'Paquete', empaques: 547, und_empaque: 6, unidades: 3282, responsable: 'Jose', usuario: 'jsiancas' },
+                          { id: 6, fecha: '2026-12-15', producto: 'AGUA', marca: '', contenido: '', empaque: 'Caja', empaques: 10, und_empaque: 12, unidades: 120, responsable: '', usuario: 'jsiancas' },
+                          { id: 5, fecha: '2026-12-11', producto: 'PANETON', marca: 'BIMBO', contenido: '900 GR', empaque: 'Caja', empaques: 350, und_empaque: 6, unidades: 2100, responsable: 'Jose', usuario: 'jsiancas' }] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          return new Response(JSON.stringify(url.indexOf('/inve/estado') >= 0 ? est() : { success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms));
+        try {
+          sessionStorage.setItem('rl_inv_bienvenida', '1');
+          await window._invEv.cargar(1); window._invEv.S.fecha = '2026-12-15'; window._invEv.ir('entrega'); await espera(100);
+          const hayBoton = !!g('enPdf'); if (g('enPdf')) g('enPdf').click(); await espera(100);
+          const hoy = { T: T.slice(), TB: JSON.parse(JSON.stringify(TB)), guardado };
+          T.length = 0; TB.length = 0; window._invEv.S.fecha = '2026-12-14'; window._invEv.ir('entrega'); await espera(100); if (g('enPdf')) g('enPdf').click(); await espera(100);
+          const vacio = { T: T.slice(), TB: JSON.parse(JSON.stringify(TB)) };
+          window._invEv.S.fecha = ''; window._invEv.ir('inicio');
+          return { hayBoton, hoy, vacio };
+        } finally { window.fetch = f0; window.jspdf = j0; } }""")
+    _ti = [t for t in r.get('hoy', {}).get('TB', []) if t['head'] and t['head'][0] == 'Ingresos de productos del día']
+    ok('Inventario, Reporte del día (PDF): trae los ingresos de productos de ESA fecha (producto, marca, empaques × unidades, responsable y total); no los de otros días',
+       r.get('sin') is not True and r.get('hayBoton') and len(_ti) == 1 and len(_ti[0]['body']) == 3 and _ti[0]['body'][0][0] == 'PEPSI COLA X 1.5 LT' and _ti[0]['body'][0][1] == 'PEPSI · 1500 ML'
+       and _ti[0]['body'][0][2] == '547 paquete' and _ti[0]['body'][0][4] == '3,282' and _ti[0]['body'][1][5] == 'jsiancas' and _ti[0]['body'][2] == ['Total del día', '', '', '', '3,402', '']
+       and not any('PANETON' in str(b) for b in _ti[0]['body']) and any('15/12/2026' in t for t in r['hoy']['T']) and any('ingresos y entrega' in t for t in r['hoy']['T']) and 'Reporte_del_dia_' in r['hoy'].get('guardado', ''),
+       json.dumps(r, ensure_ascii=False)[:1500])
+    ok('Inventario, Reporte del día (PDF): un día sin ingresos lo dice en el reporte',
+       any('no hubo ingresos este día' in t for t in r.get('vacio', {}).get('T', [])) and not any(t['head'] and t['head'][0] == 'Ingresos de productos del día' for t in r['vacio'].get('TB', [])), json.dumps(r.get('vacio'), ensure_ascii=False)[:800])
     ok('Inventario sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

@@ -682,13 +682,23 @@
     var d = diaDe(e, S.fecha), j = e.jornadas.filter(function (x) { return x.fecha === S.fecha; })[0] || {}, dons = e.donaciones.filter(function (x) { return x.fecha === S.fecha; }), u = usr();
     var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, M = 15, y = 16;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90); doc.text(S.sede === 'OLMOS' ? 'UNIFRUTTI · SEDE OLMOS · RELACIONES LABORALES' : 'UNIFRUTTI · RAPEL y VERFRUT · RELACIONES LABORALES', M, y);
-    doc.setFontSize(16); doc.setTextColor(10, 36, 99); doc.text('Reporte de entrega de ' + unidad(2), M, y + 8);
+    doc.setFontSize(16); doc.setTextColor(10, 36, 99); doc.text('Reporte del día: ingresos y entrega de ' + unidad(2), M, y + 8);   /* _INV_REP_INGRESOS_V1 */
     doc.setFontSize(10); doc.setTextColor(30); doc.text(e.titulo + ' ' + e.anio + (S.sede ? ' · Sede ' + SEDE_NOMBRE[S.sede] : ''), M, y + 14);
     doc.text('Día: ' + dma(S.fecha) + (j.cerrado ? '  (día cerrado)' : '  (día abierto: cifras preliminares)'), W - M, y + 14, { align: 'right' });
     doc.setDrawColor(10, 36, 99); doc.setLineWidth(0.6); doc.line(M, y + 17, W - M, y + 17); y += 23;
     var tabla = function (head, body, opt) { doc.autoTable(Object.assign({ startY: y, head: [head], body: body, margin: { left: M, right: M }, styles: { fontSize: 10, cellPadding: 2 }, headStyles: { fillColor: [10, 36, 99] }, theme: 'grid' }, opt || {})); y = doc.lastAutoTable.finalY + 7; };
     tabla(['Cuenta del día', unidad(2)], [['Saldo del día anterior', f(d.saldo_anterior)], ['Armadas en el día', f(d.armadas)], ['Stock del día', f(d.stock_dia)], ['Entregadas por lista', f(d.lista)], ['Entregadas por tickets', f(d.tickets)], ['Donaciones', f(d.donaciones)], ['Total entregado', f(d.entregadas)], ['Saldo en almacén (pasa al día siguiente)', f(d.saldo)]],
       { columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }, didParseCell: function (h) { if (h.section === 'body' && (h.row.index === 2 || h.row.index === 6 || h.row.index === 7)) h.cell.styles.fontStyle = 'bold'; } });
+    /* _INV_REP_INGRESOS_V1 (15-dic-2026, pedido de Joel): los ingresos de productos de ese dia (recepciones) tambien van en el reporte */
+    var ing = (e.recepciones || []).filter(function (x) { return x.fecha === S.fecha; });
+    if (ing.length) {
+      var totI = ing.reduce(function (s, x) { return s + (Number(x.unidades) || 0); }, 0);
+      tabla(['Ingresos de productos del día', 'Marca / contenido', 'Empaques', 'Und. c/u', 'Unidades', 'Responsable'],
+        ing.map(function (x) { return [x.producto, [x.marca, x.contenido].filter(Boolean).join(' · '), f(x.empaques) + (x.empaque ? ' ' + String(x.empaque).toLowerCase() : ''), f(x.und_empaque), f(x.unidades), x.responsable || x.usuario || '']; })
+          .concat([['Total del día', '', '', '', f(totI), '']]),
+        { styles: { fontSize: 9, cellPadding: 1.8 }, columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } },
+          didParseCell: function (h) { if (h.section === 'body' && h.row.index === ing.length) h.cell.styles.fontStyle = 'bold'; } });
+    } else { doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Ingresos de productos del día: no hubo ingresos este día.', M, y); y += 8; }
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('Sectores programados:', M, y); doc.setFont('helvetica', 'normal');
     var sec = doc.splitTextToSize(j.sectores || '—', W - 2 * M - 42); doc.text(sec, M + 42, y); y += 5 * sec.length + 4;
     if (dons.length) tabla(['Donación: quién recibe', 'Cantidad', 'Autoriza', 'Sustento'], dons.map(function (x) { return [x.recibe, f(x.cantidad), x.autoriza, x.sustento || '']; }), { columnStyles: { 1: { halign: 'right' } } });
@@ -702,7 +712,7 @@
     });
     doc.setFontSize(8); doc.setTextColor(110);
     doc.text('Documento confidencial de uso interno. No compartir con personas no autorizadas. Generado por el Sistema RR.LL. · ' + (u.nombre || u.usuario || '') + ' · ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }), M, 287);
-    doc.save('Reporte_entrega_' + String(e.titulo).replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+/g, '_') + (S.sede ? '_' + SEDE_NOMBRE[S.sede] : '') + '_' + S.fecha + '.pdf');
+    doc.save('Reporte_del_dia_' + String(e.titulo).replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ]+/g, '_') + (S.sede ? '_' + SEDE_NOMBRE[S.sede] : '') + '_' + S.fecha + '.pdf');
   }
 
   /* ───────────── eventos de la pantalla ───────────── */
