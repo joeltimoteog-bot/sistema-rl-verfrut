@@ -32,6 +32,16 @@ const USUARIOS_PERMITIDOS = ['jtimoteo', 'mportocarrero', 'jfernandez', 'lcovena
    ANTES: ['dsanchez', 'lmorales', 'jsiancas'] */
 const USUARIOS_BASICOS = ['dsanchez', 'lmorales', 'jsiancas'];   /* _LISTAS_V2: sin ovilela ni jchavez */
 const TABS_SOLO_ADMIN  = ['general', 'aprobaciones', 'config'];
+/* _SUBCASILLAS_V1: pestana -> casilla de Acceso a Modulos */
+const TAB_CASILLA = { registrar: 'hr_registrar', individual: 'hr_individual', general: 'hr_general', aprobaciones: 'hr_aprobaciones', usuarios: 'hr_usuarios', config: 'hr_config' };
+let TABS_QUITADAS = [];
+function _hrQuitadas(u) {
+  try {
+    if (String(u || '').toLowerCase().trim() === 'jtimoteo' || localStorage.getItem('rl_subcasillas') === 'off') return [];
+    const p = JSON.parse(sessionStorage.getItem('rl_perm_mios') || '{}') || {};
+    return Object.keys(TAB_CASILLA).filter(t => p[TAB_CASILLA[t]] === false);
+  } catch (e) { return []; }
+}
 
 let USER = null;
 let API  = '';
@@ -76,6 +86,23 @@ document.addEventListener('DOMContentLoaded', () => {
       const tc = document.getElementById('tab-' + t);
       if (tc) tc.innerHTML = '<div class="empty">🔒 Sección reservada al equipo administrativo.</div>';
     });
+  }
+
+  /* _SUBCASILLAS_V1 (15-dic-2026, decision de Joel): las pestanas desmarcadas en Acceso a Modulos (hr_*) no se muestran.
+     Sin casilla guardada: como hoy. jtimoteo ve todo. El servidor tambien rechaza esas acciones. */
+  TABS_QUITADAS = _hrQuitadas(u);
+  if (TABS_QUITADAS.length) {
+    TABS_QUITADAS.forEach(t => {
+      const b = document.querySelector('.tab-btn[data-tab="' + t + '"]');
+      if (b) b.style.display = 'none';
+      const tc = document.getElementById('tab-' + t);
+      if (tc) tc.innerHTML = '<div class="empty">🔒 No tienes acceso a esta sección. Si la necesitas, pide que te la habiliten en Acceso a Módulos.</div>';
+    });
+    const visible = Array.from(document.querySelectorAll('.tab-btn')).filter(b => b.style.display !== 'none')[0];
+    if (TABS_QUITADAS.includes('registrar')) {
+      if (visible) showTab(visible.getAttribute('data-tab'), visible);
+      else { const tabs = document.querySelector('.tabs'); if (tabs) tabs.insertAdjacentHTML('afterend', '<div class="empty" style="margin:16px">🔒 No tienes ninguna sección de Acumulación de Horas habilitada.</div>'); }
+    }
   }
 
   const el = document.getElementById('topNombre');
@@ -193,6 +220,7 @@ function _setupDniAutoSearch(inputId, opts) {
 function showTab(tab, btn) {
   // Los usuarios básicos NO pueden abrir las pestañas de administración
   if (ES_BASICO && TABS_SOLO_ADMIN.includes(tab)) return;
+  if (TABS_QUITADAS.includes(tab)) return;   /* _SUBCASILLAS_V1 */
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('on'));
   document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('on'));
   const tc = document.getElementById('tab-' + tab);

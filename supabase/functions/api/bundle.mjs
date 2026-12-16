@@ -13976,7 +13976,43 @@ var require_admin_marcado = __commonJS({
       _ca[u] = { t: Date.now(), v };
       return v;
     }
-    module.exports = { marcado, esAdmin, ROLES };
+    /* _SUBCASILLAS_V1 (15-dic-2026, decision de Joel: "yo designo que partes de cada modulo usa cada administrador"):
+       casillas por pestana/funcion dentro de un modulo. Solo QUITAN: una casilla guardada en NO bloquea esa parte;
+       sin casilla guardada el usuario sigue como hoy (decision de Joel: nadie pierde acceso hasta que el lo quite).
+       jtimoteo nunca se bloquea. Cache de 1 minuto. Interruptor: secreto SUBCASILLAS=off. Si la base no responde: no se bloquea. */
+    var _cq = {};
+    var DUENO = ["jtimoteo"];
+    async function quitadas(pool, usuario) {
+      const u = String(usuario || "").trim().toLowerCase();
+      if (!u || !pool || DUENO.indexOf(u) >= 0 || String(process.env.SUBCASILLAS || "").toLowerCase() === "off") return {};
+      const c = _cq[u];
+      if (c && Date.now() - c.t < 6e4) return c.v;
+      const v = {};
+      try {
+        const r = await pool.request().input("u", sql.NVarChar(100), u).query("SELECT modulo, permitido FROM dbo.permisosmodulos WHERE LOWER(LTRIM(RTRIM(usuario))) = @u");
+        (r.recordset || []).forEach((x) => { if (!si(x.permitido)) v[String(x.modulo || "").trim()] = true; });
+      } catch (e) {
+        return {};
+      }
+      _cq[u] = { t: Date.now(), v };
+      return v;
+    }
+    /* true si TODAS las casillas de la lista estan guardadas en NO para ese usuario (una accion que sirve a dos pestanas
+       queda abierta mientras una de las dos siga marcada) */
+    async function bloqueadoSub(pool, usuario, claves) {
+      if (!claves || !claves.length) return false;
+      const q = await quitadas(pool, usuario);
+      return claves.every((k) => q[k]);
+    }
+    /* Acumulacion de Horas: que casilla(s) necesita cada accion */
+    var HORAS_SUB = {
+      horasRegistrar: ["hr_registrar"], horasEditar: ["hr_individual"], horasEliminar: ["hr_individual", "hr_aprobaciones"],
+      horasAprobar: ["hr_aprobaciones"], horasAgregarMotivo: ["hr_config"], horasEliminarMotivo: ["hr_config"],
+      horariosGuardar: ["hr_config"], horariosEliminar: ["hr_config"],
+      horasResumenIndividual: ["hr_individual", "hr_registrar"], horasResumenGeneral: ["hr_general"], horasListar: ["hr_aprobaciones", "hr_usuarios"]
+    };
+    var MSG_SUB = "No tienes acceso a esta parte de Acumulación de Horas. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB };
   }
 });
 
@@ -79246,6 +79282,13 @@ var require_hor_guardar2 = __commonJS({
           context.res = { status: 200, body: H.listar(T, Date.now()) };
           return;
         }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: Config de Horas */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.HORAS_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB } };
+            return;
+          }
+        }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false);
         context.res = { status: r.status, body: r.body };
       } catch (err) {
@@ -79289,6 +79332,26 @@ var require_horas_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes de Acumulacion de Horas quitadas en Acceso a Modulos */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.HORAS_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB } };
+            return;
+          }
+        }
+        /* _HORAS_AREA_GUARDAR_V1 (15-dic-2026): complemento de _HORAS_AREA_V1 — editar, eliminar o aprobar un registro de la OTRA area
+           (Bienestar / RR.LL., segun quien lo registro) se rechaza, igual que uno de la otra sede. Apagar: HORAS_AREA=off. */
+        if ((accion === "horasEditar" || accion === "horasEliminar" || accion === "horasAprobar") && String(process.env.HORAS_AREA || "").toLowerCase() !== "off") {
+          const SDa = require_sede(), maA = await SDa.modoArea(pool, { usuario: String(t.usuario) });
+          if (maA !== "TODO") {
+            const idA = String((req.body || {}).id == null ? "" : (req.body || {}).id).trim();
+            const rA = idA ? (await pool.request().input("id", require_db().sql.NVarChar(40), idA).query("SELECT registrado_por FROM dbo.Horas_Registros WHERE LTRIM(RTRIM(id)) = @id ORDER BY fila")).recordset : [];
+            if (rA.length && SDa.esBienestar({ r: String(rA[0].registrado_por == null ? "" : rA[0].registrado_por) }, await SDa.olmos(pool), { usuario: "r", supervisor: "r" }) !== (maA === "BIENESTAR")) {
+              context.res = { status: 200, body: { success: false, error: "Ese registro es de otra área: no puedes modificarlo." } };
+              return;
+            }
+          }
         }
         /* _SEDE_GUARDAR_V1 (12-dic-2026): registrar, editar, eliminar y aprobar respetan la sede del usuario (shared/sede-guardar.js).
            Recalcular jornada es solo de jtimoteo y los motivos son una lista comun: no llevan sede. */
@@ -84760,6 +84823,13 @@ var require_mod = __commonJS({
             }
           } catch (eT) {
             context.log.warn("[mod] _MOD_TABLAS_SB_V1 " + modulo + ": se usa la foto: " + eT.message);
+          }
+        }
+        if (modulo === "horas" && req._sedeU && req._sedeU.usuario) {   /* _SUBCASILLAS_V1 */
+          const AMs = require_admin_marcado();
+          if (await AMs.bloqueadoSub(await getPool(), req._sedeU.usuario, AMs.HORAS_SUB[fn])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB } };
+            return;
           }
         }
         let ar = null;   /* _HORAS_AREA_V1 */

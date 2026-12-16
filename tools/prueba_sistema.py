@@ -992,11 +992,15 @@ with sync_playwright() as pw:
           const b = document.querySelector('#ac3Pane .mod[data-k="inv_armar"]'); if (b) b.click();
           const g = document.getElementById('ac3Guardar'); if (g) g.click(); await new Promise(z => setTimeout(z, 600));
           const m = (cuerpo && cuerpo.modulos) || {};
-          return { seis, antes, armar: et('inv_armar'), config: et('inv_config'), actividad: et('inv_actividad'), env: SEIS.map(k => k + ':' + m[k]).join(','), objetivo: cuerpo && cuerpo.usuarioObjetivo, n: ks.length };
+          const ih = ks.indexOf('navHoras'), hr = ks.slice(ih + 1, ih + 7).join(',');   /* _SUBCASILLAS_V1 */
+          return { seis, antes, armar: et('inv_armar'), config: et('inv_config'), actividad: et('inv_actividad'), env: SEIS.map(k => k + ':' + m[k]).join(','), objetivo: cuerpo && cuerpo.usuarioObjetivo, n: ks.length,
+                   hr, hrEt: et('hr_general') + '|' + et('hr_config'), hrEnv: ['hr_registrar', 'hr_general', 'hr_config'].map(k => typeof m[k]).join(',') };
         } finally { window.fetch = f0; try { document.getElementById('ac3Ov').classList.remove('on'); } catch (e) {} } }""")
     ok('Acceso a Módulos: debajo de Inventario aparecen sus 7 partes (Recepción, Armar, Entrega del día, Reporte, Justificar el saldo, Configuración y Actividad), apagadas mientras no se marquen; al marcar Armar y guardar se envían las 7 casillas (solo Armar en sí)',
        r.get('seis') == 'inv_recepcion,inv_armar,inv_entrega,inv_reporte,inv_cierre,inv_config,inv_actividad' and r.get('antes') == 'false,false,false,false,false,false,false' and 'Armar' in r.get('armar', '') and 'Configuración' in r.get('config', '') and 'Actividad' in r.get('actividad', '')
        and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false,inv_actividad:false' and bool(r.get('objetivo')), json.dumps(r, ensure_ascii=False)[:600])
+    ok('Acceso a Módulos: debajo de Acumulación de Horas aparecen sus 6 partes (Registrar, Resumen Individual, Resumen General, Aprobaciones, Por Usuario, Config) marcadas "solo quita", y se guardan con el resto (_SUBCASILLAS_V1)',
+       r.get('hr') == 'hr_registrar,hr_individual,hr_general,hr_aprobaciones,hr_usuarios,hr_config' and 'Resumen General' in r.get('hrEt', '') and 'solo quita' in r.get('hrEt', '') and r.get('hrEnv') == 'boolean,boolean,boolean', json.dumps({k: r.get(k) for k in ('hr', 'hrEt', 'hrEnv')}, ensure_ascii=False))
     # _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026): con Supabase caido el horario ya NO se guarda por Google
     G404['n'] = 1; RED['google'].clear(); ACC['modo'] = 'caido'   # ruta de respaldo (Google)
     r = pag.evaluate(CARRERA.replace('8000', '15000'), {'action': 'accesoHorarioGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'horario': {'usuario': 'almartinez'}})
@@ -1335,6 +1339,29 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => { const d = await apiPost({action:'horasResumenIndividual', usuario:'jtimoteo', dni:'12345678'}); return (d && d.fuente) + ':' + (d && d.success); }""")
     ok('Horas: saldo por DNI sale de Azure', r == 'azure:true' and 'horasResumenIndividual' not in RED['google'], r)
     RED['google'].clear()
+    # ── _SUBCASILLAS_V1 (15-dic): pestanas de Horas quitadas en Acceso a Modulos ──
+    def horas_con(usuario, perm):
+        c = nav.new_context(service_workers='block')
+        U = {'usuario': usuario, 'nombre': usuario.upper(), 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+        c.add_init_script(SIN_ESCAPE)
+        c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec"); sessionStorage.setItem("rl_perm_mios", ' + json.dumps(json.dumps(perm)) + ');')
+        c.route('**/*', enrutar)
+        pgh = c.new_page(); eh = []
+        pgh.on('pageerror', lambda e: eh.append(str(e)[:200]))
+        pgh.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgh.wait_for_timeout(2500)
+        r = pgh.evaluate("""() => { const vis = [...document.querySelectorAll('.tab-btn')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.getAttribute('data-tab')).join(',');
+          const on = (document.querySelector('.tab-content.on') || {}).id || ''; showTab('general', document.querySelector('.tab-btn[data-tab="general"]'));
+          const tras = (document.querySelector('.tab-content.on') || {}).id || ''; const txt = (document.getElementById('tab-general') || {}).textContent || '';
+          return { vis, on, tras, candado: txt.indexOf('Acceso a Módulos') >= 0 }; }""")
+        c.close(); return r, eh
+    PQ = {'navHoras': True, 'hr_registrar': False, 'hr_general': False, 'hr_config': False}
+    r, eh = horas_con('alopez', PQ)
+    ok('Horas: un administrador con Registrar, Resumen General y Config quitados no ve esas pestañas, abre en la primera que sí tiene y General no se abre por ningún camino (_SUBCASILLAS_V1)',
+       r['vis'] == 'individual,aprobaciones,usuarios' and r['on'] == 'tab-individual' and r['tras'] == 'tab-individual' and r['candado'] and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
+    r, eh = horas_con('cviviana', {'navHoras': True})
+    ok('Horas: sin casillas hr_ guardadas todo sigue como hoy (6 pestañas, abre en Registrar)', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and r['on'] == 'tab-registrar' and r['tras'] == 'tab-general' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
+    r, eh = horas_con('jtimoteo', PQ)
+    ok('Horas: jtimoteo ve todas las pestañas aunque tenga casillas en NO', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
     # ── Horas: guardar primero en Azure (_HORAS_AZURE_PRIMERO_V1) ──
     HORASG['llamadas'].clear()
     for acc in ['horasRegistrar', 'horasEditar', 'horasEliminar', 'horasAprobar', 'horasAgregarMotivo', 'horasEliminarMotivo']:
