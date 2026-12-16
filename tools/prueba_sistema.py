@@ -1436,6 +1436,14 @@ with sync_playwright() as pw:
        not r['nueva'] and not r['ficha'] and r['mis'] and r['admin'] and r['on'] == 'paneMis' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
     r, ex, ped = pagina_con('mantenimiento.html', 'cviviana', {'navMantenimiento': True}, VMAN)
     ok('Mantenimiento: sin casillas guardadas todo sigue como hoy (abre en Nueva solicitud, con Panel admin y Ficha para el administrador)', r['nueva'] and r['mis'] and r['admin'] and r['ficha'] and r['on'] == 'paneNueva' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
+    VE3 = """() => { const d = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).display : 'no-existe'; };
+        let corrio = 'no'; const pr = window.mostrarInforme; try { window.mostrarInforme(); } catch (e) {} const vi = document.querySelector('#vistaInforme, #secInforme, [id*="nforme"].on');
+        return { nueva: d('[onclick*="mostrarFormulario("]'), informe: d('[onclick*="mostrarInforme("]'), excel: d('[onclick*="exportarRankingExcel("]'), envuelta: !!(window.mostrarInforme && window.mostrarInforme._rlSub) }; }"""
+    r, ex, ped = pagina_con('evaluacion360.html', 'alopez', {'navEval360': True, 'e3_informe': False, 'e3_exportar': False}, VE3)
+    ok('Evaluación 360: con "Informes" y "Exportar" quitados esos botones no se ven y las funciones quedan bloqueadas; "Nueva evaluación" sigue (_SUBCASILLAS_V1)',
+       r['informe'] == 'none' and r['excel'] == 'none' and r['nueva'] not in ('none', 'no-existe') and r['envuelta'] and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
+    r, ex, ped = pagina_con('evaluacion360.html', 'cviviana', {'navEval360': True}, VE3)
+    ok('Evaluación 360: sin casillas guardadas todo sigue como hoy', r['informe'] not in ('none',) and r['excel'] not in ('none',) and r['nueva'] not in ('none', 'no-existe') and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
     r, ex, ped = pagina_con('preaviso.html', 'cviviana', {'navPreaviso': True}, VTAB)
     r2, ex2, ped2 = pagina_con('almuerzos.html', 'cviviana', {'navAlmuerzos': True}, VTAB)
     ok('Preavisos y Almuerzos: sin casillas guardadas todo sigue como hoy (las dos pestañas y su lista)',

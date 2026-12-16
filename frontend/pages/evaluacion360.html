@@ -2092,6 +2092,22 @@ window.onload = function() {
 <script src="../js/ui-toast.js?v=1"></script>  <!-- _UI_TOAST_V1 (15-oct): avisos unificados + esqueletos de carga -->
 <script src="../js/tema-rl.js?v=1"></script>  <!-- _TEMA_RL_V1 (16-oct): piel moderna comun (solo presentacion) -->
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
+<script src="../js/subcasillas.js?v=2"></script>
+<script>
+/* _SUBCASILLAS_V1 (16-dic-2026): partes de Evaluacion 360 que Joel puede quitar en Acceso a Modulos (solo quitan;
+   el servidor tambien rechaza guardar, eliminar e informes integrales). Sin casillas guardadas: todo como hoy. */
+rlSub.aplicar({
+  css: [
+    { casilla: 'e3_nueva', sel: '[onclick*="mostrarFormulario("]' },
+    { casilla: 'e3_eliminar', sel: '[onclick*="eliminarEval("]' },
+    { casilla: 'e3_informe', sel: '[onclick*="mostrarInforme("], [onclick*="generarInformeIntegral("], [onclick*="cargarInformesGuardados("], #e360InfBtn' },
+    { casilla: 'e3_exportar', sel: '[onclick*="exportarRankingPDF("], [onclick*="exportarRankingExcel("], [onclick*="exportarInformePDF("], [onclick*="emitirReporte("]' }
+  ],
+  fns: { mostrarFormulario: 'e3_nueva', guardarEvaluacion: 'e3_nueva', eliminarEval: 'e3_eliminar',
+    mostrarInforme: 'e3_informe', generarInformeIntegral: 'e3_informe', cargarInformesGuardados: 'e3_informe', abrirInformeGuardado: 'e3_informe',
+    exportarRankingPDF: 'e3_exportar', exportarRankingExcel: 'e3_exportar', exportarInformePDF: 'e3_exportar', emitirReporte: 'e3_exportar' }
+});
+</script>
 <script src="../js/inf-azure.js?v=2"></script>  <!-- _E360_SIN_GOOGLE_V1 (14-dic-2026) -->
 <script src="../js/e360-pro-v1.js?v=1"></script>
 <script src="../js/e360-pdf-v1.js?v=1"></script>

@@ -14030,7 +14030,9 @@ var require_admin_marcado = __commonJS({
     /* Solicitudes de edicion, Fusiones y Mantenimiento (16-dic-2026) */
     var SFM_SUB = { resolverSolicitud: ["so_edicion"], saveFusion: ["fu_nueva"], updateFusion: ["fu_editar"],
       guardarSolicitudMantenimiento: ["mt_nueva"], actualizarEstadoMantenimiento: ["mt_admin"], programarMantenimiento: ["mt_admin"] };
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB, CAP_SUB, SFM_SUB };
+    /* Evaluacion 360 (16-dic-2026) */
+    var E3_SUB = { saveEvaluacion360: ["e3_nueva"], deleteEvaluacion360: ["e3_eliminar"], saveInformeIntegral: ["e3_informe"], updateInformeIntegral: ["e3_informe"], getInformesIntegrales: ["e3_informe"] };
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB, CAP_SUB, SFM_SUB, E3_SUB };
   }
 });
 
@@ -78265,6 +78267,13 @@ var require_e360_guardar2 = __commonJS({
           context.res = { status: 200, body: Object.assign({ success: true }, await AS.programa(pool)) };
           return;
         }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: parte de Evaluacion 360 quitada en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.E3_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
@@ -79499,6 +79508,13 @@ var require_inf_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: parte de Evaluacion 360 quitada en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.E3_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Informes integrales en Azure apagado" } };
