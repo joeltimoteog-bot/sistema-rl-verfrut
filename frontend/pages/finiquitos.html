@@ -93,6 +93,41 @@
 </main>
 
 <script src="../js/ces-programar.js?v=7"></script>
+<script src="../js/subcasillas.js?v=2"></script>
+<script>
+/* _SUBCASILLAS_V1 (16-dic-2026): partes de Finiquitos y suspensiones que Joel puede quitar en Acceso a Modulos
+   (solo quitan; el servidor tambien rechaza esas acciones). Sin casillas guardadas: todo como hoy. */
+(function () {
+  var T = function (id) { return '#tabs button[data-tab="' + id + '"], #' + id; };
+  rlSub.aplicar({
+    css: [
+      { casilla: 'ce_consultar', sel: '#tabConsultar section.card:has(#fBuscar)' },
+      { casilla: 'ce_exportar', sel: '#tabConsultar section.card:has(#fExp), [data-acc="excel"], [data-acc="excelE"]' },
+      { casilla: 'ce_programar_tab', sel: T('tabProgramar') }, { casilla: 'ce_programado', sel: T('tabProgramado') },
+      { casilla: 'ce_retornos', sel: T('tabRetornos') }, { casilla: 'ce_ruta', sel: T('tabRuta') },
+      { casilla: 'ce_comparativo', sel: T('tabComparativo') }, { casilla: 'ce_estadisticas', sel: T('tabEstadisticas') }, { casilla: 'ce_firmas', sel: T('tabFirmas') },
+      { casilla: 'ce_modificar', sel: '[data-mod]' }, { casilla: 'ce_eliminar', sel: '[data-elim]' }
+    ]
+  });
+  /* si "Consultar" quedo sin nada (busqueda y Excel quitados), se abre la primera pestana que si tiene */
+  var P = window._cesProgramar;
+  if (P && typeof P.iniciar === 'function' && !P._rlSub) {
+    var ini = P.iniciar;
+    P.iniciar = async function () {
+      var r = await ini.apply(this, arguments);
+      try {
+        if (rlSub.no('ce_consultar') && rlSub.no('ce_exportar')) {
+          var b = Array.prototype.filter.call(document.querySelectorAll('#tabs button[data-tab]'), function (x) { return x.getAttribute('data-tab') !== 'tabConsultar' && getComputedStyle(x).display !== 'none'; })[0];
+          var bc = document.querySelector('#tabs button[data-tab="tabConsultar"]'); if (bc) bc.style.display = 'none';
+          if (b) b.click();
+        }
+      } catch (e) {}
+      return r;
+    };
+    P._rlSub = true;
+  }
+})();
+</script>
 <script>
 (function () {
   'use strict';

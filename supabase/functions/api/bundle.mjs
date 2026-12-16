@@ -14019,7 +14019,12 @@ var require_admin_marcado = __commonJS({
     /* Casos y Visitas (cv/guardar) y Atenciones (15-dic-2026) */
     var CV_SUB = { saveCaso: ["cs_nuevo"], updateCaso: ["cs_editar"], eliminarCaso: ["cs_eliminar"], saveVisita: ["vi_nueva"], updateVisita: ["vi_editar"], eliminarVisita: ["vi_eliminar"] };
     var MSG_SIN_PERMISO = "Sin permiso: no tienes acceso a esta parte del módulo. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO };
+    /* Finiquitos y suspensiones (16-dic-2026). cesResumen y cesCatalogos quedan abiertos (son la entrada al modulo) */
+    var CES_SUB = { cesBuscar: ["ce_consultar"], cesHistorial: ["ce_consultar"], cesExportar: ["ce_exportar"], cesValidar: ["ce_programar_tab"], cesGrabar: ["ce_programar_tab"],
+      cesProgramado: ["ce_programado"], cesCorreoDatos: ["ce_programado"], cesRetornos: ["ce_retornos"], cesRuta: ["ce_ruta"],
+      cesModificarVista: ["ce_modificar"], cesModificar: ["ce_modificar"], cesEliminar: ["ce_eliminar"], cesComparativo: ["ce_comparativo"],
+      cesEstadisticas: ["ce_estadisticas"], cesFirmas: ["ce_firmas"], cesFirmaGuardar: ["ce_firmas"], cesResponsableGuardar: ["ce_firmas"] };
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB };
   }
 });
 
@@ -83524,6 +83529,11 @@ var require_mod_ces = __commonJS({
       let ok = false;
       try { ok = await permitido(u); } catch (e) { return { status: 503, body: { success: false, error: 'No se pudo comprobar tu acceso en este momento. Intenta de nuevo en unos segundos.' } }; }
       if (!ok) return { status: 403, body: { success: false, sin_acceso: true, error: MSG_SIN_ACCESO } };
+      /* _SUBCASILLAS_V1 (16-dic-2026): partes del modulo quitadas en Acceso a Modulos (solo quitan; jtimoteo nunca). Si no se puede leer, no bloquea. */
+      try {
+        const AMs = require_admin_marcado();
+        if (await AMs.bloqueadoSub(await require_db().getPool(), u, AMs.CES_SUB[accion])) return { status: 403, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+      } catch (eS) { console.warn('[ces] _SUBCASILLAS_V1: ' + eS.message); }
       /* _CESES_SEDE_V1: si la sede no se puede determinar NO se entrega nada (se cierra, no se abre) */
       let sede = '', cs = '';
       try { sede = await sedeDe(u); cs = condSede(sede); } catch (e) { return { status: 503, body: { success: false, error: 'No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.' } }; }
