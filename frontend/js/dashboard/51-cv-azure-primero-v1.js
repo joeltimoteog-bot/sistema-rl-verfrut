@@ -60,6 +60,7 @@ window.apiPost = function (b) {
       console.log('[_CV_AZURE_PRIMERO_V1] ' + b.action + ' guardado en Supabase' + (r.j.nro ? ' N° ' + r.j.nro : '') + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : ''));
       return r.j;
     }
+    if (r && r.status === 200 && r.j && r.j.sinPermiso) return r.j;   /* _SUBCASILLAS_V1: "sin acceso a esta parte" es definitivo (no va a Google) */
     if (r && r.status === 503) apagadoHasta = Date.now() + 5 * 60 * 1000;
     console.warn('[_CV_AZURE_PRIMERO_V1] ' + b.action + ': Supabase ' + (r ? 'HTTP ' + r.status : 'sin respuesta') + ' -> se guarda por Google (respaldo)');
     return previo.apply(self, args);

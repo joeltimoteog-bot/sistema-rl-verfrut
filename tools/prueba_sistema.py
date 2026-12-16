@@ -1192,6 +1192,21 @@ with sync_playwright() as pw:
     m = pg.evaluate(VIS); f = pg.evaluate(ABRIR, 'fusiones'); cs = pg.evaluate(ABRIR, 'casos')
     ok('Permisos: supervisor ve solo lo suyo y Fusiones no se abre por ningun camino', m['fusiones'] is False and m['casos'] and f is False and cs is True, json.dumps(m) + ' | abre fusiones: ' + str(f) + ' | abre casos: ' + str(cs))
     ok('Permisos: sin errores de JavaScript', not errs, '; '.join(errs[:3]))
+    # _SUBCASILLAS_V1 (15-dic): Atenciones, Casos y Visitas por funcion (en la sesion abierta y al cambiar los permisos)
+    SUBV = """() => { const d = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).display : 'no-existe'; };
+      const t = document.getElementById('mAtTitulo'); if (t) t.textContent = 'SIN-ABRIR'; try { window.abrirAt(); } catch (e) {}
+      const abrirAt = t ? (t.textContent === 'SIN-ABRIR' ? 'no corrio' : 'corrio') : 'sin modal';
+      return { atNueva: d('#sec-atenciones [onclick*="abrirAt()"]'), csNuevo: d('[onclick*="abrirNuevoCaso("]'), viExcel: d('[onclick*="exportarVisitas("]'), viNueva: d('[onclick*="abrirNuevaVisita("]'), abrirAt }; }"""
+    PFQ = dict(PF); PFQ.update({'at_nueva': False, 'cs_nuevo': False, 'vi_exportar': False})
+    PERMX['resp'] = {'success': True, 'permisos': PFQ, 'vacio': False, 'usuario': 'fpulache', 'fuente': 'azure'}
+    pg.evaluate("() => window._permRefrescar('prueba', true)"); pg.wait_for_timeout(2000)
+    r = pg.evaluate(SUBV)
+    ok('Atenciones, Casos y Visitas: al quitar "Nueva atención", "Nuevo caso" y "Excel de visitas" esos botones desaparecen en la sesión abierta (sin recargar) y abrirAt no corre; "Nueva visita" sigue (_SUBCASILLAS_V1)',
+       r['atNueva'] == 'none' and r['csNuevo'] == 'none' and r['viExcel'] == 'none' and r['viNueva'] != 'none' and r['abrirAt'] == 'no corrio', json.dumps(r))
+    PERMX['resp'] = {'success': True, 'permisos': PF, 'vacio': False, 'usuario': 'fpulache', 'fuente': 'azure'}
+    pg.evaluate("() => window._permRefrescar('prueba', true)"); pg.wait_for_timeout(2000)
+    r = pg.evaluate(SUBV)
+    ok('Atenciones, Casos y Visitas: al volver a marcarlos (o sin casillas guardadas) los botones vuelven', r['atNueva'] != 'none' and r['csNuevo'] != 'none' and r['viExcel'] != 'none' and r['abrirAt'] == 'corrio', json.dumps(r))
     # _PERM_REFRESCO_V1: un cambio en Acceso a Modulos llega solo a la sesion abierta, sin recargar
     PF2 = dict(PF); PF2['navFusiones'] = True
     PERMX['resp'] = {'success': True, 'permisos': PF2, 'vacio': False, 'usuario': 'fpulache', 'fuente': 'azure'}

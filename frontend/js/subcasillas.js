@@ -26,18 +26,29 @@
   function aviso(t) { try { if (typeof window.toast === 'function') return window.toast(t, true); } catch (e) {} try { if (typeof window.mostrarToast === 'function') return window.mostrarToast(t, 'error'); } catch (e) {} try { console.warn('[_SUBCASILLAS_V1] ' + t); } catch (e) {} }
   function q(s) { try { return document.querySelector(s); } catch (e) { return null; } }
 
+  /* botones y elementos que se esconden (tambien los que se dibujan despues: va por CSS); se recalcula en cada refresco */
+  var _cfgs = [];
+  function pintarCss(cfg) {
+    if (_cfgs.indexOf(cfg) < 0) _cfgs.push(cfg);
+    var reglas = [];
+    _cfgs.forEach(function (c0) { (c0.css || []).filter(function (c) { return no(c.casilla); }).forEach(function (c) { reglas.push(c.sel + '{' + (c.decl || 'display:none !important') + '}'); }); });   /* decl: otra regla, p. ej. solo lectura */
+    var st = document.getElementById('rlSubCss');
+    if (!st) { st = document.createElement('style'); st.id = 'rlSubCss'; (document.head || document.documentElement).appendChild(st); }
+    st.textContent = reglas.join('\n');
+  }
+  /* vuelve a pintar con los permisos de ahora (el dashboard lo llama cuando llegan o cambian los permisos) */
+  function refrescar() { _cfgs.forEach(function (c) { try { pintarCss(c); } catch (e) {} }); }
   function aplicar(cfg) {
     cfg = cfg || {};
     var correr = function () {
       var ocultas = [];
-      /* botones y elementos que se esconden (tambien los que se dibujan despues: va por CSS) */
-      var reglas = (cfg.css || []).filter(function (c) { return no(c.casilla); }).map(function (c) { return c.sel + '{' + (c.decl || 'display:none !important') + '}'; });   /* decl: otra regla, p. ej. solo lectura */
-      if (reglas.length) { var st = document.createElement('style'); st.id = 'rlSubCss'; st.textContent = reglas.join('\n'); (document.head || document.documentElement).appendChild(st); }
-      /* funciones que no deben correr */
+      pintarCss(cfg);
+      /* funciones que no deben correr: se revisa la casilla en el MOMENTO de usarla (si los permisos cambian, vale lo nuevo) */
       Object.keys(cfg.fns || {}).forEach(function (f) {
         var v = cfg.fns[f], cas = Array.isArray(v) ? v[0] : v, silencio = Array.isArray(v) && v[1] === 'silencio';
-        if (!no(cas) || typeof window[f] !== 'function') return;
-        window[f] = function () { if (!silencio) aviso(MSG); return undefined; };   /* 'silencio': cargas automaticas, sin aviso */
+        var orig = window[f]; if (typeof orig !== 'function' || orig._rlSub) return;
+        var envuelta = function () { if (no(cas)) { if (!silencio) aviso(MSG); return undefined; } return orig.apply(this, arguments); };   /* 'silencio': cargas automaticas, sin aviso */
+        envuelta._rlSub = true; window[f] = envuelta;
       });
       /* pestanas */
       (cfg.tabs || []).forEach(function (t) {
@@ -61,5 +72,5 @@
   }
   /* para bloquear showTab de una pestana oculta: if (rlSub.oculta(tab)) return; */
   function oculta(tab) { return (window.rlSub.ocultas || []).indexOf(tab) >= 0; }
-  window.rlSub = { aplicar: aplicar, no: no, oculta: oculta, ocultas: [], MSG: MSG };
+  window.rlSub = { aplicar: aplicar, no: no, oculta: oculta, refrescar: refrescar, ocultas: [], MSG: MSG };
 })();

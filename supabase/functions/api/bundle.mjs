@@ -14016,7 +14016,10 @@ var require_admin_marcado = __commonJS({
     var PREAV_SUB = { savePreaviso: ["pv_nuevo"], getPreavisos: ["pv_registros"], updatePreavisoDesenlace: ["pv_desenlace"], registrarApelacionPreaviso: ["pv_apelacion"] };
     var ALM_SUB = { getAlmuerzos: ["al_programacion"], updateAlmuerzo: ["al_editar"], addAlmuerzo: ["al_agregar"], registrarEnvioAlmuerzos: ["al_correo"] };
     var MSG_SUB_MOD = "No tienes acceso a esta parte del módulo. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD };
+    /* Casos y Visitas (cv/guardar) y Atenciones (15-dic-2026) */
+    var CV_SUB = { saveCaso: ["cs_nuevo"], updateCaso: ["cs_editar"], eliminarCaso: ["cs_eliminar"], saveVisita: ["vi_nueva"], updateVisita: ["vi_editar"], eliminarVisita: ["vi_eliminar"] };
+    var MSG_SIN_PERMISO = "Sin permiso: no tienes acceso a esta parte del módulo. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO };
   }
 });
 
@@ -63477,6 +63480,13 @@ var require_atenciones_editar = __commonJS({
           context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
           return;
         }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: casilla at_editar quitada en Acceso a Modulos -> 403 definitivo */
+          if (await AMs.bloqueadoSub(await getPool(), t.usuario, ["at_editar"])) {
+            context.res = { status: 403, body: { success: false, sinPermiso: true, error: AMs.MSG_SIN_PERMISO } };
+            return;
+          }
+        }
         if (!prueba) {
           const _bq = await require_at_bloqueo().revisar(t);
           if (_bq) {
@@ -63694,6 +63704,13 @@ var require_atenciones_eliminar = __commonJS({
           context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
           return;
         }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: casilla at_eliminar quitada en Acceso a Modulos -> 403 definitivo */
+          if (await AMs.bloqueadoSub(await getPool(), t.usuario, ["at_eliminar"])) {
+            context.res = { status: 403, body: { success: false, sinPermiso: true, error: AMs.MSG_SIN_PERMISO } };
+            return;
+          }
+        }
         if (String(process.env.AT_ELIMINAR_SUPABASE || "") === "0") {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Eliminacion en Supabase apagada" } };
           return;
@@ -63820,6 +63837,13 @@ var require_atenciones_guardar = __commonJS({
         if (!t || !t.usuario) {
           context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
           return;
+        }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: casilla at_nueva quitada en Acceso a Modulos -> 400 definitivo */
+          if (await AMs.bloqueadoSub(await getPool(), t.usuario, ["at_nueva"])) {
+            context.res = { status: 400, body: { success: false, sinPermiso: true, error: AMs.MSG_SIN_PERMISO } };
+            return;
+          }
         }
         if (!prueba) {
           const _bq = await require_at_bloqueo().revisar(t);
@@ -64116,6 +64140,10 @@ var require_atenciones_list = __commonJS({
           /* _AT_EXCEL_AMBAS_V1 (15-dic-2026, decision de Joel): con todas_areas=1 (boton "Excel por fechas") un ADMINISTRADOR
              (de RR.LL. o de Bienestar) recibe las atenciones de ambas areas. La sede (Olmos/Piura) se aplica igual.
              Supervisores y cualquier otra llamada: sin cambios. Apagar: secreto AT_EXCEL_AMBAS=off. */
+          if (String(q.todas_areas || "") === "1" && authUser && authUser.usuario && await require_admin_marcado().bloqueadoSub(pool, authUser.usuario, ["at_exportar"])) {   /* _SUBCASILLAS_V1: Excel por fechas */
+            context.res = { status: 403, body: { success: false, sinPermiso: true, error: require_admin_marcado().MSG_SIN_PERMISO } };
+            return;
+          }
           let sinArea = false;
           if (String(q.todas_areas || "") === "1" && String(process.env.AT_EXCEL_AMBAS || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
             try { sinArea = await require_admin_marcado().esAdmin(pool, authUser.usuario); } catch (e) { sinArea = false; }
@@ -73878,6 +73906,13 @@ var require_cv_guardar2 = __commonJS({
         if (!await G.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes de Casos y Visitas quitadas en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.CV_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
         }
         const r = await G.ejecutar(pool, accion, req.body || {}, t.usuario, false);
         context.res = { status: r.status, body: r.body };
