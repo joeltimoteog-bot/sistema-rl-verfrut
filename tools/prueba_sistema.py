@@ -1471,6 +1471,17 @@ with sync_playwright() as pw:
     pag.close()
 
     # ───────── CAPACITACIONES ─────────
+    # _SUBCASILLAS_V1 (16-dic): partes de Capacitaciones quitadas en Acceso a Modulos
+    VCAP = """() => { const v = id => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; };
+      const tabs = ['tabBtnNueva', 'tabBtnRetroactivo', 'tabBtnExcel', 'tabBtnRegistros', 'tabBtnExportar'].filter(v).join(',');
+      const on = (document.querySelector('.tab-content.on') || {}).id || ''; const gest = document.querySelector('[onclick*="gestionarLista("]');
+      let corrio = 'si'; const t0 = document.querySelector('.tab-content.on'); try { window.abrirCargaExcel && 0; } catch (e) {}
+      return { tabs, on, gestionar: gest ? getComputedStyle(gest).display : 'sin boton' }; }"""
+    r, ex, ped = pagina_con('capacitaciones.html', 'alopez', {'mod_capacitaciones': True, 'cap_nueva': False, 'cap_excel': False, 'cap_listas': False}, VCAP)
+    ok('Capacitaciones: con "Nueva", "Cargar Excel" y "Gestionar listas" quitados esas pestañas/botones no se ven y abre en Registros (no en una ventana) (_SUBCASILLAS_V1)',
+       r['tabs'] == 'tabBtnRetroactivo,tabBtnRegistros,tabBtnExportar' and r['on'] == 'tab-registros' and r['gestionar'] == 'none' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
+    r, ex, ped = pagina_con('capacitaciones.html', 'cviviana', {'mod_capacitaciones': True}, VCAP)
+    ok('Capacitaciones: sin casillas guardadas todo sigue como hoy (abre en Nueva, con todas las pestañas)', r['tabs'] == 'tabBtnNueva,tabBtnRetroactivo,tabBtnExcel,tabBtnRegistros,tabBtnExportar' and r['on'] == 'tab-nueva' and r['gestionar'] != 'none' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
     pag = ctx.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
     pag.goto(BASE + 'frontend/pages/capacitaciones.html', wait_until='load'); pag.wait_for_timeout(3000)

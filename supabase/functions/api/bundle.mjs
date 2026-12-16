@@ -14024,7 +14024,10 @@ var require_admin_marcado = __commonJS({
       cesProgramado: ["ce_programado"], cesCorreoDatos: ["ce_programado"], cesRetornos: ["ce_retornos"], cesRuta: ["ce_ruta"],
       cesModificarVista: ["ce_modificar"], cesModificar: ["ce_modificar"], cesEliminar: ["ce_eliminar"], cesComparativo: ["ce_comparativo"],
       cesEstadisticas: ["ce_estadisticas"], cesFirmas: ["ce_firmas"], cesFirmaGuardar: ["ce_firmas"], cesResponsableGuardar: ["ce_firmas"] };
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB };
+    /* Capacitaciones (16-dic-2026). guardar sirve a "Nueva" y a "Cargar Excel"; listar sirve a Registros, Fecha anterior, Informes y Exportar */
+    var CAP_SUB = { guardarCapacitacion: ["cap_nueva", "cap_excel"], duplicarCapacitacion: ["cap_anterior"], editarCapacitacion: ["cap_editar"], eliminarCapacitacion: ["cap_eliminar"],
+      listarCapacitaciones: ["cap_registros", "cap_anterior", "cap_informes", "cap_exportar"], exportarCapacitaciones: ["cap_exportar"] };
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB, CAP_SUB };
   }
 });
 
@@ -69646,6 +69649,13 @@ var require_cap_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes de Capacitaciones quitadas en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.CAP_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await C.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
@@ -78492,6 +78502,9 @@ var require_eti = __commonJS({
               if ((cQ || sQ) && cQ !== yo && sQ !== yo) throw Object.assign(new Error("Este QR de encuesta pertenece a otro usuario"), { status: 403 });
             }
           }
+          if (o.col === "informes_cap" && u && u.usuario && await require_admin_marcado().bloqueadoSub(await require_db().getPool(), u.usuario, ["cap_informes"])) {   /* _SUBCASILLAS_V1 */
+            throw Object.assign(new Error(require_admin_marcado().MSG_SUB_MOD), { status: 403 });
+          }
           if ((o.col === "informes_eti" || o.col === "informes_cap") && !editorInforme(u)) {
             const ya = await cli.query(`SELECT 1 FROM eti.${o.col} WHERE id = $1`, [id]);
             if (o.op === "delete" || ya.rows.length) throw Object.assign(new Error("Solo los administradores de informes pueden corregir un informe emitido"), { status: 403 });
@@ -84817,6 +84830,13 @@ var require_mod = __commonJS({
         } catch (e) {
         }
         let sd = null;
+        if (modulo === "cap" && req._sedeU && req._sedeU.usuario && (accion !== "exportarCapacitaciones" || !(req.body && req.body.idCapacitacion))) {   /* _SUBCASILLAS_V1: el Excel de UNA capacitacion lo usan otras funciones */
+          const AMs = require_admin_marcado();
+          if (await AMs.bloqueadoSub(await getPool(), req._sedeU.usuario, AMs.CAP_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         if (modulo === "horas" || modulo === "cap" || SEDE_MODS2[modulo]) {
           try {
             sd = await sedeMod(await getPool(), req);

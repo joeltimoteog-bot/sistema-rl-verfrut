@@ -637,7 +637,36 @@ h3{font-size:16px !important}
 </div>
 
 <script src="../js/modal-system.js"></script>
-  <script src="../js/capacitaciones.js?v=12dic-otrasede"></script>  <!-- _CAP_PDF_MASIVO_V1: fuerza a bajar la version nueva -->
+  <script src="../js/subcasillas.js?v=2"></script>
+<script>
+/* _SUBCASILLAS_V1 (16-dic-2026): partes de Capacitaciones que Joel puede quitar en Acceso a Modulos (solo quitan;
+   el servidor tambien rechaza guardar, reutilizar, editar, eliminar, exportar e informes). Sin casillas guardadas: todo como hoy. */
+rlSub.aplicar({
+  css: [
+    { casilla: 'cap_nueva', sel: '#tabBtnNueva' }, { casilla: 'cap_anterior', sel: '#tabBtnRetroactivo, [onclick*="capAbrirDuplicar("]' },
+    { casilla: 'cap_excel', sel: '#tabBtnExcel' }, { casilla: 'cap_registros', sel: '#tabBtnRegistros' },
+    { casilla: 'cap_exportar', sel: '#tabBtnExportar' }, { casilla: 'cap_editar', sel: 'button[data-edit]' },
+    { casilla: 'cap_eliminar', sel: '[onclick*="capAbrirEliminar("]' }, { casilla: 'cap_listas', sel: '[onclick*="gestionarLista("]' },
+    { casilla: 'cap_informes', sel: '#tabBtnInformes, #ci-panel-btn' }
+  ],
+  fns: { abrirNuevaCapacitacion: 'cap_nueva', abrirCapacitacionRetroactiva: 'cap_anterior', capAbrirDuplicar: 'cap_anterior', capConfirmarDuplicar: 'cap_anterior',
+    abrirCargaExcel: 'cap_excel', capAbrirEditar: 'cap_editar', capAbrirEliminar: 'cap_eliminar', capConfirmarEliminar: 'cap_eliminar', exportarCSV: 'cap_exportar', gestionarLista: 'cap_listas' }
+});
+/* la pantalla abre en "Nueva Capacitacion": si esta quitada, se abre la primera pestana que si tiene */
+document.addEventListener('DOMContentLoaded', function () {
+  setTimeout(function () {
+    try {
+      if (!rlSub.no('cap_nueva')) return;
+      /* solo pestanas reales (showTab): "Fecha anterior" y "Cargar Excel" abren ventanas, no se abren solas */
+      var b = Array.prototype.filter.call(document.querySelectorAll('.tab-btn'), function (x) { return x.id !== 'tabBtnNueva' && /showTab\(/.test(x.getAttribute('onclick') || '') && getComputedStyle(x).display !== 'none'; })[0];
+      var pn = document.getElementById('tab-nueva'); if (pn) pn.classList.remove('on');
+      if (b) b.click();
+      else { var t = document.querySelector('.tabs'); if (t) t.insertAdjacentHTML('afterend', '<div style="padding:28px;text-align:center;color:#64748b;font-weight:600">🔒 ' + rlSub.MSG + '</div>'); }
+    } catch (e) {}
+  }, 300);
+});
+</script>
+<script src="../js/capacitaciones.js?v=12dic-otrasede"></script>  <!-- _CAP_PDF_MASIVO_V1: fuerza a bajar la version nueva -->
   <script src="../js/capacitaciones-excel.js?v=3"></script>   <!-- _CAP_OTRA_SEDE_V1 (12-dic) -->
   <script src="../js/capacitaciones-firma.js?v=7"></script>  <!-- _CAP_FIRMA_DIGITAL_V1 (16-oct): firma digital con fotocheck + DNIs en lote -->
   <script src="../js/cap-informe-ui.js?v=4"></script>  <!-- _CAP_INFORME_V1 (05-nov): informe INF-SC-GH-03 automatico con fotos, guardado en Supabase -->
@@ -715,12 +744,12 @@ h3{font-size:16px !important}
         } catch (e) { r = null; }
         clearTimeout(reloj);
         if (r && r.status === 200 && r.j && r.j.success) break;
-        if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede)) break;   /* _SEDE_GUARDAR_V1: respuesta definitiva del servidor */
+        if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede || r.j.sinPermiso)) break;   /* _SEDE_GUARDAR_V1 · _SUBCASILLAS_V1: respuesta definitiva del servidor */
         if (r && [400, 401, 403, 404, 503].indexOf(r.status) >= 0) break;
         if (intento < 2) await new Promise(function (z) { setTimeout(z, 1500); });
       }
       /* _SEDE_GUARDAR_V1 (12-dic-2026): el registro es de la otra sede (o no se pudo comprobar la sede): el servidor ya dijo que no; se muestra su aviso tal cual */
-      if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede)) { console.warn('[_SEDE_GUARDAR_V1] ' + b.action + ': ' + r.j.error); return r.j; }
+      if (r && r.status === 200 && r.j && (r.j.otra_sede || r.j.sin_sede || r.j.sinPermiso)) { console.warn('[_SEDE_GUARDAR_V1] ' + b.action + ': ' + r.j.error); return r.j; }
       if (r && r.status === 200 && r.j && r.j.success) {
         try { Promise.resolve(previo.call(self, { action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {}
         console.log('[_CAP_AZURE_PRIMERO_V1] ' + b.action + ' guardado en Supabase: ' + r.j.idCapacitacion + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : ''));
