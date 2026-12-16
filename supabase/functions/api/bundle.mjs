@@ -14027,7 +14027,10 @@ var require_admin_marcado = __commonJS({
     /* Capacitaciones (16-dic-2026). guardar sirve a "Nueva" y a "Cargar Excel"; listar sirve a Registros, Fecha anterior, Informes y Exportar */
     var CAP_SUB = { guardarCapacitacion: ["cap_nueva", "cap_excel"], duplicarCapacitacion: ["cap_anterior"], editarCapacitacion: ["cap_editar"], eliminarCapacitacion: ["cap_eliminar"],
       listarCapacitaciones: ["cap_registros", "cap_anterior", "cap_informes", "cap_exportar"], exportarCapacitaciones: ["cap_exportar"] };
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB, CAP_SUB };
+    /* Solicitudes de edicion, Fusiones y Mantenimiento (16-dic-2026) */
+    var SFM_SUB = { resolverSolicitud: ["so_edicion"], saveFusion: ["fu_nueva"], updateFusion: ["fu_editar"],
+      guardarSolicitudMantenimiento: ["mt_nueva"], actualizarEstadoMantenimiento: ["mt_admin"], programarMantenimiento: ["mt_admin"] };
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD, CV_SUB, MSG_SIN_PERMISO, CES_SUB, CAP_SUB, SFM_SUB };
   }
 });
 
@@ -79272,6 +79275,13 @@ var require_fus_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: parte quitada en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.SFM_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
@@ -80993,6 +81003,13 @@ var require_mant_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: parte quitada en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.SFM_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, ok: false, sinPermiso: true, error: AMs.MSG_SUB_MOD, msg: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { ok: false, apagado: true, msg: "Guardado en Azure apagado" } };
@@ -86203,6 +86220,13 @@ var require_sol_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: parte quitada en Acceso a Modulos (200 definitivo) */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.SFM_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };

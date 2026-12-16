@@ -620,6 +620,19 @@ async function guardarProgramacion(){
 </script>
 
   <script src="../js/modal-system.js"></script>
+  <script src="../js/subcasillas.js?v=2"></script>
+  <script>
+  /* _SUBCASILLAS_V1 (16-dic-2026): partes de Mantenimiento que Joel puede quitar en Acceso a Modulos (solo quitan;
+     el servidor tambien rechaza registrar y las acciones del panel admin). Sin casillas guardadas: todo como hoy. */
+  rlSub.aplicar({
+    tabs: [{ tab: 'paneNueva', casilla: 'mt_nueva', btn: '.tab[data-pane="paneNueva"]', panel: '#paneNueva' },
+           { tab: 'paneMis', casilla: 'mt_mis', btn: '.tab[data-pane="paneMis"]', panel: '#paneMis' },
+           { tab: 'paneAdmin', casilla: 'mt_admin', btn: '#tabAdmin', panel: '#paneAdmin' }],
+    css: [{ casilla: 'mt_admin', sel: '#tabAdmin' }, { casilla: 'mt_ficha', sel: '#btnFicha' }],
+    fns: { abrirFicha: 'mt_ficha', cargarAdmin: ['mt_admin', 'silencio'], cargarMis: ['mt_mis', 'silencio'] },
+    mostrar: function (t, b) { if (b && getComputedStyle(b).display !== 'none') b.click(); }
+  });
+  </script>
 
   <!-- === FICHA DEL CONDUCTOR (LISTA TOTAL) &#x2014; _FICHA_V2: dise&#xf1;o empresarial === -->
   <style>

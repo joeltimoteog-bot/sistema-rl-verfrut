@@ -1196,13 +1196,15 @@ with sync_playwright() as pw:
     SUBV = """() => { const d = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).display : 'no-existe'; };
       const t = document.getElementById('mAtTitulo'); if (t) t.textContent = 'SIN-ABRIR'; try { window.abrirAt(); } catch (e) {}
       const abrirAt = t ? (t.textContent === 'SIN-ABRIR' ? 'no corrio' : 'corrio') : 'sin modal';
-      return { atNueva: d('#sec-atenciones [onclick*="abrirAt()"]'), csNuevo: d('[onclick*="abrirNuevoCaso("]'), viExcel: d('[onclick*="exportarVisitas("]'), viNueva: d('[onclick*="abrirNuevaVisita("]'), abrirAt }; }"""
-    PFQ = dict(PF); PFQ.update({'at_nueva': False, 'cs_nuevo': False, 'vi_exportar': False})
+      return { atNueva: d('#sec-atenciones [onclick*="abrirAt()"]'), csNuevo: d('[onclick*="abrirNuevoCaso("]'), viExcel: d('[onclick*="exportarVisitas("]'), viNueva: d('[onclick*="abrirNuevaVisita("]'), abrirAt, fuNueva: d('[onclick*="abrirNuevaFusion("]'), fuExcel: d('[onclick*="exportarFusiones("]'), solEd: d('#tabBtnEdicion') }; }"""
+    PFQ = dict(PF); PFQ.update({'at_nueva': False, 'cs_nuevo': False, 'vi_exportar': False, 'fu_nueva': False, 'so_edicion': False})
     PERMX['resp'] = {'success': True, 'permisos': PFQ, 'vacio': False, 'usuario': 'fpulache', 'fuente': 'azure'}
     pg.evaluate("() => window._permRefrescar('prueba', true)"); pg.wait_for_timeout(2000)
     r = pg.evaluate(SUBV)
     ok('Atenciones, Casos y Visitas: al quitar "Nueva atención", "Nuevo caso" y "Excel de visitas" esos botones desaparecen en la sesión abierta (sin recargar) y abrirAt no corre; "Nueva visita" sigue (_SUBCASILLAS_V1)',
        r['atNueva'] == 'none' and r['csNuevo'] == 'none' and r['viExcel'] == 'none' and r['viNueva'] != 'none' and r['abrirAt'] == 'no corrio', json.dumps(r))
+    ok('Fusiones y Solicitudes: al quitar "Nueva fusión" y "Solicitudes de edición" esos botones desaparecen; el Excel de fusiones sigue (_SUBCASILLAS_V1)',
+       r['fuNueva'] == 'none' and r['solEd'] == 'none' and r['fuExcel'] != 'none', json.dumps(r))
     PERMX['resp'] = {'success': True, 'permisos': PF, 'vacio': False, 'usuario': 'fpulache', 'fuente': 'azure'}
     pg.evaluate("() => window._permRefrescar('prueba', true)"); pg.wait_for_timeout(2000)
     r = pg.evaluate(SUBV)
@@ -1410,6 +1412,13 @@ with sync_playwright() as pw:
     r, ex, ped = pagina_con('almuerzos.html', 'alopez', {'navAlmuerzos': True, 'al_correo': False, 'al_editar': False}, VCOR)
     ok('Almuerzos: con "Enviar correo" y "Editar" quitados el botón de correo no se ve, no abre, y la tabla queda de solo lectura',
        r['boton'] == 'none' and not r['abrio'] and 'pointer-events:none' in r['css'] and not ex, json.dumps(r, ensure_ascii=False)[:400] + ' | ' + '; '.join(ex[:2]))
+    VMAN = """() => { const v = s => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+        return { nueva: v('.tab[data-pane="paneNueva"]'), mis: v('.tab[data-pane="paneMis"]'), admin: v('#tabAdmin'), ficha: v('#btnFicha'), on: (document.querySelector('.pane.on') || {}).id || '' }; }"""
+    r, ex, ped = pagina_con('mantenimiento.html', 'alopez', {'navMantenimiento': True, 'mt_nueva': False, 'mt_ficha': False}, VMAN)
+    ok('Mantenimiento: con "Nueva solicitud" y "Ficha del conductor" quitadas no se ven y abre en "Mis solicitudes"; el Panel admin sigue (_SUBCASILLAS_V1)',
+       not r['nueva'] and not r['ficha'] and r['mis'] and r['admin'] and r['on'] == 'paneMis' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
+    r, ex, ped = pagina_con('mantenimiento.html', 'cviviana', {'navMantenimiento': True}, VMAN)
+    ok('Mantenimiento: sin casillas guardadas todo sigue como hoy (abre en Nueva solicitud, con Panel admin y Ficha para el administrador)', r['nueva'] and r['mis'] and r['admin'] and r['ficha'] and r['on'] == 'paneNueva' and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
     r, ex, ped = pagina_con('preaviso.html', 'cviviana', {'navPreaviso': True}, VTAB)
     r2, ex2, ped2 = pagina_con('almuerzos.html', 'cviviana', {'navAlmuerzos': True}, VTAB)
     ok('Preavisos y Almuerzos: sin casillas guardadas todo sigue como hoy (las dos pestañas y su lista)',
