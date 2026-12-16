@@ -84477,7 +84477,21 @@ var require_mod = __commonJS({
         fusiones: sF ? lista((G.estadm || {}).fus, sF) : { error: "tabla de fusiones no disponible" } };
     }
     var cache = {};
-    async function datos(modulo, sd) {
+    /* _HORAS_AREA_V1 (15-dic-2026, decision de Joel): en Acumulacion de Horas cada area ve solo lo REGISTRADO por usuarios de su area.
+       Usuario de Bienestar -> solo lo registrado por usuarios de Bienestar; usuario de RR.LL. -> no ve lo registrado por Bienestar;
+       jtimoteo (VER_AMBAS) y las llamadas internas -> todo. Los saldos se calculan con lo que cada area ve (un trabajador registrado
+       por las dos areas queda con saldo parcial en cada una). La sede se aplica igual que antes. Nada guardado se modifica.
+       Apagar: secreto HORAS_AREA=off en Supabase. */
+    async function areaHoras(pool, req) {
+      if (String(process.env.HORAS_AREA || "").toLowerCase() === "off") return null;
+      const u = req && req._sedeU;
+      if (!u || !u.usuario) return null;
+      const ma = await SD.modoArea(pool, { usuario: u.usuario });
+      if (ma === "TODO") return null;
+      const o = await SD.olmos(pool);
+      return { modo: ma, o, firma: ma + ":" + (o.bsUsuarios || []).join(",") + ":" + (o.bsNombres || []).join(",") };
+    }
+    async function datos(modulo, sd, ar) {
       const pool = await getPool();
       await M.asegurarTablas(pool);
       const v = await pool.request().input("m", sql.NVarChar(40), modulo).query("SELECT CONVERT(VARCHAR(30), MAX(actualizado), 126) AS v, COUNT(*) AS n FROM dbo.MOD_Datos WHERE modulo = @m");
@@ -84493,8 +84507,9 @@ var require_mod = __commonJS({
           fusTabla = false;
         }
       }
-      const kSd = modulo + (sd ? "|" + sd.modo : "");
+      const kSd = modulo + (sd ? "|" + sd.modo : "") + (ar ? "|a" + ar.modo : "");   /* _HORAS_AREA_V1 */
       if (sd) ver += "#s" + sd.firma;
+      if (ar) ver += "#a" + ar.firma;
       const c = cache[kSd];
       if (c && c.ver === ver) return c.m;
       const r = await pool.request().input("m", sql.NVarChar(40), modulo).query("SELECT clave, datos FROM dbo.MOD_Datos WHERE modulo = @m AND NOT (modulo = 'cap' AND clave = 'bbdd')");
@@ -84527,6 +84542,10 @@ var require_mod = __commonJS({
             D.bbdd = [D.bbdd[0]].concat(D.bbdd.slice(1).filter((r2) => deSede(sd, iE >= 0 ? r2[iE] : "", iC >= 0 ? r2[iC] : "")));
           }
         }
+      }
+      if (ar && modulo === "horas" && Array.isArray(D.registros)) {   /* _HORAS_AREA_V1 */
+        const quiereB = ar.modo === "BIENESTAR", cH = { usuario: "registradoPor", supervisor: "registradoPor" };
+        D.registros = D.registros.filter((r2) => SD.esBienestar({ registradoPor: TXT(r2.registradoPor) }, ar.o, cH) === quiereB);
       }
       const m = HANDLERS[modulo].crear(D);
       cache[kSd] = { ver, m };
@@ -84743,7 +84762,16 @@ var require_mod = __commonJS({
             context.log.warn("[mod] _MOD_TABLAS_SB_V1 " + modulo + ": se usa la foto: " + eT.message);
           }
         }
-        const m = await datos(modulo, sd);
+        let ar = null;   /* _HORAS_AREA_V1 */
+        if (modulo === "horas") {
+          try {
+            ar = await areaHoras(await getPool(), req);
+          } catch (eAr) {
+            context.res = { status: 503, body: { success: false, error: "No se pudo determinar tu area en este momento. Intenta de nuevo en unos segundos." } };
+            return;
+          }
+        }
+        const m = await datos(modulo, sd, ar);
         if (!m) {
           context.res = { status: 503, body: { success: false, error: "Modulo aun no migrado a Azure" } };
           return;
