@@ -73490,6 +73490,12 @@ var require_cumpl = __commonJS({
               const poolC = await getPool();
               const rp = await poolC.request().input('cuq', quien).query("SELECT permitido FROM dbo.PermisosModulos WHERE LOWER(usuario) = @cuq AND modulo = 'cumpl_equipo'");
               apagada = !!(rp.recordset && rp.recordset.length && !rp.recordset[0].permitido);
+              /* _CUMPL_AREA_V1 (15-dic-2026, decision de Joel): las alertas de cumplimiento del equipo son de RR.LL. (visitas, casos, ETI).
+                 Un usuario del area de Bienestar Social no las recibe aunque tenga la casilla marcada: el seguimiento de SU gente esta en
+                 "Seguimiento del equipo" (ya separado por area). Apagar: secreto CUMPL_AREA=off. */
+              if (!apagada && String(process.env.CUMPL_AREA || '').toLowerCase() !== 'off') {
+                try { apagada = (await require_sede().modoArea(poolC, { usuario: quien })) === 'BIENESTAR'; } catch (eA) { console.warn('[cumpl] _CUMPL_AREA_V1: ' + eA.message); }
+              }
             }
           } catch (e) { console.warn('[cumpl] _CUMPL_EQUIPO_CASILLA_V1: ' + e.message); }
           if (apagada) {
