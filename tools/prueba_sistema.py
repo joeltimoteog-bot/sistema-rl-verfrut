@@ -242,6 +242,9 @@ def resp_azure(url, post=''):
         return {'success': True, 'trabajadores': [{'dni': '12345678', 'nombre_completo': 'TRABAJADOR PRUEBA', 'empresa': 'RAPEL'}], 'data': {'dni': '12345678', 'nombre_completo': 'TRABAJADOR PRUEBA', 'empresa': 'RAPEL'},
                 'resultados': [{'dni': '12345678', 'nombre_completo': 'TRABAJADOR PRUEBA', 'empresa': 'RAPEL'}]}
     if '/atenciones/by-dni' in url:
+        if 'dni=22222222' in url:   # _AT_AVISO_EN_PROCESO_V1: trabajador que vuelve con una atencion EN PROCESO de ayer
+            return {'success': True, 'en_proceso': [{'id': 9001, 'nro': 29655, 'dni': '22222222', 'fecha_atencion': '2026-12-15', 'estado': 'EN PROCESO', 'detalle_documento': '03 REGULARIZAR CITT - GENERAR FORMULARIO', 'supervisor': 'SUP PRUEBA'}],
+                    'finalizadas_recientes': [], 'contacto': {}}
         if 'contacto=1' in url:   # _AUTOLLENADO_DNI_V1: ultimo celular / ruta / codigo de atenciones anteriores
             r = {'success': True, 'en_proceso': [], 'finalizadas_recientes': [], 'contacto': {'celular': '987654321', 'celular_fecha': '2026-11-02', 'ruta': 'R-15', 'ruta_fecha': '2026-11-10', 'codigo': 'C-777', 'codigo_fecha': '2026-11-10'}}
             if 'incap=1' in url:   # _SUBSIDIO_ALERTA_V1: 12 dias unicos en marzo (dos CITT que se cruzan) + enf. profesional (no suma) + diciembre 25 dias
@@ -1032,6 +1035,20 @@ with sync_playwright() as pw:
       return {fin, ms: Math.round(performance.now()-t0), boton: btn ? btn.textContent.trim() : '?', libre: btn ? !btn.disabled : null, pregunto, modales, redGuardo: 0};
     }""")
     ok('Dashboard pantalla Nueva Atencion (boton Guardar)', r['fin'] == 'TERMINO' and r['libre'], json.dumps(r, ensure_ascii=False))
+    # _AT_AVISO_EN_PROCESO_V1 (16-dic-2026, reporte de los usuarios): el trabajador vuelve a subsanar y su atencion EN PROCESO de ayer
+    # ya esta en la lista cargada; al escribir su DNI debe salir el aviso "EN PROCESO -> Finalizar" (antes ese camino no consultaba el historial)
+    r = pag.evaluate("""async () => {
+      try { if (typeof abrirAt==='function') abrirAt(); } catch(e) {}
+      const d = document.getElementById('historialDniAlerta'); if (d) { d.style.display='none'; d.innerHTML=''; }
+      CACHE.atenciones = (CACHE.atenciones || []).concat([{ nro: 29655, dni: '22222222', nombre: 'TRABAJADOR QUE VUELVE', empresa: 'VERFRUT', fundo: 'F1', estado: 'EN PROCESO', fecha_atencion: '2026-12-15', detalle_documento: '03 REGULARIZAR CITT - GENERAR FORMULARIO' }]);
+      const inp = document.getElementById('at_dni'); if (inp) inp.value = '22222222';
+      await buscarDni('22222222');
+      for (let i = 0; i < 30 && !(d && d.style.display === 'block'); i++) await new Promise(z => setTimeout(z, 100));
+      const res = document.getElementById('trabRes');
+      return { visible: !!d && d.style.display === 'block', finalizar: !!d && /Finalizar/.test(d.innerHTML), doc: !!d && /REGULARIZAR CITT/.test(d.innerHTML), nombre: (document.getElementById('at_nom') || {}).value || '', cache: !!res && /caché/.test(res.textContent || '') };
+    }""")
+    ok('Nueva atención: el trabajador vuelve con una atención EN PROCESO ya cargada en pantalla -> sale el aviso con el botón "Finalizar" (_AT_AVISO_EN_PROCESO_V1)',
+       r['visible'] and r['finalizar'] and r['doc'] and r['cache'], json.dumps(r, ensure_ascii=False))
     # _AUTOLLENADO_DNI_V1: al escribir el DNI se completan celular, ruta y codigo VACIOS desde atenciones anteriores (no pisa lo escrito)
     r = pag.evaluate("""async () => {
       if (typeof _chequearHistorialDNI !== 'function') return {x:'SIN FUNCION'};

@@ -5259,6 +5259,10 @@ async function buscarDni(dni) {
     r.style.display='block'; r.style.background='#f0fdf4'; r.style.borderColor='#bbf7d0';
     r.textContent='✅ '+(cached.nombre||'')+' · '+(cached.empresa||'')+' · '+(cached.fundo||'')+' (caché)';
     setTimeout(()=>document.getElementById('at_cel').focus(), 50);
+    /* _AT_AVISO_EN_PROCESO_V1 (16-dic-2026, reporte de los usuarios): este camino (el trabajador ya esta en la lista cargada, p. ej. vuelve a
+       subsanar su atencion EN PROCESO de ayer) llenaba los datos y salia SIN consultar el historial: no salia el aviso "EN PROCESO -> Finalizar".
+       Los otros dos caminos ya lo consultaban. */
+    _chequearHistorialDNI(dniTrim);
     return;
   }
 
