@@ -14012,7 +14012,11 @@ var require_admin_marcado = __commonJS({
       horasResumenIndividual: ["hr_individual", "hr_registrar"], horasResumenGeneral: ["hr_general"], horasListar: ["hr_aprobaciones", "hr_usuarios"]
     };
     var MSG_SUB = "No tienes acceso a esta parte de Acumulación de Horas. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
-    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB };
+    /* Cartas de Preaviso y Programador de Almuerzos (15-dic-2026) */
+    var PREAV_SUB = { savePreaviso: ["pv_nuevo"], getPreavisos: ["pv_registros"], updatePreavisoDesenlace: ["pv_desenlace"], registrarApelacionPreaviso: ["pv_apelacion"] };
+    var ALM_SUB = { getAlmuerzos: ["al_programacion"], updateAlmuerzo: ["al_editar"], addAlmuerzo: ["al_agregar"], registrarEnvioAlmuerzos: ["al_correo"] };
+    var MSG_SUB_MOD = "No tienes acceso a esta parte del módulo. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
+    module.exports = { marcado, esAdmin, ROLES, quitadas, bloqueadoSub, HORAS_SUB, MSG_SUB, PREAV_SUB, ALM_SUB, MSG_SUB_MOD };
   }
 });
 
@@ -14265,6 +14269,13 @@ var require_alm_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Almuerzos en Azure apagado" } };
           return;
+        }
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes del Programador de Almuerzos quitadas en Acceso a Modulos */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.ALM_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD, colaboradores: [] } };
+            return;
+          }
         }
         let sedeA;   /* _SEDE_ALM_V1: si la sede no se puede comprobar no se entrega la lista ni se guarda (200: un 503 mandaria la pantalla a Google) */
         try { sedeA = await H.sedeDe(pool, t.usuario); } catch (eS) {
@@ -85645,6 +85656,13 @@ var require_preav_guardar2 = __commonJS({
            · Registrar, desenlace y apelacion: un usuario de una sola sede no toca preavisos de la otra ni registra para una empresa
              o sector de la otra. Respuesta 200 definitiva (la pantalla no la reintenta por Google).
            · Si la sede no se puede comprobar: no se entrega la lista ni se guarda (200 con sin_sede; un 503 mandaria la pantalla a Google). */
+        {
+          const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes de Cartas de Preaviso quitadas en Acceso a Modulos */
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.PREAV_SUB[accion])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD, preavisos: [] } };
+            return;
+          }
+        }
         const SDp = require_sede(), SGp = require_sede_guardar();
         const txP = (v) => v && typeof v === "object" && typeof v.$s === "string" ? v.$s : String(v == null ? "" : v);
         if (accion === "getPreavisos") {

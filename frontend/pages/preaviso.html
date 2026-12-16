@@ -230,6 +230,16 @@
 
 <script src="../js/modal-system.js"></script>
 <script src="../js/preav-azure.js?v=1"></script>  <!-- _PREAV_AZURE_V1 (21-oct): primero Azure, Google de respaldo -->
+<script src="../js/subcasillas.js?v=1"></script>
+<script>
+/* _SUBCASILLAS_V1 (15-dic-2026): partes de Cartas de Preaviso que Joel puede quitar en Acceso a Modulos (solo quitan; el servidor tambien las rechaza) */
+rlSub.aplicar({
+  tabs: [{ tab: 'nuevo', casilla: 'pv_nuevo', btn: '#tabBtnNuevo', panel: '#tab-nuevo' }, { tab: 'registros', casilla: 'pv_registros', btn: '#tabBtnRegistros', panel: '#tab-registros' }],
+  css: [{ casilla: 'pv_desenlace', sel: '[onclick*="abrirDesenlace("]' }, { casilla: 'pv_apelacion', sel: '[onclick*="abrirApelacion("]' }],
+  fns: { guardarPreaviso: 'pv_nuevo', cargarPreavisos: ['pv_registros', 'silencio'], abrirDesenlace: 'pv_desenlace', guardarDesenlace: 'pv_desenlace', abrirApelacion: 'pv_apelacion', confirmarApelacion: 'pv_apelacion' },
+  mostrar: function (t, b) { showTab(t, b); }
+});
+</script>
 <script src="../js/preaviso.js?v=3"></script>   <!-- _SEDE_PREAV_V1 (12-dic): lista por sede y aviso si la sede aun no tiene preavisos -->
 <script src="/sistema-rl-verfrut/frontend/js/presencia.js" data-modulo="Cartas de Preaviso"></script>
 <script src="/sistema-rl-verfrut/frontend/js/trafico.js?v=2"></script>  <!-- _TRAFICO_V2: acciones de este modulo al Monitor en vivo -->

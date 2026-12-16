@@ -1362,6 +1362,44 @@ with sync_playwright() as pw:
     ok('Horas: sin casillas hr_ guardadas todo sigue como hoy (6 pestañas, abre en Registrar)', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and r['on'] == 'tab-registrar' and r['tras'] == 'tab-general' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
     r, eh = horas_con('jtimoteo', PQ)
     ok('Horas: jtimoteo ve todas las pestañas aunque tenga casillas en NO', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
+    # ── _SUBCASILLAS_V1 (15-dic): Cartas de Preaviso y Programador de Almuerzos ──
+    def pagina_con(pagina, usuario, perm, js):
+        c = nav.new_context(service_workers='block')
+        U = {'usuario': usuario, 'nombre': usuario.upper(), 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+        c.add_init_script(SIN_ESCAPE)
+        c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec"); sessionStorage.setItem("rl_perm_mios", ' + json.dumps(json.dumps(perm)) + ');')
+        pedidas = []
+        def rt(route):
+            u = route.request.url
+            if '/preav/' in u or '/alm/' in u: pedidas.append(u.split('/api/')[-1])
+            return enrutar(route)
+        c.route('**/*', rt)
+        pgx = c.new_page(); ex = []
+        pgx.on('pageerror', lambda e: ex.append(str(e)[:200]))
+        pgx.on('dialog', lambda d: d.dismiss())
+        pgx.goto(BASE + 'frontend/pages/' + pagina, wait_until='load'); pgx.wait_for_timeout(2500)
+        r = pgx.evaluate(js); c.close(); return r, ex, pedidas
+    VTAB = """() => ({ vis: [...document.querySelectorAll('.tab-btn')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.id).join(','),
+        on: (document.querySelector('.tab-content.on') || {}).id || '',
+        oculto: (sel) => 0 })"""
+    PQ2 = {'navPreaviso': True, 'navAlmuerzos': True, 'pv_registros': False, 'pv_desenlace': False, 'al_programacion': False, 'al_correo': False}
+    r, ex, ped = pagina_con('preaviso.html', 'alopez', PQ2, VTAB)
+    ok('Preavisos: con Registros quitado solo se ve "Nuevo preaviso" y la lista no se pide al servidor (_SUBCASILLAS_V1)',
+       r['vis'] == 'tabBtnNuevo' and r['on'] == 'tab-nuevo' and not any('getPreavisos' in x for x in ped) and not ex, json.dumps(r) + ' | ' + ','.join(ped) + ' | ' + '; '.join(ex[:2]))
+    r, ex, ped = pagina_con('almuerzos.html', 'alopez', PQ2, VTAB)
+    ok('Almuerzos: con Programación quitada abre en "Agregar colaborador" y la lista no se pide al servidor (_SUBCASILLAS_V1)',
+       r['vis'] == 'tabBtnNuevo' and r['on'] == 'tab-nuevo' and not any('getAlmuerzos' in x for x in ped) and not ex, json.dumps(r) + ' | ' + ','.join(ped) + ' | ' + '; '.join(ex[:2]))
+    VCOR = """() => { const b = document.querySelector('[onclick*="abrirEnvioCorreo("]'); const st = document.getElementById('rlSubCss');
+        let r = null; try { r = abrirEnvioCorreo(); } catch (e) { r = 'EXC ' + e.message; }
+        const ov = document.getElementById('ovCorreo'); return { boton: b ? getComputedStyle(b).display : 'sin boton', css: st ? st.textContent : '', abrio: !!(ov && ov.classList.contains('on')), r: String(r) }; }"""
+    r, ex, ped = pagina_con('almuerzos.html', 'alopez', {'navAlmuerzos': True, 'al_correo': False, 'al_editar': False}, VCOR)
+    ok('Almuerzos: con "Enviar correo" y "Editar" quitados el botón de correo no se ve, no abre, y la tabla queda de solo lectura',
+       r['boton'] == 'none' and not r['abrio'] and 'pointer-events:none' in r['css'] and not ex, json.dumps(r, ensure_ascii=False)[:400] + ' | ' + '; '.join(ex[:2]))
+    r, ex, ped = pagina_con('preaviso.html', 'cviviana', {'navPreaviso': True}, VTAB)
+    r2, ex2, ped2 = pagina_con('almuerzos.html', 'cviviana', {'navAlmuerzos': True}, VTAB)
+    ok('Preavisos y Almuerzos: sin casillas guardadas todo sigue como hoy (las dos pestañas y su lista)',
+       r['vis'] == 'tabBtnNuevo,tabBtnRegistros' and r['on'] == 'tab-nuevo' and r2['vis'] == 'tabBtnLista,tabBtnNuevo' and r2['on'] == 'tab-lista' and any('getAlmuerzos' in x for x in ped2) and not ex and not ex2,
+       json.dumps([r, r2]) + ' | ' + ','.join(ped + ped2) + ' | ' + '; '.join((ex + ex2)[:2]))
     # ── Horas: guardar primero en Azure (_HORAS_AZURE_PRIMERO_V1) ──
     HORASG['llamadas'].clear()
     for acc in ['horasRegistrar', 'horasEditar', 'horasEliminar', 'horasAprobar', 'horasAgregarMotivo', 'horasEliminarMotivo']:
