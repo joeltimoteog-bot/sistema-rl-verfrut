@@ -13,7 +13,9 @@
   var ALM_AZURE_PRIMERO = true;
   if (window.rlAlmAzure) return;
   var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/alm/';
-  var ESCRIBE = { addAlmuerzo: 1, updateAlmuerzo: 1, registrarEnvioAlmuerzos: 1 };
+  var ESCRIBE = { addAlmuerzo: 1, updateAlmuerzo: 1, registrarEnvioAlmuerzos: 1, deleteAlmuerzo: 1 };
+  /* _ALM_ELIMINAR_V1 (17-dic-2026): eliminar solo existe en Supabase; si Supabase no responde se avisa (no va a Google) */
+  var SOLO_SB = { deleteAlmuerzo: 1 };
   var apagadoHasta = 0, enCurso = {};
   function tok() { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } }
   function activo() { return ALM_AZURE_PRIMERO && !!tok() && Date.now() >= apagadoHasta; }
@@ -33,7 +35,8 @@
   }
   function decideGoogle(r) { return r && (r.status === 503 || r.status === 401 || r.status === 400 || r.status === 403 || r.status === 404); }
 
-  async function post(b, google) {
+  async function post(b, google0) {
+    var google = (b && SOLO_SB[b.action]) ? function () { return Promise.resolve({ success: false, error: 'No se pudo conectar con Supabase. Intenta de nuevo en unos segundos.' }); } : google0;
     if (!b || !ESCRIBE[b.action] || !activo()) return google(b);
     var clave; try { clave = b.client_id || huella(b); } catch (e) { return google(b); }
     if (enCurso[clave]) return enCurso[clave];
@@ -47,7 +50,7 @@
         if (intento < 2) await new Promise(function (z) { setTimeout(z, 1500); });
       }
       if (r && r.status === 200 && r.j && (r.j.success || r.j.error)) {
-        if (r.j.success) { try { Promise.resolve(google({ action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y el correo, en 2do plano */
+        if (r.j.success) { try { Promise.resolve(google0({ action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y el correo, en 2do plano */
         console.log('[_ALM_AZURE_V1] ' + b.action + ' en Supabase' + (r.j.guardados ? ' guardados ' + r.j.guardados : '') + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : '') + (r.j.success ? '' : ': ' + r.j.error));
         return r.j;
       }

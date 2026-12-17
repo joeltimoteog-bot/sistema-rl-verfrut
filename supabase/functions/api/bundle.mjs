@@ -14034,7 +14034,7 @@ var require_admin_marcado = __commonJS({
     var MSG_SUB = "No tienes acceso a esta parte de Acumulación de Horas. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
     /* Cartas de Preaviso y Programador de Almuerzos (15-dic-2026) */
     var PREAV_SUB = { savePreaviso: ["pv_nuevo"], getPreavisos: ["pv_registros"], updatePreavisoDesenlace: ["pv_desenlace"], registrarApelacionPreaviso: ["pv_apelacion"] };
-    var ALM_SUB = { getAlmuerzos: ["al_programacion"], updateAlmuerzo: ["al_editar"], addAlmuerzo: ["al_agregar"], registrarEnvioAlmuerzos: ["al_correo"] };
+    var ALM_SUB = { getAlmuerzos: ["al_programacion"], updateAlmuerzo: ["al_editar"], addAlmuerzo: ["al_agregar"], registrarEnvioAlmuerzos: ["al_correo"], deleteAlmuerzo: ["al_eliminar"] };
     var MSG_SUB_MOD = "No tienes acceso a esta parte del módulo. Si la necesitas, pide que te la habiliten en Acceso a Módulos.";
     /* Casos y Visitas (cv/guardar) y Atenciones (15-dic-2026) */
     var CV_SUB = { saveCaso: ["cs_nuevo"], updateCaso: ["cs_editar"], eliminarCaso: ["cs_eliminar"], saveVisita: ["vi_nueva"], updateVisita: ["vi_editar"], eliminarVisita: ["vi_eliminar"] };
@@ -14066,7 +14066,7 @@ var require_alm_guardar = __commonJS({
     var CAP = require_cap_guardar();
     var K_LISTA = "alm_lista";
     var K_BIT = "alm_bitacora";
-    var ACCIONES = ["addAlmuerzo", "updateAlmuerzo", "registrarEnvioAlmuerzos"];
+    var ACCIONES = ["addAlmuerzo", "updateAlmuerzo", "registrarEnvioAlmuerzos", "deleteAlmuerzo"];   /* deleteAlmuerzo: _ALM_ELIMINAR_V1 (17-dic-2026) */
     var LECTURAS = ["getAlmuerzos"];
     var PERMITIDOS = ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas", "smiranda"];
     var ANCHO_LISTA = 9;
@@ -14104,7 +14104,8 @@ var require_alm_guardar = __commonJS({
     var SIN_PERMISO = {
       getAlmuerzos: "Sin permisos para ver el programador de almuerzos",
       updateAlmuerzo: "Sin permisos para modificar el programador de almuerzos",
-      addAlmuerzo: "Sin permisos para agregar colaboradores al programador de almuerzos"
+      addAlmuerzo: "Sin permisos para agregar colaboradores al programador de almuerzos",
+      deleteAlmuerzo: "Sin permisos para eliminar colaboradores del programador de almuerzos"
     };
     async function encendido(pool) {
       const r = await pool.request().query("SELECT valor FROM dbo.CV_Estado WHERE clave = 'alm_azure_primero'");
@@ -14176,6 +14177,25 @@ var require_alm_guardar = __commonJS({
           await CAP.agregarFilas(tx, K_LISTA, nuevas);
           resp = { success: true };
           cuerpo = { accion, fila, usuario: String(usuario || ""), ms };
+        } else if (accion === "deleteAlmuerzo") {   /* _ALM_ELIMINAR_V1 (17-dic-2026): quitar de la lista a quien ceso o renuncio */
+          const objetivo = normDni(b.dni), i = filas.findIndex((f) => normDni(S(f[0])) === objetivo);
+          if (!objetivo || i < 0) {
+            await tx.rollback();
+            return { status: 200, body: { success: false, error: "DNI no encontrado en la lista" } };
+          }
+          if (sdA && sedeEmp(filas[i][8]) !== sdA.modo) {   /* _SEDE_ALM_V1 */
+            await tx.rollback();
+            return { status: 200, body: SGA.rechazo() };
+          }
+          const motivo = String(b.motivo || "").trim().slice(0, 120);
+          if (!motivo) {
+            await tx.rollback();
+            return { status: 200, body: { success: false, error: "Indica el motivo (cese, renuncia voluntaria u otro)." } };
+          }
+          await eliminarFilas(tx, K_LISTA, [i]);
+          borradas.push(i);
+          resp = { success: true, eliminado: S(filas[i][1]).trim() };
+          cuerpo = { accion, dni: objetivo, nombre: S(filas[i][1]).trim(), empresa: S(filas[i][8]).trim(), motivo, fila: filas[i].map((v) => S(v)), usuario: String(usuario || ""), ms };
         } else if (accion === "updateAlmuerzo") {
           if (!filas.length) {
             await tx.rollback();
@@ -14327,7 +14347,28 @@ var require_alm_guardar2 = __commonJS({
             context.res = { status: 503, body: { success: false, error: "Tabla de almuerzos aun no cargada" } };
             return;
           }
-          context.res = { status: 200, body: H.getAlmuerzos(T, String(t.usuario), sedeA.vista, await require_admin_marcado().marcado(pool, t.usuario, "navAlmuerzos")) };   /* _ADM_MARCADO_V1 */
+          const cuerpoL = H.getAlmuerzos(T, String(t.usuario), sedeA.vista, await require_admin_marcado().marcado(pool, t.usuario, "navAlmuerzos"));   /* _ADM_MARCADO_V1 */
+          /* _ALM_PADRON_V1 (17-dic-2026): marca a quien ya no figura en el padron de trabajadores (cesado o renuncio), para
+             decidir si se elimina de la lista. Solo informa; si falla, la lista sale igual. Apagar: ALM_PADRON=off */
+          if (cuerpoL.success && cuerpoL.colaboradores.length && String(process.env.ALM_PADRON || "").toLowerCase() !== "off") {
+            try {
+              const pg = require_db().pgDirecto(), tb = [];
+              for (const n of ["trabajadores_rapel", "trabajadores_verfrut", "trabajadores_olmos"]) {
+                const e = await pg.query("SELECT to_regclass($1) IS NOT NULL AS x", ["rl." + n]);
+                if (e.rows[0] && e.rows[0].x) tb.push(n);
+              }
+              if (tb.length) {
+                const nd = (v) => { let x = String(v == null ? "" : v).replace(/\D/g, ""); if (x.length === 7) x = "0" + x; return x; };
+                const dnis = cuerpoL.colaboradores.map((c) => nd(c.dni));
+                const q = await pg.query("SELECT DISTINCT lpad(regexp_replace(dni::text, '[^0-9]', '', 'g'), 8, '0') AS d FROM (" + tb.map((n) => "SELECT dni FROM rl." + n).join(" UNION ALL ") + ") z WHERE lpad(regexp_replace(dni::text, '[^0-9]', '', 'g'), 8, '0') = ANY($1)", [dnis]);
+                const f = await pg.query("SELECT to_char(max(x), 'YYYY-MM-DD') AS f FROM (" + tb.map((n) => "SELECT max(fecha_sync) AS x FROM rl." + n).join(" UNION ALL ") + ") z");
+                const esta = new Set(q.rows.map((r) => r.d));
+                cuerpoL.colaboradores.forEach((c) => { c.enPadron = esta.has(nd(c.dni)); });
+                cuerpoL.padronAl = f.rows[0] && f.rows[0].f || "";
+              }
+            } catch (eP) { context.log.warn && context.log.warn("[alm-guardar] padron: " + eP.message); }
+          }
+          context.res = { status: 200, body: cuerpoL };
           return;
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false, void 0, sedeA);

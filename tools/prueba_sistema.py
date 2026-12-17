@@ -269,6 +269,11 @@ def resp_azure(url, post=''):
             {'id': 1, 'nro': 500, 'dni': '11111111', 'nombre': 'A', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'},
             {'id': 2, 'nro': 500, 'dni': '22222222', 'nombre': 'B', 'fecha_atencion': hoy, 'supervisor': 'SUPERVISOR PRUEBA', 'estado': 'EN PROCESO'}]}
     if '/api/inf/getInformesIntegrales' in url and SEDEP['e360'] == 'OLMOS': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_INF_V1
+    if '/api/alm/deleteAlmuerzo' in url:   # _ALM_ELIMINAR_V1
+        try: _b = json.loads(post or '{}')
+        except Exception: _b = {}
+        RED.setdefault('almdel', []).append(_b)
+        return {'success': True, 'eliminado': 'ANA PIURA', 'fuente': 'azure'}
     if '/api/alm/getAlmuerzos' in url:   # _SEDE_ALM_V1
         if SEDEP['alm'] == 'OLMOS': return {'success': True, 'colaboradores': [], 'fuente': 'azure', 'sede': 'OLMOS'}
         if SEDEP['alm'] == 'error': return {'success': False, 'sin_sede': True, 'error': 'No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.', 'colaboradores': []}
@@ -2655,6 +2660,16 @@ with sync_playwright() as pw:
     ok('Almuerzos por sede: si el servidor no puede comprobar la sede, la pantalla lo dice (no muestra una lista)', 'No se pudo determinar tu sede' in r, r[:200])
     SEDEP['alm'] = None
     ok('Almuerzos por sede sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    RED['almdel'] = []
+    r = pag.evaluate("""async () => { await cargarLista(); const b = document.querySelector('#tbody button[onclick*="eliminarColaborador("]'); if (!b) return { sinBoton: true };
+        b.click(); await new Promise(z => setTimeout(z, 100)); const ov = document.getElementById('ovAlmDel'); const txt = ov ? ov.innerText : '';
+        document.getElementById('almDelSi').click(); await new Promise(z => setTimeout(z, 200)); const sinMotivo = ov.style.display;
+        const m = document.getElementById('almDelMot'); m.value = 'CESE'; m.onchange(); document.getElementById('almDelSi').click(); await new Promise(z => setTimeout(z, 800));
+        return { txt: txt.slice(0, 200), sinMotivo, cerrado: ov.style.display, quedaAna: /ANA PIURA/.test(document.getElementById('tbody').innerText) }; }""")
+    ok('Almuerzos: botón 🗑️ Eliminar pide el motivo (sin motivo no elimina), elimina en Supabase con el motivo y la persona sale de la lista (_ALM_ELIMINAR_V1)',
+       not r.get('sinBoton') and 'MOTIVO' in r['txt'].upper() and r['sinMotivo'] == 'flex' and r['cerrado'] == 'none' and not r['quedaAna']
+       and len(RED['almdel']) == 1 and RED['almdel'][0].get('motivo') == 'CESE' and RED['almdel'][0].get('dni') == '11111111', json.dumps(r, ensure_ascii=False) + ' | ' + json.dumps(RED['almdel'])[:200])
+    ok('Almuerzos: eliminar sin errores de JavaScript', not errores, '; '.join(errores[:3]))
     pag.close()
     pag = ctx.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
