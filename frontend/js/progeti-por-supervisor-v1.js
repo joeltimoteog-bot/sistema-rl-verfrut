@@ -64,7 +64,7 @@
       } else if (p.informe_id) informe = porId[p.informe_id] || { id: p.informe_id, docx: '', k: T.k };
       if (informe && informe.usado !== undefined) informe.usado = true;
       var exigible = p.exigible !== 'false' && !tarde && !T.sinInf;
-      return { id: p.id, k: T.k, asunto: p.asunto || '', motivos: Array.isArray(p.motivos) ? p.motivos : [], sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
+      return { id: p.id, k: T.k, sinEv: p.cierre === 'sin_evidencia', asunto: p.asunto || '', motivos: Array.isArray(p.motivos) ? p.motivos : [], sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
         est: est, registros: p.registros || 0, reprog: Number(p.reprog) || 0, informe: informe, pendInf: (est === 'ejec') && !informe && exigible };
     }).filter(Boolean);
     inf.forEach(function (i) { i.sede = sedeDe(i); });
@@ -142,7 +142,7 @@
       var T = TIPOS.filter(function (t) { return t.k === p.k; })[0], E = ESTADOS[p.est];
       var infTxt = T.sinInf ? '<span class="pill gr">No aplica</span>' : p.informe ? '<span class="pill ok">Emitido</span> ' + wordDe(p.informe) : p.pendInf ? '<span class="pill am">Pendiente</span>' : '<span class="pill gr">—</span>';
       return '<tr><td><span class="pill" style="background:' + T.bg + ';color:' + T.col + '">' + T.ic + ' ' + T.t + '</span>' + (p.asunto ? '<br><small>' + esc(p.asunto) + '</small>' : '') + '</td><td>' + p.fechas.map(dmy).join(', ') + '</td>' +
-        '<td><span class="pill ' + E[1] + '">' + E[0] + '</span></td><td>' + (p.k === 'chk' ? '—' : p.registros) + '</td><td>' + (p.reprog || '—') + '</td><td>' + infTxt + '</td></tr>';
+        '<td><span class="pill ' + E[1] + '">' + E[0] + (p.sinEv ? ' · sin evaluación' : '') + '</span></td><td>' + (p.k === 'chk' ? '—' : p.registros) + '</td><td>' + (p.reprog || '—') + '</td><td>' + infTxt + '</td></tr>';
     }).join('') + '</tbody></table>';
     if (c.inf.length) h += '<b style="font-size:12.5px">Informes emitidos en este sector (' + c.inf.length + ')</b><table><thead><tr><th>Tipo</th><th>Tema</th><th>Fechas</th><th>Emitido</th><th>Archivo</th></tr></thead><tbody>' +
       c.inf.slice().sort(function (a, b) { return a.finf < b.finf ? 1 : -1; }).map(function (i) {

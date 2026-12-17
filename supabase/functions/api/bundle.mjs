@@ -72499,6 +72499,36 @@ var require_kpi_motor = __commonJS({
             evidencia: L.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((x) => ({ ref: String(x.tema || "").slice(0, 70), fecha: x.fecha, ok: true, detalle: x.asistentes + " persona(s) \xB7 " + (x.empresa || "") }))
           }));
         })();
+        /* _KPI_C5_COMUNICADOS_V1 (16-dic-2026, decision de Joel): Comunicados programados en Programacion ETI. Linea
+           INFORMATIVA (peso 0: no cambia la nota) con avisos propios. Cumple si la programacion quedo "ejecutada"
+           (escaneo tipo COMUNICADO en Capacitaciones dentro de las fechas; lo marca eti.recalcular_comunicados). */
+        (function() {
+          const o = base("C5", "Comunicados", "comunicados", "Realizar los comunicados programados en Programaci\xF3n ETI y registrarlos escaneando la lista en Capacitaciones (tipo COMUNICADO). L\xEDnea informativa: no forma parte de la nota.");
+          const ev = [];
+          let num = 0, den = 0;
+          (E.eti && E.eti.programaciones || []).forEach((g) => {
+            if (String(g.tema || "").toUpperCase().trim() !== "COMUNICADOS" || !esPersonaEti(g.supervisor, p, u.nombre, etiNombre)) return;
+            const fechas = (g.fechas || []).slice().sort(), ini = fechas[0], fin = fechas[fechas.length - 1];
+            if (!fin || fin < desde || !enR(fin)) return;
+            const rTxt = ini === fin ? "el " + dm(ini) : "del " + dm(ini) + " al " + dm(fin);
+            const e = { ref: "COMUNICADO \xB7 " + (g.sector || ""), fecha: fin, prog: g.id };
+            const aviso = (tipo, clave, mensaje) => avisos.push({ clave: clave + ":" + u.usuario, codigo: "C5", tipo, mensaje, usuario: u.usuario, nombre: p.nombre });
+            if (g.estado === "ejecutada") {
+              den++; num++; e.ok = true;
+              e.detalle = "Programado " + rTxt + " \xB7 realizado y escaneado";
+            } else if (fin < hoyS) {
+              den++; e.ok = false;
+              e.detalle = "Programado " + rTxt + " y no registrado (falta el escaneo tipo COMUNICADO en Capacitaciones)";
+              aviso("VENCIDO", "venc:com:" + g.id + ":" + fin, "\u{1F4E2} Comunicado programado " + rTxt + " (" + (g.sector || "") + ") no fue registrado: real\xEDzalo y escanea la lista en Capacitaciones con el tipo COMUNICADO.");
+            } else {
+              e.ok = null; e.pendiente = true;
+              e.detalle = (hoyS >= ini ? "En curso: " : "Programado ") + rTxt;
+              if (hoyS <= ini && M.habilesEntre(hoy, aFecha(ini)) <= 1) aviso("PREVENTIVA", "prev:com:" + g.id + ":" + ini, "\u{1F4E2} Comunicado programado para " + (ini === hoyS ? "HOY" : "ma\xF1ana") + " (" + dm(ini) + ", " + (g.sector || "") + "): real\xEDzalo y escanea la lista en Capacitaciones con el tipo COMUNICADO.");
+            }
+            ev.push(e);
+          });
+          out.push(Object.assign(o, { estado: den ? "ok" : "sin_datos", num, den, pct: den ? num / den : null, evidencia: ev.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))) }));
+        })();
         return out;
       }
       function k4(p) {

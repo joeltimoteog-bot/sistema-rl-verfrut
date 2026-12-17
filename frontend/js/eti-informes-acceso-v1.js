@@ -59,7 +59,7 @@
     var txt = btn ? btn.textContent : ''; if (btn) btn.textContent = '⏳ Cargando informes…';
     try {
       if (que === 'porsup') {   /* _ETI_POR_SUP_V1 (16-dic-2026): no necesita los modulos de Evaluaciones ETI */
-        if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=3');
+        if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=4');
         window.etiPorSupervisor.abrir(); return;
       }
       await preparar(); prepararWord();
@@ -105,8 +105,8 @@
       e2.onclick = async function (ev) {
         ev.stopPropagation();
         try {
-          if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=3');
-          if (!window.etiEstadisticas) await cargar('../js/progeti-estadisticas-v1.js?v=1');
+          if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=4');
+          if (!window.etiEstadisticas) await cargar('../js/progeti-estadisticas-v1.js?v=2');
           window.etiEstadisticas.abrir();
         } catch (er) { alert('No se pudo abrir Estadísticas: ' + er.message); }
       };

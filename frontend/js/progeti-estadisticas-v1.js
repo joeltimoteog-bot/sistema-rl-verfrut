@@ -151,7 +151,7 @@
     D.innerHTML = '<div class="card"><h4>🔎 ' + esc(S.sel.t) + ' (' + L.length + ')</h4>' + (L.length ? '<table><thead><tr><th>Tipo</th><th>Supervisor</th><th>Sector</th><th>Fechas</th><th>Estado</th><th>Motivos</th></tr></thead><tbody>' + L.map(function (p) {
       var t = tipoDe(p.k), e = EST[p.est];
       return '<tr><td><span class="pill" style="background:' + t.bg + ';color:' + t.col + '">' + t.ic + ' ' + t.t + '</span>' + (p.asunto ? '<br><small>' + esc(p.asunto) + '</small>' : '') + '</td><td>' + esc(p.sup) + '</td><td>' + esc(p.sector) + '</td><td>' + p.fechas.map(dmy).join(', ') + '</td>' +
-        '<td><span class="pill" style="background:' + e[1] + ';color:' + e[2] + '">' + e[0] + '</span></td><td>' + esc((p.motivos || []).map(function (m) { return m.m; }).filter(Boolean).join(' · ') || '—') + '</td></tr>';
+        '<td><span class="pill" style="background:' + e[1] + ';color:' + e[2] + '" title="' + (p.sinEv ? 'Estaba marcada como ejecutada, pero no hay ninguna evaluación de ese supervisor ni en ese sector' : '') + '">' + e[0] + (p.sinEv ? ' · sin evaluación' : '') + '</span></td><td>' + esc((p.motivos || []).map(function (m) { return m.m; }).filter(Boolean).join(' · ') || '—') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<div class="vac">Nada que mostrar.</div>') + '</div>';
   }
 
