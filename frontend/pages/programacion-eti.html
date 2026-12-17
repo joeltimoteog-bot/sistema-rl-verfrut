@@ -274,6 +274,8 @@
         <span><i class="sw t-ref"></i>Reforzamiento</span>
         <span><i class="sw t-ing"></i>Ingresos masivos</span>
         <span><i class="sw t-com"></i>Comunicado</span>
+        <span title="Check List ejecutado: ninguna ruta bajo 70 % en ningún tema">✅ sin observación</span>
+        <span title="Check List ejecutado con rutas/temas bajo 70 %: hay que reforzar">⚠️ con reforzamiento</span>
         <span><i class="sw t-fer"></i>Feriado</span>
       </div>
       <h2 style="margin-top:14px">⏰ Horarios</h2>
@@ -399,6 +401,10 @@ const SEED_2026={
   RAPEL:  {cap:[2,15,16,29,30,46,47], chk:[3,17,31,48], ref:[4,18,32,49]},
   VERFRUT:{cap:[5,21,22,36,37,46,47], chk:[6,23,38,48], ref:[7,24,39,49]}
 };
+/* _ETI_CHK_OBS_V1 (16-dic-2026): resultado del Check List ejecutado (cierreRango.obs, lo calcula la base cada 10 min).
+   Sin rutas/temas bajo 70 % = "Finalizado sin observación" (✅). Con observación = reforzamiento y con quién coordinar (⚠️). */
+const chkRes=p=>{const c=p&&p.cierreRango;if(!c||!c.checklist||p.estado!=='ejecutada'||!Array.isArray(c.obs))return null;return{ok:!c.obs.length,obs:c.obs,rutas:c.rutasEvaluadas||0};};
+const chkObsTxt=o=>'Ruta '+(o.ruta||'')+(o.cod?' ('+o.cod+')':'')+' · '+o.tema+' '+Math.round((+o.pct||0)*100)+'% → coordinar con '+(o.area||'Gestión Humana');
 const TEMA_DE={cap:'CAPACITACIONES ETI',chk:'EVALUACIONES DE CHECKLIST',ref:'REFORZAMIENTO',ing:'INGRESOS MASIVOS'};
 const EMP_SECTOR={
   'EL PAPAYO':'RAPEL','PAPAYO':'RAPEL','LIMONES':'RAPEL','LOS OLIVARES':'RAPEL','APROA':'RAPEL','OLIVARES APROA':'RAPEL',
@@ -678,7 +684,7 @@ function renderMes(){
       +(fer?'<div class="ferlbl">Feriado</div>':'')
       +(!out&&!fer?fantasmasDe(s,d):'')   /* _PROGETI_V2: proyectado sin fecha */
       +evs.map(x=>{const t=tipoDe(x.p.tema),e=estadoDe(x.p);
-        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+(x.p.asunto?' ('+x.p.asunto+')':'')+' · '+x.p.sector+' · '+x.p.supervisor)}">${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
+        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+(x.p.asunto?' ('+x.p.asunto+')':'')+' · '+x.p.sector+' · '+x.p.supervisor+((r=>r?(r.ok?' · ✅ Finalizado sin observación':' · ⚠️ Reforzamiento: '+r.obs.map(chkObsTxt).join(' | ')):'')(chkRes(x.p))))}">${(r=>r?(r.ok?'✅ ':'⚠️ '):'')(chkRes(x.p))}${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
       +(!out&&!fer?`<button type="button" class="add noprint" data-add="${s}" title="Programar en este día">+</button>`:'')
       +'</div>';
   }
@@ -730,6 +736,8 @@ function verDetalle(id){
    <div class="kv"><b>Turno:</b> ${p.turno?p.turno+' · '+TURNOS[p.turno]:'—'}</div>
    <div class="kv"><b>Estado:</b> <span class="bdg ${e.c}">${e.t}</span></div>
    ${p.observaciones?`<div class="kv"><b>Obs.:</b> ${esc(p.observaciones)}</div>`:''}
+   ${(r=>r?(r.ok?`<div class="kv" style="background:#dcfce7;border-radius:8px;padding:6px 8px"><b>✅ Finalizado sin observación:</b> ${r.rutas} ruta(s) evaluada(s), todas con 70 % o más en cada tema.</div>`
+      :`<div class="kv" style="background:#fef3c7;border-radius:8px;padding:6px 8px"><b>⚠️ Debido a la evaluación ETI se activa el reforzamiento:</b><br>${r.obs.map(o=>'• '+esc(chkObsTxt(o))).join('<br>')}</div>`):'')(chkRes(p))}
    ${(p.reprogramaciones||[]).length?`<div class="kv"><b>Reprogramaciones:</b> ${p.reprogramaciones.map(r=>esc(r.motivo||'')).join('; ')}</div>`:''}
    <div class="kv"><b>Creado por:</b> ${esc(p.creadoPor||'—')} · ${p.origen==='SISTEMA_RRLL'?'Sistema RR.LL.':'Capacitaciones ETI'}</div>
    ${htmlEnlace(p.supervisor,p.tema)}
@@ -1008,7 +1016,7 @@ render();
 </script>
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
-<script src="../js/eti-informes-acceso-v1.js?v=16"></script>  <!-- _ETI_INFORMES_ACCESO_V1 (10-nov): boton "Informes ETI" (Centro de informes, Expediente de auditoria, Cierre de ciclo en Evaluaciones ETI) -->
+<script src="../js/eti-informes-acceso-v1.js?v=17"></script>  <!-- _ETI_INFORMES_ACCESO_V1 (10-nov): boton "Informes ETI" (Centro de informes, Expediente de auditoria, Cierre de ciclo en Evaluaciones ETI) -->
 <script type="module" src="../js/progeti-espejo-supabase-v1.js?v=2"></script>  <!-- _PROGETI_ESPEJO_V1 (10-nov): copia a Supabase las programaciones de esta pagina (Firestore sigue siendo la fuente; apagar: localStorage.progeti_espejo=off) -->
 </body>
 </html>
