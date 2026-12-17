@@ -10504,9 +10504,29 @@ var require_acceso = __commonJS({
       const mods = b.modulos || {}, claves = Object.keys(mods).filter((k) => String(k).trim());
       if (!claves.length) return { status: 200, body: { success: false, error: "No se recibio ningun modulo." } };
       const p = await A.pool(), por = A.usr(t.usuario);
+      let borradas = 0;
+      /* _PERM_LOTE_V1 (16-dic-2026): antes se grababa una fila por casilla, una tras otra (con ~130 casillas eran ~130 viajes
+         a la base y el guardado tardaba varios segundos). Ahora: borrar + insertar TODO en una sola orden, en una transaccion.
+         Mismo resultado en la tabla. Apagar: secreto PERM_LOTE=off (vuelve el metodo anterior). */
+      const pgd = String(process.env.PERM_LOTE || "").toLowerCase() !== "off" ? (() => { try { return require_db().pgDirecto(); } catch (e) { return null; } })() : null;
+      if (pgd) {
+        const cli = await pgd.connect();
+        try {
+          await cli.query("BEGIN");
+          const d = await cli.query("DELETE FROM rl.permisosmodulos WHERE usuario = $1", [objetivo]);
+          borradas = d.rowCount || 0;
+          await cli.query("INSERT INTO rl.permisosmodulos (usuario, modulo, permitido, actualizado, por) SELECT $1, t.m, t.p, (now() AT TIME ZONE 'UTC'), $4 FROM unnest($2::text[], $3::smallint[]) AS t(m, p)",
+            [objetivo, claves.map((k) => String(k).slice(0, 80)), claves.map((k) => mods[k] ? 1 : 0), por]);
+          await cli.query("COMMIT");
+        } catch (e) {
+          try { await cli.query("ROLLBACK"); } catch (e2) {}
+          throw e;
+        } finally { cli.release(); }
+        const permitidos = claves.filter((k) => mods[k]).length;
+        return { status: 200, body: { success: true, usuario: objetivo, total: claves.length, permitidos, reemplazadas: borradas, fuente: "azure" } };
+      }
       const tx = new A.sql.Transaction(p);
       await tx.begin();
-      let borradas = 0;
       try {
         const d = await tx.request().input("u", A.sql.NVarChar(60), objetivo).query("DELETE FROM dbo.PermisosModulos WHERE usuario = @u");
         borradas = d.rowsAffected && d.rowsAffected[0] || 0;
