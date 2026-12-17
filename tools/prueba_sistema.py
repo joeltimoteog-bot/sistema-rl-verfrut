@@ -317,6 +317,7 @@ def resp_azure(url, post=''):
                 'mes_actual': {'por_empresa': {'RAPEL': 1, 'VERFRUT': 1}, 'por_supervisor': {'ANA PIURA SERVIDOR': 2}}, 'por_mes_empresa': {time.strftime('%Y-%m'): {'RAPEL': 1, 'VERFRUT': 1}}}
     return {'success': True, 'data': []}
 
+ETIPS = {'resp': None}   # _ETI_POR_SUP_V1: respuesta simulada de eti/porSupervisor
 def enrutar(route):
     req = route.request
     url = req.url
@@ -356,6 +357,8 @@ def enrutar(route):
             return route.fulfill(status=500, body='{"success":false}', headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
         if req.method == 'OPTIONS':
             return route.fulfill(status=204, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
+        if '/api/eti/porSupervisor' in url and ETIPS['resp'] is not None:
+            return route.fulfill(status=200, body=json.dumps(ETIPS['resp']), headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
         if '/api/usr/guardar/' in url and USRG['modo'] == 'caido':
             USRG['llamadas'].append('caido')
             return route.abort()
@@ -1444,6 +1447,29 @@ with sync_playwright() as pw:
        r['informe'] == 'none' and r['excel'] == 'none' and r['nueva'] not in ('none', 'no-existe') and r['envuelta'] and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
     r, ex, ped = pagina_con('evaluacion360.html', 'cviviana', {'navEval360': True}, VE3)
     ok('Evaluación 360: sin casillas guardadas todo sigue como hoy', r['informe'] not in ('none',) and r['excel'] not in ('none',) and r['nueva'] not in ('none', 'no-existe') and not ex, json.dumps(r) + ' | ' + '; '.join(ex[:2]))
+    ETIPS['resp'] = {'success': True, 'anio': '2026', 'todo': True, 'nombres': {'psup': 'Pool Tamayo', 'osup': 'Oscar Olmos'},
+        'progs': [{'id': 'p1', 'supervisor': 'POOL TAMAYO', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'CAPACITACIONES ETI', 'estado': 'ejecutada', 'fechas': ['2026-11-02', '2026-11-04'], 'cierre': 'informe', 'informe_id': 'CI1', 'registros': 2, 'reprog': 1},
+                  {'id': 'p2', 'supervisor': 'Pool Tamayo', 'sector': 'El Papayo', 'empresa': 'RAPEL', 'tema': 'EVALUACIONES DE CHECKLIST', 'estado': 'ejecutada', 'fechas': ['2026-11-10'], 'registros': 0, 'reprog': 0},
+                  {'id': 'p3', 'supervisor': 'Pool Tamayo', 'sector': 'LIMONES', 'empresa': 'RAPEL', 'tema': 'REFORZAMIENTO', 'estado': 'pendiente', 'fechas': ['2026-01-05'], 'registros': 0, 'reprog': 0},
+                  {'id': 'p4', 'supervisor': 'Oscar Olmos', 'sector': 'BOMAREA', 'empresa': 'BOMAREA', 'tema': 'CAPACITACIONES ETI', 'estado': 'pendiente', 'fechas': ['2026-12-01'], 'registros': 0, 'reprog': 0}],
+        'informes': [{'id': 'CI1', 'origen': 'cap', 'usuario': 'psup', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'BUENAS PRACTICAS SOCIALES', 'docx': 'https://x/ci1.docx', 'fechas': ['2026-11-03'], 'finf': '2026-11-05'},
+                     {'id': 'CI2', 'origen': 'cap', 'usuario': 'psup', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'CAMBIO DE HORARIO', 'docx': '', 'fechas': ['2026-11-20']}]}
+    VPS = """async () => { await new Promise((ok, no) => { const e = document.createElement('script'); e.src = '../js/progeti-por-supervisor-v1.js?v=1'; e.onload = ok; e.onerror = no; document.head.appendChild(e); });
+        window.etiPorSupervisor.abrir(); await new Promise(r => setTimeout(r, 900));
+        const ov = document.getElementById('esupOv'); const kp = ov.querySelector('.kp').innerText.replace(/\\s+/g, ' ');
+        const sups = [...ov.querySelectorAll('tr.sup td:first-child')].map(t => t.innerText.trim());
+        const fila = [...ov.querySelectorAll('tr.sec')].find(t => /EL PAPAYO/.test(t.innerText)); const celdas = fila ? [...fila.children].map(t => t.innerText.trim()) : [];
+        fila && fila.click(); await new Promise(r => setTimeout(r, 200));
+        const words = [...document.querySelectorAll('#esupOv a.w')].map(a => a.getAttribute('href'));
+        const pend = /Pendiente/i.test((document.querySelector('#esupOv tr.det') || {}).innerText || '');
+        const se = document.querySelector('#esupOv [data-f=sede]'); se.value = 'OLMOS'; se.onchange(); await new Promise(r => setTimeout(r, 100));
+        const solo = [...document.querySelectorAll('#esupOv tr.sup td:first-child')].map(t => t.innerText.trim());
+        return { kp, sups, celdas, words, pend, solo }; }"""
+    r, ex, ped = pagina_con('preaviso.html', 'jtimoteo', {'navPreaviso': True}, VPS)
+    ok('Programación ETI · Informes por supervisor: tarjetas por tipo, supervisor → sector con ejecutadas/programadas e informes, detalle con Word y filtro de sede (_ETI_POR_SUP_V1)',
+       r['sups'] == ['👤 Oscar Olmos', '👤 Pool Tamayo'] and 'Programadas' in r['kp'] and r['celdas'][1:3] == ['1/1', '📄 1'] and r['celdas'][3].startswith('1/1') and 'https://x/ci1.docx' in r['words']
+       and r['celdas'][-1] == '📄 1' and r['pend'] and r['solo'] == ['👤 Oscar Olmos'] and not ex, json.dumps(r, ensure_ascii=False)[:600] + ' | ' + '; '.join(ex[:2]))
+    ETIPS['resp'] = None
     r, ex, ped = pagina_con('preaviso.html', 'cviviana', {'navPreaviso': True}, VTAB)
     r2, ex2, ped2 = pagina_con('almuerzos.html', 'cviviana', {'navAlmuerzos': True}, VTAB)
     ok('Preavisos y Almuerzos: sin casillas guardadas todo sigue como hoy (las dos pestañas y su lista)',

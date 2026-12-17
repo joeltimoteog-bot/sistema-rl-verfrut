@@ -78698,6 +78698,46 @@ var require_eti = __commonJS({
         total: Number(x.total) || (Number(x.h) || 0) + (Number(x.m) || 0), sector: x.sector || "", empresa: x.empresa || "", supervisor: x.supervisor || x.nombre || "",
         programacion: x.prog_id || null, enRango: x.en_rango === true })) };
     }
+    /* _ETI_POR_SUP_V1 (16-dic-2026): Programacion ETI -> Informes por supervisor. Solo LEE: programaciones del anio
+       (Capacitacion, Check List, Reforzamiento) con su estado/cierre por rango, y los informes emitidos (INF-SC-GH-03 de
+       Capacitaciones e informes de Evaluaciones ETI). Administradores, Joel y Lucia ven todo; cada supervisor solo lo suyo.
+       Respeta la sede (Olmos / Piura) igual que eti/consultar. Apagar: ETI_POR_SUP=off. */
+    async function porSupervisor(b, u) {
+      if (!u || !u.usuario) throw Object.assign(new Error("Sesion requerida"), { status: 401 });
+      if (env("ETI_POR_SUP") === "off") return { success: true, apagado: true, progs: [], informes: [] };
+      const anio = /^\d{4}$/.test(String(b.anio || "")) ? String(b.anio) : new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 4);
+      const todo = editorInforme(u), login = String(u.usuario).trim().toLowerCase();
+      let miNombre = "";
+      if (!todo) {
+        const rn = await pool().query("SELECT datos->>'supervisorNombre' AS n FROM eti.usuarios_eti WHERE lower(btrim(datos->>'usuario')) = $1 AND coalesce(datos->>'supervisorNombre', '') <> '' LIMIT 1", [login]);
+        miNombre = rn.rows[0] ? rn.rows[0].n : "";
+      }
+      const vP = [anio];
+      let qP = `SELECT id, datos->>'supervisor' AS supervisor, datos->>'sector' AS sector, datos->>'empresa' AS empresa, datos->>'sede' AS sede,
+          upper(btrim(coalesce(datos->>'tema', ''))) AS tema, datos->>'estado' AS estado, datos->'fechas' AS fechas, datos->>'fechaProgramada' AS fp, datos->>'fechaFin' AS ff,
+          datos->'cierreRango'->>'tipo' AS cierre, datos->'cierreRango'->>'informeId' AS informe_id, datos->'cierreRango'->>'informeExigible' AS exigible,
+          coalesce((datos->'cierreRango'->>'registros')::int, 0) AS registros, CASE WHEN jsonb_typeof(datos->'reprogramaciones') = 'array' THEN jsonb_array_length(datos->'reprogramaciones') ELSE 0 END AS reprog
+        FROM eti.programaciones_eti
+        WHERE upper(btrim(coalesce(datos->>'tema', ''))) IN ('CAPACITACIONES ETI', 'EVALUACIONES DE CHECKLIST', 'REFORZAMIENTO')
+          AND (coalesce(datos->>'fechaProgramada', '') LIKE $1 || '%' OR coalesce(datos->>'fechaFin', '') LIKE $1 || '%'
+               OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(datos->'fechas') = 'array' THEN datos->'fechas' ELSE '[]'::jsonb END) f WHERE f LIKE $1 || '%'))`;
+      if (!todo) { vP.push(miNombre || "\u0000"); qP += ` AND eti._rg_nn(datos->>'supervisor') = eti._rg_nn($${vP.length})`; }
+      const sdP = await sedeDe("programaciones_eti", u); if (sdP) qP += " AND " + condSede(sdP, vP);
+      const vI = [];
+      const campos = `id, datos->>'usuario' AS usuario, coalesce(datos->>'nomUsuario', datos->>'sup', '') AS nombre, datos->>'sector' AS sector, coalesce(datos->>'emp', datos->>'empresa', '') AS empresa,
+          datos->>'tema' AS tema, datos->>'tipo' AS tipo, datos->'tipos' AS tipos, datos->>'docx' AS docx, datos->>'fechaInforme' AS finf, datos->>'creado' AS creado,
+          coalesce(datos->'fechas', datos->'fechasEval', jsonb_build_array(coalesce(datos->>'fecha', datos->>'fechaEval'))) AS fechas`;
+      let qC = `SELECT 'cap' AS origen, ${campos} FROM eti.informes_cap WHERE coalesce(datos->>'eliminado', '') <> 'true'`;
+      let qE = `SELECT 'eval' AS origen, ${campos} FROM eti.informes_eti WHERE coalesce(datos->>'eliminado', '') <> 'true'`;
+      if (!todo) { vI.push(login); qC += ` AND lower(btrim(datos->>'usuario')) = $${vI.length}`; qE += ` AND lower(btrim(datos->>'usuario')) = $${vI.length}`; }
+      const sdI = await sedeDe("informes_cap", u);
+      if (sdI) { const c = condSede(sdI, vI); qC += " AND " + c; qE += " AND " + c; }
+      const [rp, ri, ru] = await Promise.all([pool().query(qP, vP), pool().query(qC + " UNION ALL " + qE, vI),
+        pool().query("SELECT DISTINCT lower(btrim(datos->>'usuario')) AS u, datos->>'supervisorNombre' AS n FROM eti.usuarios_eti WHERE coalesce(datos->>'supervisorNombre', '') <> ''" + (todo ? "" : " AND lower(btrim(datos->>'usuario')) = $1"), todo ? [] : [login])]);
+      const nombres = {}; ru.rows.forEach((x) => { if (x.u) nombres[x.u] = x.n; });
+      const enAnio = (x) => [].concat(Array.isArray(x.fechas) ? x.fechas : [], [x.finf, x.creado]).some((f) => String(f || "").slice(0, 4) === anio);
+      return { success: true, anio, todo, progs: rp.rows, informes: ri.rows.filter(enAnio), nombres };
+    }
     async function contar(b, u) {
       if (!esAdmin(u)) throw Object.assign(new Error("Solo el administrador"), { status: 403 });
       const out = {};
@@ -78722,6 +78762,7 @@ var require_eti = __commonJS({
         else if (accion === "encuesta") r = await encuesta(b);
         else if (accion === "avance") r = await avance(b, u);
         else if (accion === "sesionesRRLL") r = await sesionesRRLL(b, u);   /* _ETI_SES_RRLL_V1 */
+        else if (accion === "porSupervisor") r = await porSupervisor(b, u);   /* _ETI_POR_SUP_V1 */
         else {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;

@@ -58,6 +58,10 @@
     cerrarPanel();
     var txt = btn ? btn.textContent : ''; if (btn) btn.textContent = '⏳ Cargando informes…';
     try {
+      if (que === 'porsup') {   /* _ETI_POR_SUP_V1 (16-dic-2026): no necesita los modulos de Evaluaciones ETI */
+        if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=1');
+        window.etiPorSupervisor.abrir(); return;
+      }
       await preparar(); prepararWord();
       if (que === 'expediente') window.etiCentroInformes.expediente();
       else if (que === 'capacitaciones') window.etiInformeCap.abrir();
@@ -78,6 +82,7 @@
     var it = function (k, ico, t, d) { return '<button type="button" data-ab="' + k + '" style="display:flex;gap:10px;width:100%;text-align:left;border:0;background:#fff;padding:9px 10px;border-radius:9px;cursor:pointer;align-items:flex-start" onmouseover="this.style.background=\'#F1F5F9\'" onmouseout="this.style.background=\'#fff\'">' +
       '<span style="font-size:18px">' + ico + '</span><span><b style="display:block;font-size:13.5px;color:#0F172A">' + t + '</b><small style="color:#64748B;font-size:12px">' + d + '</small></span></button>'; };
     P.innerHTML = '<div style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.05em;padding:4px 10px 6px">Informes ETI · se abren aquí mismo</div>' +
+      it('porsup', '👥', 'Informes por supervisor', 'Cada sector: Capacitación · Check List · Reforzamiento, con sus informes') +
       it('centro', '📑', 'Centro de informes', 'Todos los informes ETI en un solo lugar') +
       it('capacitaciones', '📘', 'Informe de Capacitaciones ETI', 'Mensual, por ciclo o cierre de año · general o por sector') +
       it('evaluaciones', '📗', 'Informe de Evaluaciones ETI', 'Mensual, por ciclo o cierre de año · general o por sector') +
