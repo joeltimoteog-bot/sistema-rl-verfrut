@@ -78718,7 +78718,11 @@ var require_eti = __commonJS({
       let qP = `SELECT id, datos->>'supervisor' AS supervisor, datos->>'sector' AS sector, datos->>'empresa' AS empresa, datos->>'sede' AS sede,
           upper(btrim(coalesce(datos->>'tema', ''))) AS tema, datos->>'estado' AS estado, datos->>'asunto' AS asunto, datos->'fechas' AS fechas, datos->>'fechaProgramada' AS fp, datos->>'fechaFin' AS ff,
           datos->'cierreRango'->>'tipo' AS cierre, datos->'cierreRango'->>'informeId' AS informe_id, datos->'cierreRango'->>'informeExigible' AS exigible,
-          coalesce((datos->'cierreRango'->>'registros')::int, 0) AS registros, CASE WHEN jsonb_typeof(datos->'reprogramaciones') = 'array' THEN jsonb_array_length(datos->'reprogramaciones') ELSE 0 END AS reprog
+          coalesce((datos->'cierreRango'->>'registros')::int, 0) AS registros, CASE WHEN jsonb_typeof(datos->'reprogramaciones') = 'array' THEN jsonb_array_length(datos->'reprogramaciones') ELSE 0 END AS reprog,
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('m', x->>'motivo', 'f', left(coalesce(x->>'fecha', ''), 10), 'o', 'reprog')), '[]'::jsonb)
+             FROM jsonb_array_elements(CASE WHEN jsonb_typeof(datos->'reprogramaciones') = 'array' THEN datos->'reprogramaciones' ELSE '[]'::jsonb END) x)
+          || (SELECT coalesce(jsonb_agg(jsonb_build_object('m', x->>'motivo', 'f', left(coalesce(x->>'fecha', x->>'en', ''), 10), 'o', 'solicitud')), '[]'::jsonb)
+             FROM jsonb_array_elements(CASE WHEN jsonb_typeof(datos->'solicitudesReprog') = 'array' THEN datos->'solicitudesReprog' ELSE '[]'::jsonb END) x) AS motivos
         FROM eti.programaciones_eti
         WHERE upper(btrim(coalesce(datos->>'tema', ''))) IN ('CAPACITACIONES ETI', 'EVALUACIONES DE CHECKLIST', 'REFORZAMIENTO', 'COMUNICADOS')
           AND (coalesce(datos->>'fechaProgramada', '') LIKE $1 || '%' OR coalesce(datos->>'fechaFin', '') LIKE $1 || '%'

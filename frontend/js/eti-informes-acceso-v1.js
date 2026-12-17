@@ -59,7 +59,7 @@
     var txt = btn ? btn.textContent : ''; if (btn) btn.textContent = '⏳ Cargando informes…';
     try {
       if (que === 'porsup') {   /* _ETI_POR_SUP_V1 (16-dic-2026): no necesita los modulos de Evaluaciones ETI */
-        if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=2');
+        if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=3');
         window.etiPorSupervisor.abrir(); return;
       }
       await preparar(); prepararWord();
@@ -98,6 +98,20 @@
     b.title = 'Centro de informes, Informe de Capacitaciones ETI, Expediente de auditoría y Cierre de ciclo';
     b.onclick = function (e) { e.stopPropagation(); panel(b); };
     tabs.appendChild(b);
+    /* _ETI_ESTADISTICAS_V1 (16-dic-2026): boton "📊 Estadísticas" (capacitaciones, comunicados, check list y reforzamiento) */
+    if (!$('etiEstBtn')) {
+      var e2 = document.createElement('button'); e2.type = 'button'; e2.id = 'etiEstBtn'; e2.className = 'tab noprint'; e2.textContent = '📊 Estadísticas';
+      e2.title = 'Barras por mes, tendencia entre años, motivos de reprogramación y cumplimiento por supervisor';
+      e2.onclick = async function (ev) {
+        ev.stopPropagation();
+        try {
+          if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=3');
+          if (!window.etiEstadisticas) await cargar('../js/progeti-estadisticas-v1.js?v=1');
+          window.etiEstadisticas.abrir();
+        } catch (er) { alert('No se pudo abrir Estadísticas: ' + er.message); }
+      };
+      tabs.appendChild(e2);
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner); else poner();
   setTimeout(poner, 1500);

@@ -1472,6 +1472,21 @@ with sync_playwright() as pw:
        r['sups'] == ['👤 Oscar Olmos', '👤 Pool Tamayo'] and 'Programadas' in r['kp'] and r['celdas'][1:3] == ['1/1', '📄 1'] and r['celdas'][3].startswith('1/1') and 'https://x/ci1.docx' in r['words']
        and r['celdas'][-1] == '📄 1' and r['celdas'][-2] == '1/1' and len(r['celdas']) == 9 and 'Comunicado' in r['kp'] and r['asunto'] and r['noAplica']
        and r['pend'] and r['solo'] == ['👤 Oscar Olmos'] and not ex, json.dumps({k: r[k] for k in r if k not in ("kp",)}, ensure_ascii=False)[:900] + ' | ' + '; '.join(ex[:2]))
+    ETIPS['resp']['progs'][2]['motivos'] = [{'m': 'Lluvias / clima', 'f': '2026-01-04', 'o': 'reprog'}]
+    VEST = """async () => { for (const f of ['progeti-por-supervisor-v1.js?v=3', 'progeti-estadisticas-v1.js?v=1']) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = '../js/' + f; e.onload = ok; e.onerror = no; document.head.appendChild(e); });
+        window.etiEstadisticas.abrir(); await new Promise(r => setTimeout(r, 900));
+        const ov = document.getElementById('eestOv'); const kc = [...ov.querySelectorAll('.kc > b:first-child')].map(b => b.innerText.trim());
+        const barras = ov.querySelectorAll('[data-g=bar] rect').length, puntos = ov.querySelectorAll('[data-g=lin] circle').length;
+        const mot = [...ov.querySelectorAll('[data-g=mot] .hit')].map(x => x.innerText.replace(/\\s+/g, ' ').trim());
+        ov.querySelector('[data-g=mot] .hit').click(); await new Promise(r => setTimeout(r, 100));
+        const det = ov.querySelector('.det').innerText;
+        ov.querySelector('.kc[data-tipo=com]').click(); await new Promise(r => setTimeout(r, 100));
+        const sub = ov.querySelector('.card p.s').innerText;
+        return { kc, barras, puntos, mot, det: /Lluvias/.test(det) && /LIMONES/.test(det), sub }; }"""
+    r, ex, ped = pagina_con('preaviso.html', 'jtimoteo', {'navPreaviso': True}, VEST)
+    ok('Programación ETI · 📊 Estadísticas: 4 tarjetas (Capacitaciones ETI, Comunicados, Check List, Reforzamiento), barras por mes, tendencia entre años, motivos con detalle y filtro por tipo (_ETI_ESTADISTICAS_V1)',
+       len(r['kc']) == 4 and 'Comunicados' in ' '.join(r['kc']) and r['barras'] == 36 and r['puntos'] >= 12 and any('Lluvias' in m for m in r['mot'])
+       and r['det'] and r['sub'].startswith('Comunicados') and not ex, json.dumps(r, ensure_ascii=False)[:700] + ' | ' + '; '.join(ex[:2]))
     ETIPS['resp'] = None
     VCOM = """() => { const cb = document.querySelector('#capTipoGroup input[value="COMUNICADO"]'); let msg = '';
         const mf = window.mostrarFeedback; window.mostrarFeedback = (t, m) => { msg = m; };

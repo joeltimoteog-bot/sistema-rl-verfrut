@@ -64,7 +64,7 @@
       } else if (p.informe_id) informe = porId[p.informe_id] || { id: p.informe_id, docx: '', k: T.k };
       if (informe && informe.usado !== undefined) informe.usado = true;
       var exigible = p.exigible !== 'false' && !tarde && !T.sinInf;
-      return { id: p.id, k: T.k, asunto: p.asunto || '', sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
+      return { id: p.id, k: T.k, asunto: p.asunto || '', motivos: Array.isArray(p.motivos) ? p.motivos : [], sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
         est: est, registros: p.registros || 0, reprog: Number(p.reprog) || 0, informe: informe, pendInf: (est === 'ejec') && !informe && exigible };
     }).filter(Boolean);
     inf.forEach(function (i) { i.sede = sedeDe(i); });
@@ -183,5 +183,5 @@
     var q = OV.querySelector('[data-f=q]'); q.value = S.q; q.oninput = function () { S.q = q.value; clearTimeout(q._t); q._t = setTimeout(pintar, 200); };
     cargarDatos();
   }
-  window.etiPorSupervisor = { abrir: abrir, _armar: armar };
+  window.etiPorSupervisor = { abrir: abrir, _armar: armar, _post: post, TIPOS: TIPOS };   /* _post/TIPOS: los usa progeti-estadisticas-v1.js */
 })();
