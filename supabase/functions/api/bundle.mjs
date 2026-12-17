@@ -14194,7 +14194,7 @@ var require_alm_guardar = __commonJS({
           }
           await eliminarFilas(tx, K_LISTA, [i]);
           borradas.push(i);
-          resp = { success: true, eliminado: S(filas[i][1]).trim() };
+          resp = { success: true, eliminado: S(filas[i][1]).trim(), empresa: S(filas[i][8]).trim() };
           cuerpo = { accion, dni: objetivo, nombre: S(filas[i][1]).trim(), empresa: S(filas[i][8]).trim(), motivo, fila: filas[i].map((v) => S(v)), usuario: String(usuario || ""), ms };
         } else if (accion === "updateAlmuerzo") {
           if (!filas.length) {
@@ -14287,7 +14287,277 @@ var require_alm_guardar = __commonJS({
       if (vista !== "TODO" && vista !== "OLMOS" && vista !== "PIURA") throw new Error("sede desconocida: " + vista);
       return { sd: await SGA.de(pool, u), vista };
     }
-    module.exports = { ejecutar, encendido, getAlmuerzos, sedeDe, sedeEmp, ACCIONES, LECTURAS, K_LISTA, K_BIT };
+    /* _ALM_CONTROL_V1 (17-dic-2026): la lista tal como esta guardada (para el control diario) y quien entra al modulo */
+    async function listaActual(pool) {
+      const T = await TH.leer(pool, K_LISTA);
+      if (!T) return [];
+      const t = (v) => S(v).trim();
+      return T.filas.map((r) => ({ dni: normDni(S(r[0])), nombre: t(r[1]), comedor: t(r[4]), estado: t(r[6]), empresa: t(r[8]) })).filter((c) => c.dni);
+    }
+    async function puede(pool, usuario) {
+      return tiene(usuario) || await require_admin_marcado().marcado(pool, usuario, "navAlmuerzos");
+    }
+    module.exports = { ejecutar, encendido, getAlmuerzos, sedeDe, sedeEmp, ACCIONES, LECTURAS, K_LISTA, K_BIT, listaActual, puede };
+  }
+});
+
+// shared/alm-control.js
+/* ═══ _ALM_CONTROL_V1 (17-dic-2026) — PROGRAMAR ALMUERZOS: control diario e indicadores ═══
+   Decision de Joel: saber cada dia quien recibio almuerzo y por que no (vacaciones, permiso, descanso medico,
+   suspension, falta), con altas y bajas con fecha, e indicadores por dia y por mes.
+   · Tablas aparte (rl.alm_dia, rl.alm_novedades, rl.alm_movimientos): la lista y la bitacora no cambian y la
+     hoja de respaldo sigue igual.
+   · Registro del dia: al enviar el correo se guarda a TODOS los de la lista (recibio si / no y el motivo).
+   · Novedad con fecha: entre "desde" y "hasta" la persona no se programa; al terminar vuelve sola.
+   · Falta: se marca sobre la programacion ya enviada de HOY ("estaba programado y no vino").
+   · Baja con fecha (cese / renuncia): sale de la lista y su historial queda. "Error de registro" no cuenta.
+   · Indicadores: solo con la casilla al_indicadores marcada en Acceso a Modulos (jtimoteo siempre).
+   Si las tablas no existen o algo falla, el modulo sigue como antes. Apagar: secreto ALM_CONTROL=off */
+var require_alm_control = __commonJS({
+  "shared/alm-control.js"(exports, module) {
+    "use strict";
+    var { sql } = require_db();
+    var MOT_NOV = ["VACACIONES", "PERMISO", "DESCANSO MEDICO", "SUSPENSION"];
+    var ACCIONES = ["almNovedades", "almNovedadGuardar", "almNovedadQuitar", "almFalta", "almIndicadores"];
+    var SUB = { almNovedades: ["al_programacion"], almNovedadGuardar: ["al_editar"], almNovedadQuitar: ["al_editar"], almFalta: ["al_editar"] };
+    var apagado = () => String(process.env.ALM_CONTROL || "").toLowerCase() === "off";
+    var pgx = () => require_db().pgDirecto();
+    var ymdLima = (ms) => new Date((ms == null ? Date.now() : +ms) - 5 * 36e5).toISOString().slice(0, 10);
+    var nd = (v) => { let x = String(v == null ? "" : v).replace(/\D/g, ""); if (x.length === 7) x = "0" + x; return x; };
+    var okF = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(String(s) + "T00:00:00Z"));
+    var dmy = (s) => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+    var sumaDias = (s, n) => new Date(Date.parse(s + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+    var _tb = { t: 0 };
+    async function hayTablas(pg) {
+      if (_tb.t && Date.now() - _tb.t < 6e4) return true;
+      const r = await pg.query("SELECT to_regclass('rl.alm_dia') IS NOT NULL AND to_regclass('rl.alm_novedades') IS NOT NULL AND to_regclass('rl.alm_movimientos') IS NOT NULL AS x");
+      if (r.rows[0] && r.rows[0].x) { _tb.t = Date.now(); return true; }
+      return false;
+    }
+    async function activo() {
+      if (apagado()) return null;
+      const pg = pgx();
+      return await hayTablas(pg) ? pg : null;
+    }
+    /* casilla que DA acceso (no "solo quita"): sin casilla guardada en SI no se ven los indicadores */
+    async function verIndicadores(pool, usuario) {
+      const u = String(usuario || "").trim().toLowerCase();
+      if (!u) return false;
+      if (u === "jtimoteo") return true;
+      try {
+        const r = await pool.request().input("u", sql.NVarChar(100), u).query("SELECT permitido FROM dbo.permisosmodulos WHERE LOWER(LTRIM(RTRIM(usuario))) = @u AND modulo = 'al_indicadores'");
+        const x = (r.recordset || [])[0];
+        return !!x && (x.permitido === true || String(x.permitido).trim() === "1");
+      } catch (e) {
+        return false;
+      }
+    }
+    var vigente = (n, d) => n.desde <= d && d <= n.hasta;
+    async function novedadesDe(pg, dnis, desdeMin) {
+      if (!dnis.length) return [];
+      const r = await pg.query("SELECT id, dni, nombre, motivo, to_char(desde, 'YYYY-MM-DD') AS desde, to_char(hasta, 'YYYY-MM-DD') AS hasta, coalesce(obs, '') AS obs, coalesce(creado_por, '') AS por FROM rl.alm_novedades WHERE NOT anulado AND hasta >= $1::date AND dni = ANY($2::text[]) ORDER BY desde, id", [desdeMin, dnis]);
+      return r.rows;
+    }
+    /* getAlmuerzos: novedad vigente y lo registrado hoy de cada persona (la lista guardada NO cambia) */
+    async function adornar(pool, cuerpo, usuario) {
+      cuerpo.verIndicadores = await verIndicadores(pool, usuario);
+      const pg = await activo();
+      if (!pg) return;
+      const hoy = ymdLima(), cols = cuerpo.colaboradores || [], dnis = cols.map((c) => nd(c.dni));
+      const nv = await novedadesDe(pg, dnis, hoy);
+      const dia = dnis.length ? (await pg.query("SELECT dni, recibio, coalesce(motivo, '') AS motivo FROM rl.alm_dia WHERE fecha = $1::date AND dni = ANY($2::text[]) AND fuente <> 'BITACORA'", [hoy, dnis])).rows : [];
+      const porDni = {};
+      dia.forEach((r) => { porDni[r.dni] = r; });
+      cols.forEach((c) => {
+        const d = nd(c.dni), mias = nv.filter((n) => n.dni === d), v = mias.find((n) => vigente(n, hoy));
+        if (v) c.novedad = { id: v.id, motivo: v.motivo, desde: v.desde, hasta: v.hasta };
+        const prox = mias.filter((n) => n.desde > hoy);
+        if (prox.length) c.proxima = { motivo: prox[0].motivo, desde: prox[0].desde, hasta: prox[0].hasta, n: prox.length };
+        if (porDni[d]) c.hoy = { recibio: !!porDni[d].recibio, falta: porDni[d].motivo === "FALTA", motivo: porDni[d].motivo };
+      });
+      cuerpo.control = true;
+      cuerpo.hoy = hoy;
+      cuerpo.envioHoy = dia.length > 0;
+    }
+    /* despues de guardar (solo si salio bien): alta, baja con fecha y registro completo del dia. No cambia la respuesta. */
+    async function despues(H, pool, accion, b, usuario, vista, resp, log) {
+      if (!resp || !resp.success || resp.duplicadoEvitado) return;
+      const u = String(usuario || ""), hoy = ymdLima();
+      try {
+        const pg = await activo();
+        if (!pg) return;
+        if (accion === "addAlmuerzo") {
+          const c = b.colaborador || {};
+          await pg.query("INSERT INTO rl.alm_movimientos (dni, nombre, empresa, tipo, motivo, fecha, por) VALUES ($1, $2, $3, 'ALTA', 'INGRESO A LA LISTA', $4::date, $5)", [nd(c.dni), String(c.nombre || ""), String(c.empresa || ""), hoy, u]);
+        } else if (accion === "deleteAlmuerzo") {
+          const motivo = String(b.motivo || "").trim().slice(0, 120);
+          if (/^ERROR/i.test(motivo)) return;   /* error de registro: no es baja, no cuenta */
+          const f = okF(b.fecha) && b.fecha <= hoy && b.fecha >= sumaDias(hoy, -366) ? b.fecha : hoy;
+          await pg.query("INSERT INTO rl.alm_movimientos (dni, nombre, empresa, tipo, motivo, fecha, por) VALUES ($1, $2, $3, 'BAJA', $4, $5::date, $6)", [nd(b.dni), String(resp.eliminado || ""), String(resp.empresa || ""), motivo, f, u]);
+        } else if (accion === "registrarEnvioAlmuerzos") {
+          await registrarDia(H, pool, pg, b, u, vista);
+        }
+      } catch (e) {
+        log && log("[alm-control] " + accion + ": " + e.message);
+      }
+    }
+    /* el dia completo: quien estaba en el correo recibio; los demas de la lista, con su motivo */
+    async function registrarDia(H, pool, pg, b, u, vista) {
+      const hoy = ymdLima(), conSede = vista === "OLMOS" || vista === "PIURA";
+      const enviados = new Set((Array.isArray(b.colaboradores) ? b.colaboradores : []).map((c) => nd(c && c.dni)));
+      const lista = (await H.listaActual(pool)).filter((c) => !conSede || H.sedeEmp(c.empresa) === vista);
+      const nv = await novedadesDe(pg, lista.map((c) => c.dni), hoy);
+      const A = { d: [], n: [], e: [], c: [], r: [], m: [] };
+      lista.forEach((c) => {
+        const r = enviados.has(c.dni), v = nv.find((n) => n.dni === c.dni && vigente(n, hoy));
+        let m = null;
+        if (!r) m = v ? v.motivo : (String(c.estado || "").toUpperCase().trim() && String(c.estado).toUpperCase().trim() !== "ACTIVO" ? String(c.estado).toUpperCase().trim() : "NO PROGRAMADO");
+        A.d.push(c.dni); A.n.push(c.nombre); A.e.push(c.empresa); A.c.push(c.comedor); A.r.push(r); A.m.push(m);
+      });
+      /* quien ya no esta en la lista (de esta sede) y se habia registrado hoy por un envio anterior: se quita */
+      const prev = (await pg.query("SELECT dni, coalesce(empresa, '') AS empresa FROM rl.alm_dia WHERE fecha = $1::date AND fuente = 'ENVIO'", [hoy])).rows;
+      const fuera = prev.filter((r) => A.d.indexOf(r.dni) < 0 && (!conSede || H.sedeEmp(r.empresa) === vista)).map((r) => r.dni);
+      if (fuera.length) await pg.query("DELETE FROM rl.alm_dia WHERE fecha = $1::date AND fuente = 'ENVIO' AND dni = ANY($2::text[])", [hoy, fuera]);
+      if (!A.d.length) return;
+      await pg.query(`INSERT INTO rl.alm_dia (fecha, dni, nombre, empresa, comedor, recibio, motivo, fuente, registrado_por, actualizado)
+        SELECT $1::date, x.d, x.n, x.e, x.c, x.r, x.m, 'ENVIO', $8, now() FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[], $7::text[]) AS x(d, n, e, c, r, m)
+        ON CONFLICT (fecha, dni) DO UPDATE SET nombre = EXCLUDED.nombre, empresa = EXCLUDED.empresa, comedor = EXCLUDED.comedor, recibio = EXCLUDED.recibio,
+          motivo = EXCLUDED.motivo, fuente = 'ENVIO', registrado_por = EXCLUDED.registrado_por, actualizado = now()
+        WHERE rl.alm_dia.fuente <> 'FALTA'`, [hoy, A.d, A.n, A.e, A.c, A.r, A.m, u]);
+    }
+    var NO = (error, extra) => ({ status: 200, body: Object.assign({ success: false, error }, extra || {}) });
+    var SI = (x) => ({ status: 200, body: Object.assign({ success: true }, x || {}) });
+    var SIN_TABLAS = "El control de almuerzos aún no está activado. Avisa a Joel.";
+    /* persona de la lista visible para el usuario (sede) */
+    async function deLaLista(H, pool, dni, sede) {
+      const c = (await H.listaActual(pool)).find((x) => x.dni === nd(dni));
+      if (!c) return { error: "La persona no está en la lista de almuerzos." };
+      if (sede && sede.sd && H.sedeEmp(c.empresa) !== sede.sd.modo) return { error: "No puedes registrar personal de la otra sede." };
+      if (sede && (sede.vista === "OLMOS" || sede.vista === "PIURA") && H.sedeEmp(c.empresa) !== sede.vista) return { error: "No puedes registrar personal de la otra sede." };
+      return { c };
+    }
+    async function ejecutar(H, pool, accion, b, usuario, sede) {
+      b = b || {};
+      const u = String(usuario || "");
+      if (accion === "almIndicadores" && !await verIndicadores(pool, u)) return NO("No tienes acceso a los Indicadores de almuerzos. Si los necesitas, pide que te los habiliten en Acceso a Módulos.", { sinPermiso: true });
+      const pg = await activo();
+      if (!pg) return NO(SIN_TABLAS, { sinControl: true });
+      const hoy = ymdLima();
+      if (accion === "almNovedades") {
+        const vista = sede && sede.vista;
+        const lista = (await H.listaActual(pool)).filter((c) => !(vista === "OLMOS" || vista === "PIURA") || H.sedeEmp(c.empresa) === vista);
+        const quiero = b.dni ? lista.filter((c) => c.dni === nd(b.dni)) : lista;
+        const nom = {};
+        quiero.forEach((c) => { nom[c.dni] = c.nombre; });
+        const rows = await novedadesDe(pg, quiero.map((c) => c.dni), sumaDias(hoy, -60));
+        return SI({ hoy, novedades: rows.map((r) => Object.assign(r, { nombre: nom[r.dni] || r.nombre || "", vigente: vigente(r, hoy) })) });
+      }
+      if (accion === "almNovedadGuardar") {
+        const x = await deLaLista(H, pool, b.dni, sede);
+        if (x.error) return NO(x.error);
+        const motivo = String(b.motivo || "").toUpperCase().trim();
+        if (MOT_NOV.indexOf(motivo) < 0) return NO("Elige el motivo: " + MOT_NOV.join(", ").toLowerCase() + ".");
+        if (!okF(b.desde) || !okF(b.hasta)) return NO("Indica las fechas desde y hasta.");
+        if (b.hasta < b.desde) return NO("La fecha hasta no puede ser anterior a la fecha desde.");
+        if (b.hasta < hoy) return NO("La novedad ya terminó: la fecha hasta es anterior a hoy.");
+        if (Date.parse(b.hasta) - Date.parse(b.desde) > 366 * 864e5) return NO("El rango no puede pasar de un año.");
+        const cruce = (await pg.query("SELECT motivo, to_char(desde, 'YYYY-MM-DD') AS desde, to_char(hasta, 'YYYY-MM-DD') AS hasta FROM rl.alm_novedades WHERE NOT anulado AND dni = $1 AND desde <= $3::date AND hasta >= $2::date LIMIT 1", [x.c.dni, b.desde, b.hasta])).rows[0];
+        if (cruce) return NO("Ya tiene " + cruce.motivo.toLowerCase() + " del " + dmy(cruce.desde) + " al " + dmy(cruce.hasta) + ", que se cruza con esas fechas. Anúlala primero o cambia las fechas.");
+        const r = await pg.query("INSERT INTO rl.alm_novedades (dni, nombre, empresa, motivo, desde, hasta, obs, creado_por) VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8) RETURNING id", [x.c.dni, x.c.nombre, x.c.empresa, motivo, b.desde, b.hasta, String(b.obs || "").trim().slice(0, 300), u]);
+        return SI({ id: r.rows[0].id, vigente: b.desde <= hoy });
+      }
+      if (accion === "almNovedadQuitar") {
+        const id = parseInt(b.id, 10);
+        if (!(id > 0)) return NO("Novedad inválida.");
+        const n = (await pg.query("SELECT dni FROM rl.alm_novedades WHERE id = $1 AND NOT anulado", [id])).rows[0];
+        if (!n) return NO("La novedad no existe o ya fue anulada.");
+        const x = await deLaLista(H, pool, n.dni, sede);
+        if (x.error) return NO(x.error);
+        await pg.query("UPDATE rl.alm_novedades SET anulado = true, anulado_por = $2, anulado_en = now() WHERE id = $1", [id, u]);
+        return SI();
+      }
+      if (accion === "almFalta") {
+        const x = await deLaLista(H, pool, b.dni, sede);
+        if (x.error) return NO(x.error);
+        const f = (await pg.query("SELECT recibio, coalesce(motivo, '') AS motivo FROM rl.alm_dia WHERE fecha = $1::date AND dni = $2 AND fuente <> 'BITACORA'", [hoy, x.c.dni])).rows[0];
+        if (!f) return NO("Primero envía la programación de hoy (correo de almuerzos): la falta se marca sobre lo que ya se programó.");
+        if (b.quitar) {
+          if (f.motivo !== "FALTA") return SI({ falta: false });
+          await pg.query("UPDATE rl.alm_dia SET recibio = true, motivo = NULL, fuente = 'ENVIO', registrado_por = $3, actualizado = now() WHERE fecha = $1::date AND dni = $2", [hoy, x.c.dni, u]);
+          return SI({ falta: false });
+        }
+        if (f.motivo === "FALTA") return SI({ falta: true });
+        if (!f.recibio) return NO("Hoy no estaba programado (" + (f.motivo || "sin motivo").toLowerCase() + "): no se puede marcar falta.");
+        await pg.query("UPDATE rl.alm_dia SET recibio = false, motivo = 'FALTA', fuente = 'FALTA', registrado_por = $3, actualizado = now() WHERE fecha = $1::date AND dni = $2", [hoy, x.c.dni, u]);
+        return SI({ falta: true });
+      }
+      if (accion === "almIndicadores") return SI(await indicadores(H, pg, b, sede, hoy));
+      return { status: 404, body: { success: false, error: "Accion desconocida" } };
+    }
+    var MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
+    function mesMas(m, n) {
+      const a = +m.slice(0, 4), k = +m.slice(5, 7) - 1 + n, y = a + Math.floor(k / 12), mm = ((k % 12) + 12) % 12;
+      return y + "-" + String(mm + 1).padStart(2, "0");
+    }
+    async function indicadores(H, pg, b, sede, hoy) {
+      const mes = /^\d{4}-\d{2}$/.test(String(b.mes || "")) ? b.mes : hoy.slice(0, 7);
+      const ini = mes + "-01", fin = mesMas(mes, 1) + "-01", ini6 = mesMas(mes, -5) + "-01";
+      const vista = sede && sede.vista, conSede = vista === "OLMOS" || vista === "PIURA", deSede = (e) => !conSede || H.sedeEmp(e) === vista;
+      const filas = (await pg.query("SELECT to_char(fecha, 'YYYY-MM-DD') AS f, dni, coalesce(nombre, '') AS nombre, coalesce(empresa, '') AS empresa, coalesce(comedor, '') AS comedor, recibio, coalesce(motivo, '') AS motivo, fuente FROM rl.alm_dia WHERE fecha >= $1::date AND fecha < $2::date", [ini6, fin])).rows.filter((r) => deSede(r.empresa));
+      const movs = (await pg.query("SELECT tipo, dni, coalesce(nombre, '') AS nombre, coalesce(empresa, '') AS empresa, coalesce(motivo, '') AS motivo, to_char(fecha, 'YYYY-MM-DD') AS fecha, coalesce(por, '') AS por FROM rl.alm_movimientos WHERE fecha >= $1::date AND fecha < $2::date ORDER BY fecha, id", [ini6, fin])).rows.filter((r) => deSede(r.empresa));
+      const delMes = filas.filter((r) => r.f >= ini && r.f < fin);
+      /* por dia */
+      const dias = {};
+      delMes.forEach((r) => {
+        const d = dias[r.f] || (dias[r.f] = { fecha: r.f, lista: 0, recibieron: 0, faltas: 0, motivos: {}, sinDetalle: true });
+        d.lista++;
+        if (r.fuente !== "BITACORA") d.sinDetalle = false;
+        if (r.recibio) d.recibieron++;
+        else if (r.motivo === "FALTA") d.faltas++;
+        else d.motivos[r.motivo || "SIN MOTIVO"] = (d.motivos[r.motivo || "SIN MOTIVO"] || 0) + 1;
+      });
+      const porDia = Object.keys(dias).sort().map((k) => dias[k]);
+      /* dias de lunes a sabado sin registro (hasta hoy) */
+      const sinEnvio = [];
+      for (let d = ini; d < fin && d <= hoy; d = sumaDias(d, 1)) {
+        const w = new Date(d + "T12:00:00Z").getUTCDay();
+        if (w !== 0 && !dias[d]) sinEnvio.push(d);
+      }
+      /* totales del mes */
+      const conDet = delMes.filter((r) => r.fuente !== "BITACORA");
+      const tot = { dias: porDia.length, diasConDetalle: porDia.filter((d) => !d.sinDetalle).length, recibieron: 0, faltas: 0, ausencias: 0, registros: conDet.length, motivos: {} };
+      delMes.forEach((r) => { if (r.recibio) tot.recibieron++; });
+      conDet.forEach((r) => {
+        if (r.recibio) return;
+        if (r.motivo === "FALTA") tot.faltas++;
+        else if (r.motivo !== "NO PROGRAMADO") { tot.ausencias++; tot.motivos[r.motivo || "SIN MOTIVO"] = (tot.motivos[r.motivo || "SIN MOTIVO"] || 0) + 1; }
+      });
+      tot.promedio = tot.dias ? Math.round(tot.recibieron / tot.dias * 10) / 10 : 0;
+      const atConDet = conDet.filter((r) => r.recibio).length;
+      tot.cobertura = conDet.length ? Math.round(atConDet / conDet.length * 1000) / 10 : null;
+      /* por comedor y empresa (quienes recibieron) */
+      const cuenta = (k) => { const o = {}; delMes.filter((r) => r.recibio).forEach((r) => { const v = r[k] || "SIN DATO"; o[v] = (o[v] || 0) + 1; }); return Object.keys(o).map((n) => ({ n, v: o[n] })).sort((a, c) => c.v - a.v); };
+      /* personas con mas dias sin almuerzo por motivo (vacaciones, permiso, falta, ...) */
+      const per = {};
+      conDet.filter((r) => !r.recibio && r.motivo !== "NO PROGRAMADO").forEach((r) => {
+        const p = per[r.dni] || (per[r.dni] = { dni: r.dni, nombre: r.nombre, empresa: r.empresa, dias: 0, motivos: {} });
+        p.dias++; p.motivos[r.motivo || "SIN MOTIVO"] = (p.motivos[r.motivo || "SIN MOTIVO"] || 0) + 1;
+      });
+      const personas = Object.keys(per).map((k) => per[k]).sort((a, c) => c.dias - a.dias || a.nombre.localeCompare(c.nombre)).slice(0, 15);
+      /* tendencia: 6 meses hasta el elegido */
+      const tendencia = [];
+      for (let i = -5; i <= 0; i++) {
+        const m = mesMas(mes, i), rs = filas.filter((r) => r.f.slice(0, 7) === m), ds = new Set(rs.map((r) => r.f)), det = rs.filter((r) => r.fuente !== "BITACORA");
+        const rec = rs.filter((r) => r.recibio).length;
+        tendencia.push({ mes: m, etiqueta: MESES[+m.slice(5, 7) - 1] + " " + m.slice(2, 4), dias: ds.size, promedio: ds.size ? Math.round(rec / ds.size * 10) / 10 : 0,
+          faltas: det.filter((r) => r.motivo === "FALTA").length, ausencias: det.filter((r) => !r.recibio && r.motivo !== "FALTA" && r.motivo !== "NO PROGRAMADO").length,
+          altas: movs.filter((x) => x.tipo === "ALTA" && x.fecha.slice(0, 7) === m).length, bajas: movs.filter((x) => x.tipo === "BAJA" && x.fecha.slice(0, 7) === m).length, conDetalle: det.length > 0 });
+      }
+      const mm = movs.filter((x) => x.fecha >= ini && x.fecha < fin);
+      return { mes, hoy, sede: conSede ? vista : "TODO", totales: tot, porDia, sinEnvio, porComedor: cuenta("comedor"), porEmpresa: cuenta("empresa"), personas, tendencia,
+        altas: mm.filter((x) => x.tipo === "ALTA"), bajas: mm.filter((x) => x.tipo === "BAJA") };
+    }
+    module.exports = { ACCIONES, SUB, MOT_NOV, ejecutar, adornar, despues, verIndicadores, _ymdLima: ymdLima };
   }
 });
 
@@ -14311,7 +14581,8 @@ var require_alm_guardar2 = __commonJS({
     module.exports = async function(context, req) {
       const accion = context.bindingData.accion;
       try {
-        if (H.LECTURAS.indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0) {
+        const ALMC = require_alm_control();   /* _ALM_CONTROL_V1 */
+        if (H.LECTURAS.indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0 && ALMC.ACCIONES.indexOf(accion) < 0) {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
         }
@@ -14328,7 +14599,7 @@ var require_alm_guardar2 = __commonJS({
         }
         {
           const AMs = require_admin_marcado();   /* _SUBCASILLAS_V1: partes del Programador de Almuerzos quitadas en Acceso a Modulos */
-          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.ALM_SUB[accion])) {
+          if (await AMs.bloqueadoSub(pool, t.usuario, AMs.ALM_SUB[accion] || require_alm_control().SUB[accion])) {
             context.res = { status: 200, body: { success: false, sinPermiso: true, error: AMs.MSG_SUB_MOD, colaboradores: [] } };
             return;
           }
@@ -14339,6 +14610,15 @@ var require_alm_guardar2 = __commonJS({
           context.res = { status: 200, body: accion === "getAlmuerzos"
             ? { success: false, sin_sede: true, error: "No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.", colaboradores: [] }
             : require_sede_guardar().sinSede() };
+          return;
+        }
+        if (ALMC.ACCIONES.indexOf(accion) >= 0) {   /* _ALM_CONTROL_V1: novedades, falta e indicadores (solo Supabase) */
+          if (!await H.puede(pool, String(t.usuario))) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: "Sin permisos para el programador de almuerzos" } };
+            return;
+          }
+          const rC = await ALMC.ejecutar(H, pool, accion, req.body || {}, String(t.usuario), sedeA);
+          context.res = { status: rC.status, body: rC.body };
           return;
         }
         if (accion === "getAlmuerzos") {
@@ -14368,10 +14648,14 @@ var require_alm_guardar2 = __commonJS({
               }
             } catch (eP) { context.log.warn && context.log.warn("[alm-guardar] padron: " + eP.message); }
           }
+          if (cuerpoL.success) {   /* _ALM_CONTROL_V1: novedad vigente y lo registrado hoy; si falla, la lista sale igual */
+            try { await ALMC.adornar(pool, cuerpoL, String(t.usuario)); } catch (eC) { context.log.warn && context.log.warn("[alm-guardar] control: " + eC.message); }
+          }
           context.res = { status: 200, body: cuerpoL };
           return;
         }
         const r = await H.ejecutar(pool, accion, req.body || {}, String(t.usuario), false, void 0, sedeA);
+        await ALMC.despues(H, pool, accion, req.body || {}, String(t.usuario), sedeA.vista, r.body, (m) => context.log.warn && context.log.warn(m));   /* _ALM_CONTROL_V1 */
         context.res = { status: r.status, body: r.body };
       } catch (err) {
         context.log.error("[alm-guardar] " + accion + ": " + err.message);

@@ -29,7 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
-SEDEP = {'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None, 'mr': None, 'mr_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
+SEDEP = {'almctl': None, 'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None, 'mr': None, 'mr_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
 FUSG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _FUS_AZURE_V1  ok | caido | 503
@@ -274,6 +274,27 @@ def resp_azure(url, post=''):
         except Exception: _b = {}
         RED.setdefault('almdel', []).append(_b)
         return {'success': True, 'eliminado': 'ANA PIURA', 'fuente': 'azure'}
+    if '/api/alm/alm' in url:   # _ALM_CONTROL_V1: novedades, falta e indicadores
+        acc = url.split('/api/alm/')[1].split('?')[0]
+        try: _b = json.loads(post or '{}')
+        except Exception: _b = {}
+        RED.setdefault('almctl', []).append([acc, _b])
+        if acc == 'almFalta': return {'success': True, 'falta': not _b.get('quitar')}
+        if acc == 'almNovedades': return {'success': True, 'hoy': '2026-12-17', 'novedades': []}
+        if acc == 'almNovedadGuardar': return {'success': True, 'id': 7, 'vigente': False}
+        if acc == 'almIndicadores': return {'success': True, 'mes': '2026-12', 'hoy': '2026-12-17', 'sede': 'TODO',
+            'totales': {'dias': 2, 'diasConDetalle': 1, 'recibieron': 30, 'faltas': 1, 'ausencias': 2, 'registros': 4, 'motivos': {'VACACIONES': 2}, 'promedio': 15, 'cobertura': 50},
+            'porDia': [{'fecha': '2026-12-16', 'lista': 28, 'recibieron': 28, 'faltas': 0, 'motivos': {}, 'sinDetalle': True}, {'fecha': '2026-12-17', 'lista': 4, 'recibieron': 2, 'faltas': 1, 'motivos': {'VACACIONES': 1}, 'sinDetalle': False}],
+            'sinEnvio': ['2026-12-15'], 'porComedor': [{'n': 'COMEDOR GENERAL', 'v': 30}], 'porEmpresa': [{'n': 'RAPEL', 'v': 30}],
+            'personas': [{'dni': '22222222', 'nombre': 'BETO VACA', 'empresa': 'RAPEL', 'dias': 1, 'motivos': {'VACACIONES': 1}}],
+            'tendencia': [{'mes': '2026-%02d' % m, 'etiqueta': 'M%d' % m, 'dias': 20, 'promedio': 25, 'faltas': 0, 'ausencias': 0, 'altas': 1, 'bajas': 0, 'conDetalle': m == 12} for m in range(7, 13)],
+            'altas': [{'tipo': 'ALTA', 'dni': '33333333', 'nombre': 'CARLA NUEVA', 'empresa': 'RAPEL', 'motivo': 'INGRESO A LA LISTA', 'fecha': '2026-12-17', 'por': 'jtimoteo'}],
+            'bajas': [{'tipo': 'BAJA', 'dni': '44444444', 'nombre': 'DINO CESADO', 'empresa': 'RAPEL', 'motivo': 'CESE', 'fecha': '2026-12-15', 'por': 'jtimoteo'}]}
+        return {'success': False, 'error': 'accion de prueba desconocida'}
+    if '/api/alm/getAlmuerzos' in url and SEDEP['almctl']:   # _ALM_CONTROL_V1
+        _ana = {'dni': '11111111', 'nombre': 'ANA PIURA', 'cargo': 'ASISTENTE', 'regimen': 'AGRARIO', 'comedor': 'COMEDOR GENERAL', 'tipo_comida': 'ALMUERZO', 'estado': 'ACTIVO', 'observacion': '', 'empresa': 'RAPEL', 'enPadron': True, 'hoy': {'recibio': True, 'falta': False, 'motivo': ''}}
+        _beto = {'dni': '22222222', 'nombre': 'BETO VACA', 'cargo': 'OBRERO', 'regimen': 'AGRARIO', 'comedor': 'COMEDOR GENERAL', 'tipo_comida': 'ALMUERZO', 'estado': 'ACTIVO', 'observacion': '', 'empresa': 'RAPEL', 'enPadron': True, 'novedad': {'id': 5, 'motivo': 'VACACIONES', 'desde': '2026-12-16', 'hasta': '2026-12-20'}, 'hoy': {'recibio': False, 'falta': False, 'motivo': 'VACACIONES'}}
+        return {'success': True, 'fuente': 'azure', 'colaboradores': [_ana, _beto], 'control': True, 'envioHoy': True, 'hoy': '2026-12-17', 'verIndicadores': SEDEP['almctl'] == 'ver'}
     if '/api/alm/getAlmuerzos' in url:   # _SEDE_ALM_V1
         if SEDEP['alm'] == 'OLMOS': return {'success': True, 'colaboradores': [], 'fuente': 'azure', 'sede': 'OLMOS'}
         if SEDEP['alm'] == 'error': return {'success': False, 'sin_sede': True, 'error': 'No se pudo determinar tu sede en este momento. Intenta de nuevo en unos segundos.', 'colaboradores': []}
@@ -2670,6 +2691,45 @@ with sync_playwright() as pw:
        not r.get('sinBoton') and 'MOTIVO' in r['txt'].upper() and r['sinMotivo'] == 'flex' and r['cerrado'] == 'none' and not r['quedaAna']
        and len(RED['almdel']) == 1 and RED['almdel'][0].get('motivo') == 'CESE' and RED['almdel'][0].get('dni') == '11111111', json.dumps(r, ensure_ascii=False) + ' | ' + json.dumps(RED['almdel'])[:200])
     ok('Almuerzos: eliminar sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    r = pag.evaluate("() => ({ hint: !!document.getElementById('almCtlHint') && document.getElementById('almCtlHint').style.display !== 'none', nov: !!document.querySelector('[onclick*=\"almCtl.novedad(\"]'), ind: !!document.getElementById('tabBtnInd') && document.getElementById('tabBtnInd').style.display !== 'none' })")
+    ok('Almuerzos sin el control activo en el servidor: la pantalla queda como antes (sin aviso, sin 🗓️/🚫 ni Indicadores) (_ALM_CONTROL_V1)', r == {'hint': False, 'nov': False, 'ind': False}, json.dumps(r))
+    pag.close()
+    # ───────── _ALM_CONTROL_V1 (17-dic-2026): novedades con fecha, falta del dia e indicadores ─────────
+    pag = ctx.new_page(); errores = []
+    pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
+    pag.on('dialog', lambda d: d.accept())
+    SEDEP['almctl'] = 'ver'; RED['almctl'] = []
+    pag.goto(BASE + 'frontend/pages/almuerzos.html', wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("""async () => { await cargarLista(); const tb = document.getElementById('tbody').innerText, rows = [...document.querySelectorAll('#tbody tr')];
+        const beto = rows.find(t => /BETO/.test(t.innerText)), ana = rows.find(t => /ANA PIURA/.test(t.innerText));
+        return { activos: document.getElementById('kActivos').innerText, chips: document.getElementById('motivosChips').innerText, hint: document.getElementById('almCtlHint').innerText,
+          betoBadge: /VACACIONES hasta 20.12/i.test(beto.innerText), betoInactivo: !!beto.querySelector('select.estado-inactivo'), betoSinFalta: !beto.querySelector('[onclick*="almCtl.falta("]'),
+          anaFalta: !!ana.querySelector('[onclick*="almCtl.falta("]'), th: [...document.querySelectorAll('thead th')].pop().innerText }; }""")
+    ok('Almuerzos control: la novedad vigente (vacaciones) saca a la persona de la programación sin cambiar su estado, se ve la marca "hasta 20/12", el aviso del día y 🚫 solo para quien se programó hoy',
+       r['activos'] == '1' and 'VACACIONES' in r['chips'] and 'registrada' in r['hint'] and r['betoBadge'] and r['betoInactivo'] and r['betoSinFalta'] and r['anaFalta'] and r['th'].upper() == 'ACCIONES', json.dumps(r, ensure_ascii=False))
+    r = pag.evaluate("""async () => { const correo = colaboradores.filter(esActivo).map(c => c.dni); document.querySelector('#tbody tr[data-dni="11111111"] [onclick*="almCtl.falta("]').click(); await new Promise(z => setTimeout(z, 600));
+        const fila = document.querySelector('#tbody tr[data-dni="11111111"]').innerText; return { correo, faltoBadge: /Faltó hoy/i.test(fila), deshacer: !!document.querySelector('#tbody tr[data-dni="11111111"] [onclick*="almCtl.falta(\\'11111111\\',true)"]') }; }""")
+    fal = [x for x in RED['almctl'] if x[0] == 'almFalta']
+    ok('Almuerzos control: el correo solo lleva a quien no tiene novedad; 🚫 marca la falta en Supabase y aparece "Faltó hoy" con ↩️ para quitarla',
+       r['correo'] == ['11111111'] and r['faltoBadge'] and r['deshacer'] and len(fal) == 1 and fal[0][1].get('dni') == '11111111' and not fal[0][1].get('quitar'), json.dumps(r) + ' | ' + json.dumps(fal))
+    r = pag.evaluate("""async () => { almCtl.novedad('11111111'); await new Promise(z => setTimeout(z, 500)); const ov = document.getElementById('ovAlmNov'), lista = document.getElementById('almNovLista').innerText;
+        document.getElementById('almNovSi').click(); await new Promise(z => setTimeout(z, 200));
+        document.getElementById('almNovMot').value = 'PERMISO'; document.getElementById('almNovDesde').value = '2026-12-19'; document.getElementById('almNovHasta').value = '2026-12-19'; document.getElementById('almNovObs').value = 'tramite';
+        document.getElementById('almNovSi').click(); await new Promise(z => setTimeout(z, 800)); return { lista, cerrado: ov.style.display }; }""")
+    ng = [x[1] for x in RED['almctl'] if x[0] == 'almNovedadGuardar']
+    ok('Almuerzos control: 🗓️ abre la novedad con fechas (lista las registradas), sin motivo no guarda, y guarda motivo/desde/hasta/obs en Supabase',
+       'Sin novedades' in r['lista'] and r['cerrado'] == 'none' and len(ng) == 1 and ng[0].get('motivo') == 'PERMISO' and ng[0].get('desde') == '2026-12-19' and ng[0].get('hasta') == '2026-12-19' and ng[0].get('obs') == 'tramite', json.dumps(r) + ' | ' + json.dumps(ng))
+    r = pag.evaluate("""async () => { const b = document.getElementById('tabBtnInd'); if (!b || b.style.display === 'none') return { sinPestana: true }; b.click(); await new Promise(z => setTimeout(z, 800));
+        const p = document.getElementById('tab-ind'); return { on: p.classList.contains('on'), txt: p.innerText.slice(0, 2500), barras: p.querySelectorAll('svg rect').length, lista: document.getElementById('tab-lista').classList.contains('on') }; }""")
+    ok('Almuerzos control: con la casilla, la pestaña 📊 Indicadores muestra promedio, faltas, días sin almuerzo, días sin envío, barras por día, tendencia, personas, altas y bajas',
+       not r.get('sinPestana') and r['on'] and not r['lista'] and '15' in r['txt'] and '50%' in r['txt'] and 'sin programación registrada' in r['txt'] and '15/12' in r['txt'] and r['barras'] >= 4 and 'BETO VACA' in r['txt'] and 'CARLA NUEVA' in r['txt'] and 'DINO CESADO' in r['txt'] and 'anteriores al control' in r['txt'] and 'Tendencia' in r['txt'],
+       json.dumps({k: (v if k != 'txt' else v[:400]) for k, v in r.items()}, ensure_ascii=False))
+    ok('Almuerzos control sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    SEDEP['almctl'] = 'sin'
+    pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    r = pag.evaluate("() => { const b = document.getElementById('tabBtnInd'); return !b || b.style.display === 'none'; }")
+    ok('Almuerzos control: sin la casilla "Almuerzos: Indicadores" la pestaña no aparece', r)
+    SEDEP['almctl'] = None
     pag.close()
     pag = ctx.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))

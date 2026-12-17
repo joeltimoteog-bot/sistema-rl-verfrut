@@ -174,7 +174,7 @@
     <div style="overflow-x:auto">
       <table>
         <thead>
-          <tr><th>DNI</th><th>Nombre y Apellidos</th><th>Cargo</th><th>Régimen</th><th>Empresa</th><th>Comedor</th><th>Tipo</th><th>Estado / Motivo</th><th>Observación</th><th title="Quitar de la lista a quien cesó o renunció">Eliminar</th></tr>
+          <tr><th>DNI</th><th>Nombre y Apellidos</th><th>Cargo</th><th>Régimen</th><th>Empresa</th><th>Comedor</th><th>Tipo</th><th>Estado / Motivo</th><th>Observación</th><th title="Novedad con fecha, falta de hoy y dar de baja">Acciones</th></tr>
         </thead>
         <tbody id="tbody"><tr><td colspan="9" class="loading">Cargando lista…</td></tr></tbody>
       </table>
@@ -252,18 +252,19 @@
 <div class="toast" id="toast"></div>
 
 <script src="../js/modal-system.js"></script>
-<script src="../js/alm-azure.js?v=2"></script>  <!-- _ALM_AZURE_V1 (24-oct): almuerzos se guarda y lee primero en Azure -->
+<script src="../js/alm-azure.js?v=3"></script>  <!-- _ALM_AZURE_V1 (24-oct): almuerzos se guarda y lee primero en Azure -->
 <script src="../js/subcasillas.js?v=2"></script>
 <script>
 /* _SUBCASILLAS_V1 (15-dic-2026): partes del Programador de Almuerzos que Joel puede quitar en Acceso a Modulos (solo quitan; el servidor tambien las rechaza) */
 rlSub.aplicar({
   tabs: [{ tab: 'lista', casilla: 'al_programacion', btn: '#tabBtnLista', panel: '#tab-lista' }, { tab: 'nuevo', casilla: 'al_agregar', btn: '#tabBtnNuevo', panel: '#tab-nuevo' }],
-  css: [{ casilla: 'al_correo', sel: '[onclick*="abrirEnvioCorreo("]' }, { casilla: 'al_eliminar', sel: '[onclick*="eliminarColaborador("]' }, { casilla: 'al_editar', sel: '#tbody select, #tbody input, #tbody textarea', decl: 'pointer-events:none !important;background:#f1f5f9 !important;color:#475569 !important' }],
+  css: [{ casilla: 'al_correo', sel: '[onclick*="abrirEnvioCorreo("]' }, { casilla: 'al_eliminar', sel: '[onclick*="eliminarColaborador("]' }, { casilla: 'al_editar', sel: '[onclick*="almCtl.novedad("], [onclick*="almCtl.falta("]' }, { casilla: 'al_editar', sel: '#tbody select, #tbody input, #tbody textarea', decl: 'pointer-events:none !important;background:#f1f5f9 !important;color:#475569 !important' }],
   fns: { cargarLista: ['al_programacion', 'silencio'], agregarColaborador: 'al_agregar', guardarFila: 'al_editar', abrirEnvioCorreo: 'al_correo', enviarCorreo: 'al_correo', eliminarColaborador: 'al_eliminar', confirmarEliminar: 'al_eliminar' },
   mostrar: function (t, b) { showTab(t, b); }
 });
 </script>
-<script src="../js/almuerzos.js?v=17dic-eliminar"></script>   <!-- _SEDE_ALM_V1 (12-dic): lista por sede y aviso si la sede aun no tiene colaboradores -->
+<script src="../js/almuerzos.js?v=17dic-control"></script>
+<script src="../js/almuerzos-control.js?v=1"></script>   <!-- _ALM_CONTROL_V1 (17-dic-2026): novedades con fecha, falta del dia e indicadores -->   <!-- _SEDE_ALM_V1 (12-dic): lista por sede y aviso si la sede aun no tiene colaboradores -->
 <script src="/sistema-rl-verfrut/frontend/js/presencia.js" data-modulo="Programador de Almuerzos"></script>
 <script src="/sistema-rl-verfrut/frontend/js/trafico.js?v=2"></script>  <!-- _TRAFICO_V2: acciones de este modulo al Monitor en vivo -->
 <script src="../js/ui-toast.js?v=1"></script>  <!-- _UI_TOAST_V1 (15-oct): avisos unificados + esqueletos de carga -->

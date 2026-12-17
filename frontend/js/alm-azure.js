@@ -16,6 +16,9 @@
   var ESCRIBE = { addAlmuerzo: 1, updateAlmuerzo: 1, registrarEnvioAlmuerzos: 1, deleteAlmuerzo: 1 };
   /* _ALM_ELIMINAR_V1 (17-dic-2026): eliminar solo existe en Supabase; si Supabase no responde se avisa (no va a Google) */
   var SOLO_SB = { deleteAlmuerzo: 1 };
+  /* _ALM_CONTROL_V1 (17-dic-2026): novedades con fecha, falta del dia e indicadores: solo Supabase y sin copia a la hoja */
+  var CONTROL = { almNovedades: 1, almNovedadGuardar: 1, almNovedadQuitar: 1, almFalta: 1, almIndicadores: 1 };
+  Object.keys(CONTROL).forEach(function (k) { ESCRIBE[k] = 1; SOLO_SB[k] = 1; });
   var apagadoHasta = 0, enCurso = {};
   function tok() { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } }
   function activo() { return ALM_AZURE_PRIMERO && !!tok() && Date.now() >= apagadoHasta; }
@@ -50,7 +53,7 @@
         if (intento < 2) await new Promise(function (z) { setTimeout(z, 1500); });
       }
       if (r && r.status === 200 && r.j && (r.j.success || r.j.error)) {
-        if (r.j.success) { try { Promise.resolve(google0({ action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y el correo, en 2do plano */
+        if (r.j.success && !CONTROL[b.action]) { try { Promise.resolve(google0({ action: 'cvAplicarDesdeAzure' })).catch(function () {}); } catch (e) {} }   /* la hoja y el correo, en 2do plano */
         console.log('[_ALM_AZURE_V1] ' + b.action + ' en Supabase' + (r.j.guardados ? ' guardados ' + r.j.guardados : '') + (r.j.duplicadoEvitado ? ' (envio repetido, no se duplico)' : '') + (r.j.success ? '' : ': ' + r.j.error));
         return r.j;
       }

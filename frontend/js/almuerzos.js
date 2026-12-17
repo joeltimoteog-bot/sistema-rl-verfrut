@@ -30,7 +30,7 @@ const MOTIVOS = ['VACACIONES','PERMISO','SUSPENSION','CESE','DESCANSO MEDICO'];
 const EST_ACTIVO = 'ACTIVO';
 
 // ¿está activo? (recibe su comida)
-function esActivo(c){ return String(c.estado || '').toUpperCase().trim() === EST_ACTIVO; }
+function esActivo(c){ if(c && c.novedad) return false; return String(c.estado || '').toUpperCase().trim() === EST_ACTIVO; }   /* _ALM_CONTROL_V1: con novedad vigente (vacaciones, permiso...) no se programa */
 
 /* ─────────── Tabs ─────────── */
 function showTab(tab, btn){
@@ -172,6 +172,7 @@ async function cargarLista(){
     _almSede = (d && (d.sede === 'OLMOS' || d.sede === 'PIURA')) ? d.sede : '';   /* _SEDE_ALM_V1 */
     _almError = (d && d.success === false && d.error) ? String(d.error) : '';
     _almPadronAl = (d && d.padronAl) ? String(d.padronAl) : '';   /* _ALM_PADRON_V1 */
+    if(window.almCtl) window.almCtl.tras(d);   /* _ALM_CONTROL_V1 */
     _almCacheSet(colaboradores);
   }catch(e){
     if(!cache){
@@ -195,7 +196,8 @@ function _normalizar(c){
     estado: (c.estado || '').toUpperCase(),
     observacion: c.observacion || '',
     empresa: c.empresa || '',
-    enPadron: c.enPadron   /* _ALM_PADRON_V1: false = ya no figura en el padron (cesado o renuncio) */
+    enPadron: c.enPadron,   /* _ALM_PADRON_V1: false = ya no figura en el padron (cesado o renuncio) */
+    novedad: c.novedad || null, proxima: c.proxima || null, hoy: c.hoy || null   /* _ALM_CONTROL_V1 */
   };
 }
 
@@ -240,7 +242,7 @@ function actualizarResumen(){
       if(c.tipoComida === 'DIETA') dieta++; else almuerzo++;
     }else{
       inactivos++;
-      const m = c.estado || 'SIN MOTIVO';
+      const m = c.novedad ? c.novedad.motivo : (c.estado || 'SIN MOTIVO');   /* _ALM_CONTROL_V1 */
       porMotivo[m] = (porMotivo[m]||0)+1;
     }
   });
@@ -308,7 +310,7 @@ function render(){
 
     return '<tr data-dni="'+esc(c.dni)+'">'+
       '<td>'+esc(c.dni)+'</td>'+
-      '<td><div style="font-weight:600">'+esc(c.nombre)+'</div>'+(c.enPadron===false?'<span class="badge" style="background:#fef3c7;color:#92400e;font-size:11px" title="No está en el padrón de trabajadores'+(_almPadronAl?' (actualizado al '+esc(_almPadronAl.split('-').reverse().join('/'))+')':'')+'. Si cesó o renunció, elimínalo de la lista.">⚠️ No figura en el padrón</span>':'')+'</td>'+
+      '<td><div style="font-weight:600">'+esc(c.nombre)+'</div>'+(c.enPadron===false?'<span class="badge" style="background:#fef3c7;color:#92400e;font-size:11px" title="No está en el padrón de trabajadores'+(_almPadronAl?' (actualizado al '+esc(_almPadronAl.split('-').reverse().join('/'))+')':'')+'. Si cesó o renunció, dale de baja.">⚠️ No figura en el padrón</span>':'')+(window.almCtl?window.almCtl.marcas(c):'')+'</td>'+
       '<td>'+esc(c.cargo)+'</td>'+
       '<td>'+esc(c.regimen)+'</td>'+
       '<td>'+(c.empresa?'<span class="badge b-emp">'+esc(c.empresa)+'</span>':'<span style="color:#cbd5e1">—</span>')+'</td>'+
@@ -316,7 +318,7 @@ function render(){
       '<td><select class="tipo-'+(c.tipoComida==='DIETA'?'dieta':'almuerzo')+'" onchange="onTipoChange(\''+esc(c.dni)+'\',this.value)">'+selTipo+'</select></td>'+
       '<td><select class="'+(activo?'estado-activo':'estado-inactivo')+'" onchange="onEstadoChange(\''+esc(c.dni)+'\',this.value)">'+selEstado+'</select><span class="saving"></span></td>'+
       '<td><input type="text" class="obs-input" value="'+esc(c.observacion)+'" placeholder="—" onchange="onObsChange(\''+esc(c.dni)+'\',this.value)"></td>'+
-      '<td style="text-align:center"><button type="button" class="alm-del" title="Eliminar de la lista (cese / renuncia)" onclick="eliminarColaborador(\''+esc(c.dni)+'\')" style="border:1px solid #fecaca;background:#fff1f2;color:#b91c1c;border-radius:8px;padding:4px 8px;cursor:pointer">🗑️</button></td>'+
+      '<td style="text-align:center;white-space:nowrap">'+(window.almCtl?window.almCtl.botones(c):'')+'<button type="button" class="alm-del" title="Dar de baja (cese / renuncia)" onclick="eliminarColaborador(\''+esc(c.dni)+'\')" style="border:1px solid #fecaca;background:#fff1f2;color:#b91c1c;border-radius:8px;padding:4px 8px;cursor:pointer">🗑️</button></td>'+
     '</tr>';
   }).join('');
 }
@@ -324,23 +326,26 @@ function render(){
 /* ─────────── _ALM_ELIMINAR_V1 (17-dic-2026): eliminar de la lista a quien cesó o renunció ───────────
    Se borra en Supabase (con motivo y usuario en la bitácora) y la hoja de respaldo se actualiza sola. */
 let _almPadronAl = '';
+function _almHoyIso(){ const d = new Date(Date.now() - 5 * 3600e3); return d.toISOString().slice(0, 10); }   /* fecha de hoy en Lima */
 function eliminarColaborador(dni){
   const c = colaboradores.find(x => String(x.dni) === String(dni)); if(!c) return;
   let ov = document.getElementById('ovAlmDel');
   if(!ov){ ov = document.createElement('div'); ov.id = 'ovAlmDel'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:3000;padding:16px'; document.body.appendChild(ov); }
   ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:440px;width:100%;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font-family:inherit">'+
-    '<h3 style="margin:0 0 6px;color:#b91c1c">🗑️ Eliminar de la lista de almuerzos</h3>'+
+    '<h3 style="margin:0 0 6px;color:#b91c1c">🗑️ Dar de baja de la lista de almuerzos</h3>'+
     '<div style="font-size:14px;margin-bottom:10px"><b>'+esc(c.nombre)+'</b><br><span style="color:#64748b">DNI '+esc(c.dni)+(c.empresa?' · '+esc(c.empresa):'')+(c.comedor?' · '+esc(c.comedor):'')+'</span>'+
       (c.enPadron===false?'<br><span style="color:#92400e">⚠️ Ya no figura en el padrón de trabajadores.</span>':'')+'</div>'+
     '<label style="font-size:13px;font-weight:600">Motivo</label>'+
-    '<select id="almDelMot" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:4px 0 8px"><option value="">— Elige el motivo —</option><option>CESE</option><option>RENUNCIA VOLUNTARIA</option><option>OTRO</option></select>'+
+    '<select id="almDelMot" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:4px 0 8px"><option value="">— Elige el motivo —</option><option>CESE</option><option>RENUNCIA VOLUNTARIA</option><option>OTRO</option><option value="ERROR DE REGISTRO">ERROR DE REGISTRO (no cuenta como baja)</option></select>'+
     '<input id="almDelOtro" placeholder="Detalle (si es otro motivo)" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;display:none;box-sizing:border-box">'+
-    '<p style="font-size:12px;color:#64748b;margin:10px 0">Se quita de la programación (deja de salir en la lista y en el correo). Los envíos ya hechos no se borran. Si vuelve a trabajar, se agrega de nuevo por DNI.</p>'+
+    '<div id="almDelFechaBox"><label style="font-size:13px;font-weight:600;display:block;margin-top:8px">Fecha de la baja (último día de trabajo)</label>'+
+    '<input type="date" id="almDelFecha" value="'+_almHoyIso()+'" max="'+_almHoyIso()+'" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:4px;box-sizing:border-box"></div>'+
+    '<p style="font-size:12px;color:#64748b;margin:10px 0">Sale de la programación (deja de salir en la lista y en el correo). Su historial de almuerzos se conserva para los indicadores. Si vuelve a trabajar, se agrega de nuevo por DNI.</p>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" id="almDelNo" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Cancelar</button>'+
-    '<button type="button" id="almDelSi" style="padding:8px 14px;border-radius:8px;border:0;background:#dc2626;color:#fff;font-weight:700;cursor:pointer">Eliminar</button></div></div>';
+    '<button type="button" id="almDelSi" style="padding:8px 14px;border-radius:8px;border:0;background:#dc2626;color:#fff;font-weight:700;cursor:pointer">Dar de baja</button></div></div>';
   ov.style.display = 'flex';
   const mot = document.getElementById('almDelMot'), otro = document.getElementById('almDelOtro');
-  mot.onchange = () => { otro.style.display = mot.value === 'OTRO' ? '' : 'none'; };
+  mot.onchange = () => { otro.style.display = mot.value === 'OTRO' ? '' : 'none'; const fb = document.getElementById('almDelFechaBox'); if(fb) fb.style.display = mot.value === 'ERROR DE REGISTRO' ? 'none' : ''; };
   document.getElementById('almDelNo').onclick = () => { ov.style.display = 'none'; };
   document.getElementById('almDelSi').onclick = () => confirmarEliminar(c.dni);
 }
@@ -349,18 +354,20 @@ async function confirmarEliminar(dni){
   let motivo = mot ? mot.value : '';
   if(motivo === 'OTRO') motivo = (otro.value || '').trim() ? 'OTRO: ' + otro.value.trim() : '';
   if(!motivo){ toast('Elige el motivo', true); return; }
-  if(btn){ btn.disabled = true; btn.textContent = 'Eliminando…'; }
+  const fe = document.getElementById('almDelFecha'), fecha = fe ? fe.value : '';   /* _ALM_CONTROL_V1: baja con fecha */
+  if(motivo !== 'ERROR DE REGISTRO' && fecha && fecha > _almHoyIso()){ toast('La fecha de baja no puede ser futura', true); return; }
+  if(btn){ btn.disabled = true; btn.textContent = 'Guardando…'; }
   try{
-    const d = await apiPost({ action:'deleteAlmuerzo', dni: String(dni), motivo: motivo, usuario: USER ? USER.usuario : '' });
+    const d = await apiPost({ action:'deleteAlmuerzo', dni: String(dni), motivo: motivo, fecha: fecha, usuario: USER ? USER.usuario : '' });
     if(!d || !d.success) throw new Error((d && d.error) || 'No se pudo eliminar');
     colaboradores = colaboradores.filter(x => String(x.dni) !== String(dni));
     _almCacheSet(colaboradores);
     const ov = document.getElementById('ovAlmDel'); if(ov) ov.style.display = 'none';
     poblarFiltroComedor(); render();
-    toast('✔ Eliminado de la lista de almuerzos');
+    toast(motivo === 'ERROR DE REGISTRO' ? '✔ Quitado de la lista (error de registro)' : '✔ Dado de baja de la lista de almuerzos');
   }catch(e){
     toast('✗ ' + e.message, true);
-    if(btn){ btn.disabled = false; btn.textContent = 'Eliminar'; }
+    if(btn){ btn.disabled = false; btn.textContent = 'Dar de baja'; }
   }
 }
 
@@ -529,7 +536,7 @@ function descargarExcelAlmuerzos(){
       '<td>'+esc(c.comedor||'')+'</td>'+
       '<td>'+tipo+'</td>'+
       '<td>'+(activo?'ACTIVO':'INACTIVO')+'</td>'+
-      '<td>'+(activo?'':esc(c.estado||''))+'</td>'+                      // Motivo (si inactivo)
+      '<td>'+(activo?'':esc(c.novedad?c.novedad.motivo:(c.estado||'')))+'</td>'+                      // Motivo (si inactivo)
       '<td>'+esc(c.observacion||'')+'</td>'+
       '<td>'+esc(c.empresa||'')+'</td>'+
     '</tr>';
