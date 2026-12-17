@@ -34,7 +34,7 @@
   *{box-sizing:border-box;margin:0;padding:0}
   :root{--az:#0a2463;--az2:#003DA5;--tx:#1e293b;--tx2:#64748b;--bd:#e2e8f0;--bg:#f1f5f9;
         --cap:#ffff00;--capbg:#fefce8;--chk:#00b050;--chkbg:#ecfccb;--ref:#f4b183;--refbg:#ffedd5;
-        --ing:#9dc3e6;--ingbg:#dbeafe;--fer:#94a3b8;--ferbg:#f1f5f9}
+        --ing:#9dc3e6;--ingbg:#dbeafe;--com:#c4b5fd;--combg:#f3e8ff;--fer:#94a3b8;--ferbg:#f1f5f9}
   body{font-family:'Barlow',sans-serif;background:var(--bg);color:var(--tx);font-size:14px}
   .topbar{background:var(--az);color:#fff;display:flex;align-items:center;gap:14px;padding:12px 18px;position:sticky;top:0;z-index:20}
   .topbar a{color:#fff;text-decoration:none;font-size:13px;font-weight:600;opacity:.85;white-space:nowrap}
@@ -67,7 +67,7 @@
   .enl-warn{background:#fffbeb;border:1px solid #fcd34d;color:#92400e}
   .leg{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;font-weight:600;color:#475569}
   .sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid rgba(0,0,0,.15)}
-  .t-cap{background:var(--cap)}.t-chk{background:var(--chk)}.t-ref{background:var(--ref)}.t-ing{background:var(--ing)}.t-fer{background:var(--fer)}
+  .t-cap{background:var(--cap)}.t-chk{background:var(--chk)}.t-ref{background:var(--ref)}.t-ing{background:var(--ing)}.t-com{background:var(--com)}.t-fer{background:var(--fer)}
   /* _PROGETI_COLOR_FILA_V1 (23-nov-2026): el tema corporativo global (tema-corp-global.js) pinta las filas pares de TODAS las
      tablas con un gris claro (!important) y al pasar el mouse; eso tapaba el color de la proyeccion en una semana si y otra no
      (se guardaba bien, pero no se veia: SEM 4, 6, 8...). Aqui el color de la celda manda sobre el rayado y sobre el hover. */
@@ -94,7 +94,7 @@
   .ev{font-size:11px;font-weight:700;border-radius:5px;padding:3px 5px;cursor:pointer;line-height:1.2;border-left:5px solid;color:#1e293b}
   .ev small{display:block;font-weight:600;opacity:.8}
   .ev.cap{background:var(--capbg);border-color:#eab308}.ev.chk{background:var(--chkbg);border-color:#00b050}
-  .ev.ref{background:var(--refbg);border-color:#ea580c}.ev.ing{background:var(--ingbg);border-color:#3b82f6}
+  .ev.ref{background:var(--refbg);border-color:#ea580c}.ev.ing{background:var(--ingbg);border-color:#3b82f6}.ev.com{background:var(--combg);border-color:#7c3aed}
   .ev.ok{opacity:.55;text-decoration:line-through}
   .ferlbl{font-size:11px;font-weight:800;color:#475569;background:#e2e8f0;border-radius:4px;padding:2px 5px;text-align:center}
   /* Cronograma anual (formato PRG-SC-GH-05) */
@@ -241,6 +241,9 @@
         <div><label>Fecha inicio</label><input type="date" id="pIni"></div>
         <div><label>Fecha fin (opcional)</label><input type="date" id="pFin"></div>
       </div>
+      <div id="pAsuntoBox" style="display:none"><label>Asunto del comunicado</label>
+        <input id="pAsunto" maxlength="120" placeholder="Ej: Cambio de horario · Cálculo remunerativo">
+        <div class="hint">📢 El supervisor lo realiza y lo registra <b>escaneando la lista</b> en Capacitaciones del Sistema RR.LL. con el tipo <b>COMUNICADO</b>. No es una capacitación ETI.</div></div>
       <label>Turno</label>
       <select id="pTurno">
         <option value="">Sin turno específico</option>
@@ -270,6 +273,7 @@
         <span><i class="sw t-chk"></i>Check List</span>
         <span><i class="sw t-ref"></i>Reforzamiento</span>
         <span><i class="sw t-ing"></i>Ingresos masivos</span>
+        <span><i class="sw t-com"></i>Comunicado</span>
         <span><i class="sw t-fer"></i>Feriado</span>
       </div>
       <h2 style="margin-top:14px">⏰ Horarios</h2>
@@ -379,7 +383,8 @@ const TIPOS=[
   {v:'CAPACITACIONES ETI',        c:'cap', t:'Capacitación'},
   {v:'EVALUACIONES DE CHECKLIST', c:'chk', t:'Check List'},
   {v:'REFORZAMIENTO',             c:'ref', t:'Reforzamiento'},
-  {v:'INGRESOS MASIVOS',          c:'ing', t:'Ingresos masivos'}
+  {v:'INGRESOS MASIVOS',          c:'ing', t:'Ingresos masivos'},
+  {v:'COMUNICADOS',               c:'com', t:'Comunicado'}   /* _ETI_COMUNICADOS_V1 (16-dic-2026): cambio de horario, calculo remunerativo, etc. Se registra ESCANEANDO en Capacitaciones del Sistema RR.LL. (tipo COMUNICADO), no es capacitacion ETI */
 ];
 const tipoDe=v=>TIPOS.find(t=>t.v===v)||{v,c:'ing',t:v||'—'};
 const TURNOS={'01':'8:30–10:00','02':'11:00–12:30','03':'1:00–2:30'};
@@ -673,7 +678,7 @@ function renderMes(){
       +(fer?'<div class="ferlbl">Feriado</div>':'')
       +(!out&&!fer?fantasmasDe(s,d):'')   /* _PROGETI_V2: proyectado sin fecha */
       +evs.map(x=>{const t=tipoDe(x.p.tema),e=estadoDe(x.p);
-        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+' · '+x.p.sector+' · '+x.p.supervisor)}">${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
+        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+(x.p.asunto?' ('+x.p.asunto+')':'')+' · '+x.p.sector+' · '+x.p.supervisor)}">${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
       +(!out&&!fer?`<button type="button" class="add noprint" data-add="${s}" title="Programar en este día">+</button>`:'')
       +'</div>';
   }
@@ -689,7 +694,7 @@ function renderLista(){
    +l.map(p=>{const t=tipoDe(p.tema),e=estadoDe(p),f=fechasDe(p),en=enlaceDe(p.supervisor);
      return `<tr><td>${f.map(dmy).join('<br>')}</td><td>${esc(empresaDe(p.sector)||'—')}<br><b>${esc(colLbl(normSect(p.sector)))}</b></td>
        <td>${esc(p.supervisor)}${en.cap===false?'<br><small style="color:#b45309">⚠️ sin cuenta enlazada</small>':''}</td>
-       <td><i class="sw t-${t.c}"></i>${esc(t.t)}</td><td>${p.turno?'T'+p.turno:'—'}</td>
+       <td><i class="sw t-${t.c}"></i>${esc(t.t)}${p.asunto?'<br><small>'+esc(p.asunto)+'</small>':''}</td><td>${p.turno?'T'+p.turno:'—'}</td>
        <td><span class="bdg ${e.c}">${e.t}</span>${p.vecesReprogramada?`<br><small>🔄 x${p.vecesReprogramada}</small>`:''}</td>
        <td><small>${p.origen==='SISTEMA_RRLL'?'Sistema RR.LL.':'Capacitaciones ETI'}</small></td>
        <td><button class="btn bs" style="padding:4px 8px" data-id="${p.id}">Ver</button></td></tr>`;}).join('');
@@ -718,6 +723,7 @@ function verDetalle(id){
   const t=tipoDe(p.tema),e=estadoDe(p),f=fechasDe(p);
   const puedeAnular=p.origen==='SISTEMA_RRLL'&&p.estado!=='ejecutada'&&!(p.fechasEjecutadas||[]).length&&!p.registroId;
   $('mBox').innerHTML=`<h3><i class="sw t-${t.c}"></i>${esc(t.t)}</h3>
+   ${p.asunto?`<div class="kv"><b>Asunto:</b> ${esc(p.asunto)}</div>`:''}
    <div class="kv"><b>Sector:</b> ${esc(p.sector)} (${esc(empresaDe(p.sector)||'—')})</div>
    <div class="kv"><b>Supervisor:</b> ${esc(p.supervisor)}</div>
    <div class="kv"><b>Fechas:</b> ${f.map(x=>dmy(x)+' (SEM '+pad(semanaETI(x).w)+')').join(', ')}</div>
@@ -808,7 +814,7 @@ $('btnExtra').addEventListener('click',()=>{const f=$('pExtra').value;if(!f)retu
   if(sel.includes(f))return toast('⚠️ Esa fecha ya está');
   if(!esHabil(dt(f))&&!confirm('Esa fecha es domingo/feriado/no hábil. ¿Agregarla igual?'))return;
   sel.push(f);sel.sort();$('pExtra').value='';chips();});
-function onSup(){const v=$('pSup').value;$('pEnlace').innerHTML=v?htmlEnlace(v.split('|')[0],$('pTema').value):'';avisoDup();}
+function onSup(){$('pAsuntoBox').style.display=$('pTema').value==='COMUNICADOS'?'':'none';const v=$('pSup').value;$('pEnlace').innerHTML=v?htmlEnlace(v.split('|')[0],$('pTema').value):'';avisoDup();}
 $('pSup').addEventListener('change',onSup);
 $('pTema').addEventListener('change',onSup);
 function avisoDup(){
@@ -818,18 +824,19 @@ function avisoDup(){
     if(ch.length)m='⚠️ Ya existe '+tipoDe(tm).t+' para este sector en: '+[...new Set(ch.flatMap(p=>fechasDe(p).filter(f=>sel.includes(f))))].map(dmy).join(', ');}
   $('pAviso').textContent=m;
 }
-function limpiar(){['pSup','pTema','pIni','pFin','pTurno','pObs','pExtra'].forEach(i=>$(i).value='');sel=[];chips();onSup();}
+function limpiar(){['pSup','pTema','pIni','pFin','pTurno','pObs','pExtra','pAsunto'].forEach(i=>$(i).value='');sel=[];chips();onSup();}
 $('btnLimpiar').addEventListener('click',limpiar);
 $('btnGuardar').addEventListener('click',async()=>{
   const v=$('pSup').value,tema=$('pTema').value;
   if(!v||!tema||!sel.length)return toast('Completa supervisor, tipo y al menos una fecha');
+  if(tema==='COMUNICADOS'&&!$('pAsunto').value.trim()){$('pAsunto').focus();return toast('📢 Escribe el asunto del comunicado');}
   if($('pAviso').textContent&&!confirm('Hay fechas que ya están programadas para este sector y tipo. ¿Guardar de todas formas?'))return;
   const [supervisor,sector]=v.split('|'); const fechas=[...sel].sort();
   const en=enlaceDe(supervisor);
   const btn=$('btnGuardar'); btn.disabled=true;
   try{
-    await crearProgramacion({supervisor,sector,tema,fechas,turno:$('pTurno').value||'',obs:$('pObs').value.trim()});   /* _PROGETI_V2: misma alta, una sola funcion */
-    const dest=['Capacitaciones ETI'+(en.cap===false?' (⚠️ sin cuenta enlazada: no le saldrá en Mi Panel)':'')];
+    await crearProgramacion({supervisor,sector,tema,fechas,turno:$('pTurno').value||'',obs:$('pObs').value.trim(),asunto:tema==='COMUNICADOS'?$('pAsunto').value.trim():''});   /* _PROGETI_V2: misma alta, una sola funcion */
+    const dest=[(tema==='COMUNICADOS'?'Comunicado · Mi Panel':'Capacitaciones ETI')+(en.cap===false?' (⚠️ sin cuenta enlazada: no le saldrá en Mi Panel)':'')];
     if(tema==='EVALUACIONES DE CHECKLIST')dest.push('Evaluaciones ETI');
     toast(`📅 Programado ${fechas.length} día(s) · ${colLbl(normSect(sector))} → ${dest.join(' + ')}`,6000);
     const d=dt(fechas[0]); mAnio=d.getFullYear(); mMes=d.getMonth(); limpiar(); render();
@@ -854,7 +861,8 @@ async function crearProgramacion(o){
     creadoPor:USER.nombre||USER.usuario||'', creadoEn:new Date().toISOString(),
     /* —— campos nuevos (opcionales, los ETI los ignoran) —— */
     empresa:empresaDe(o.sector), turno:o.turno||'', anio:+fechas[0].slice(0,4),
-    semanas:[...new Set(fechas.map(f=>semanaETI(f).w))], origen:'SISTEMA_RRLL', creadoPorUsuario:USER.usuario||''
+    semanas:[...new Set(fechas.map(f=>semanaETI(f).w))], origen:'SISTEMA_RRLL', creadoPorUsuario:USER.usuario||'',
+    ...(o.asunto?{asunto:o.asunto}:{})   /* _ETI_COMUNICADOS_V1 */
   });
 }
 /* ¿esa celda (sector, semana, tipo) ya tiene programacion con fecha? */
@@ -1000,7 +1008,7 @@ render();
 </script>
 <script src="../js/actualizar.js?v=3"></script>  <!-- _ACTUALIZAR_V3 (15-oct): aviso y actualizacion automatica (unico) -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
-<script src="../js/eti-informes-acceso-v1.js?v=13"></script>  <!-- _ETI_INFORMES_ACCESO_V1 (10-nov): boton "Informes ETI" (Centro de informes, Expediente de auditoria, Cierre de ciclo en Evaluaciones ETI) -->
+<script src="../js/eti-informes-acceso-v1.js?v=14"></script>  <!-- _ETI_INFORMES_ACCESO_V1 (10-nov): boton "Informes ETI" (Centro de informes, Expediente de auditoria, Cierre de ciclo en Evaluaciones ETI) -->
 <script type="module" src="../js/progeti-espejo-supabase-v1.js?v=2"></script>  <!-- _PROGETI_ESPEJO_V1 (10-nov): copia a Supabase las programaciones de esta pagina (Firestore sigue siendo la fuente; apagar: localStorage.progeti_espejo=off) -->
 </body>
 </html>

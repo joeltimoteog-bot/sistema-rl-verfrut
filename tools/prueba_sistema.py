@@ -1004,7 +1004,7 @@ with sync_playwright() as pw:
         } finally { window.fetch = f0; try { document.getElementById('ac3Ov').classList.remove('on'); } catch (e) {} } }""")
     ok('Acceso a Módulos: debajo de Inventario aparecen sus 7 partes (Recepción, Armar, Entrega del día, Reporte, Justificar el saldo, Configuración y Actividad), apagadas mientras no se marquen; al marcar Armar y guardar se envían las 7 casillas (solo Armar en sí)',
        r.get('seis') == 'inv_recepcion,inv_armar,inv_entrega,inv_reporte,inv_cierre,inv_config,inv_actividad' and r.get('antes') == 'false,false,false,false,false,false,false' and 'Armar' in r.get('armar', '') and 'Configuración' in r.get('config', '') and 'Actividad' in r.get('actividad', '')
-       and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false,inv_actividad:false' and bool(r.get('objetivo')), json.dumps(r, ensure_ascii=False)[:600])
+       and r.get('env') == 'inv_recepcion:false,inv_armar:true,inv_entrega:false,inv_reporte:false,inv_cierre:false,inv_config:false,inv_actividad:false' and bool(r.get('objetivo')), json.dumps({k: r[k] for k in r if k not in ("kp",)}, ensure_ascii=False)[:900])
     ok('Acceso a Módulos: debajo de Acumulación de Horas aparecen sus 6 partes (Registrar, Resumen Individual, Resumen General, Aprobaciones, Por Usuario, Config) marcadas "solo quita", y se guardan con el resto (_SUBCASILLAS_V1)',
        r.get('hr') == 'hr_registrar,hr_individual,hr_general,hr_aprobaciones,hr_usuarios,hr_config' and 'Resumen General' in r.get('hrEt', '') and 'solo quita' in r.get('hrEt', '') and r.get('hrEnv') == 'boolean,boolean,boolean', json.dumps({k: r.get(k) for k in ('hr', 'hrEt', 'hrEnv')}, ensure_ascii=False))
     # _SIN_GOOGLE_ESCRITURAS_V1 (07-dic-2026): con Supabase caido el horario ya NO se guarda por Google
@@ -1451,7 +1451,8 @@ with sync_playwright() as pw:
         'progs': [{'id': 'p1', 'supervisor': 'POOL TAMAYO', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'CAPACITACIONES ETI', 'estado': 'ejecutada', 'fechas': ['2026-11-02', '2026-11-04'], 'cierre': 'informe', 'informe_id': 'CI1', 'registros': 2, 'reprog': 1},
                   {'id': 'p2', 'supervisor': 'Pool Tamayo', 'sector': 'El Papayo', 'empresa': 'RAPEL', 'tema': 'EVALUACIONES DE CHECKLIST', 'estado': 'ejecutada', 'fechas': ['2026-11-10'], 'registros': 0, 'reprog': 0},
                   {'id': 'p3', 'supervisor': 'Pool Tamayo', 'sector': 'LIMONES', 'empresa': 'RAPEL', 'tema': 'REFORZAMIENTO', 'estado': 'pendiente', 'fechas': ['2026-01-05'], 'registros': 0, 'reprog': 0},
-                  {'id': 'p4', 'supervisor': 'Oscar Olmos', 'sector': 'BOMAREA', 'empresa': 'BOMAREA', 'tema': 'CAPACITACIONES ETI', 'estado': 'pendiente', 'fechas': ['2026-12-01'], 'registros': 0, 'reprog': 0}],
+                  {'id': 'p4', 'supervisor': 'Oscar Olmos', 'sector': 'BOMAREA', 'empresa': 'BOMAREA', 'tema': 'CAPACITACIONES ETI', 'estado': 'pendiente', 'fechas': ['2026-12-01'], 'registros': 0, 'reprog': 0},
+                  {'id': 'p5', 'supervisor': 'Pool Tamayo', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'COMUNICADOS', 'asunto': 'Cambio de horario', 'estado': 'ejecutada', 'cierre': 'sin_informe', 'exigible': 'false', 'fechas': ['2026-11-12'], 'registros': 1, 'reprog': 0}],
         'informes': [{'id': 'CI1', 'origen': 'cap', 'usuario': 'psup', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'BUENAS PRACTICAS SOCIALES', 'docx': 'https://x/ci1.docx', 'fechas': ['2026-11-03'], 'finf': '2026-11-05'},
                      {'id': 'CI2', 'origen': 'cap', 'usuario': 'psup', 'sector': 'EL PAPAYO', 'empresa': 'RAPEL', 'tema': 'CAMBIO DE HORARIO', 'docx': '', 'fechas': ['2026-11-20']}]}
     VPS = """async () => { await new Promise((ok, no) => { const e = document.createElement('script'); e.src = '../js/progeti-por-supervisor-v1.js?v=1'; e.onload = ok; e.onerror = no; document.head.appendChild(e); });
@@ -1462,14 +1463,25 @@ with sync_playwright() as pw:
         fila && fila.click(); await new Promise(r => setTimeout(r, 200));
         const words = [...document.querySelectorAll('#esupOv a.w')].map(a => a.getAttribute('href'));
         const pend = /Pendiente/i.test((document.querySelector('#esupOv tr.det') || {}).innerText || '');
+        const det = (document.querySelector('#esupOv tr.det') || {}).innerText || '';
         const se = document.querySelector('#esupOv [data-f=sede]'); se.value = 'OLMOS'; se.onchange(); await new Promise(r => setTimeout(r, 100));
         const solo = [...document.querySelectorAll('#esupOv tr.sup td:first-child')].map(t => t.innerText.trim());
-        return { kp, sups, celdas, words, pend, solo }; }"""
+        return { kp, sups, celdas, words, pend, solo, asunto: /Cambio de horario/.test(det), noAplica: /No aplica/i.test(det) }; }"""
     r, ex, ped = pagina_con('preaviso.html', 'jtimoteo', {'navPreaviso': True}, VPS)
     ok('Programación ETI · Informes por supervisor: tarjetas por tipo, supervisor → sector con ejecutadas/programadas e informes, detalle con Word y filtro de sede (_ETI_POR_SUP_V1)',
        r['sups'] == ['👤 Oscar Olmos', '👤 Pool Tamayo'] and 'Programadas' in r['kp'] and r['celdas'][1:3] == ['1/1', '📄 1'] and r['celdas'][3].startswith('1/1') and 'https://x/ci1.docx' in r['words']
-       and r['celdas'][-1] == '📄 1' and r['pend'] and r['solo'] == ['👤 Oscar Olmos'] and not ex, json.dumps(r, ensure_ascii=False)[:600] + ' | ' + '; '.join(ex[:2]))
+       and r['celdas'][-1] == '📄 1' and r['celdas'][-2] == '1/1' and len(r['celdas']) == 9 and 'Comunicado' in r['kp'] and r['asunto'] and r['noAplica']
+       and r['pend'] and r['solo'] == ['👤 Oscar Olmos'] and not ex, json.dumps({k: r[k] for k in r if k not in ("kp",)}, ensure_ascii=False)[:900] + ' | ' + '; '.join(ex[:2]))
     ETIPS['resp'] = None
+    VCOM = """() => { const cb = document.querySelector('#capTipoGroup input[value="COMUNICADO"]'); let msg = '';
+        const mf = window.mostrarFeedback; window.mostrarFeedback = (t, m) => { msg = m; };
+        document.querySelectorAll('#capTipoGroup input').forEach(x => { x.checked = false; }); if (cb) cb.checked = true;
+        try { irPaso2(); } catch (e) { msg = 'EXC ' + e.message; } const solo = msg;
+        const pc = document.querySelector('#capTipoGroup input[value="PAUTA-CHARLA"]'); if (pc) pc.checked = true; msg = ''; try { irPaso2(); } catch (e) { msg = 'EXC ' + e.message; }
+        window.mostrarFeedback = mf; return { existe: !!cb, solo, conFormato: msg, ed: (typeof _CAP_TIPOS_ED !== 'undefined') && _CAP_TIPOS_ED.indexOf('COMUNICADO') >= 0 }; }"""
+    r, ex, ped = pagina_con('capacitaciones.html', 'jtimoteo', {'navCapacitaciones': True}, VCOM)
+    ok('Capacitaciones: tipo 📢 COMUNICADO para los comunicados programados; si solo se marca COMUNICADO pide también el tipo del formato R-SC-01 (_ETI_COMUNICADOS_V1)',
+       r['existe'] and r['ed'] and 'TIPO DEL FORMATO' in r['solo'] and 'TIPO DEL FORMATO' not in r['conFormato'] and 'EXC' not in r['solo'] + r['conFormato'] and not ex, json.dumps(r, ensure_ascii=False)[:500] + ' | ' + '; '.join(ex[:2]))
     r, ex, ped = pagina_con('preaviso.html', 'cviviana', {'navPreaviso': True}, VTAB)
     r2, ex2, ped2 = pagina_con('almuerzos.html', 'cviviana', {'navAlmuerzos': True}, VTAB)
     ok('Preavisos y Almuerzos: sin casillas guardadas todo sigue como hoy (las dos pestañas y su lista)',
@@ -1831,7 +1843,7 @@ with sync_playwright() as pw:
     ok('Capacitaciones: antes de guardar compara solo con las del mismo día y MISMO tema (sin importar tildes ni mayúsculas) y cuenta las personas repetidas',
        r['hall'] == 'CAP-C:2,CAP-A:3' and r['idsPedidos'] == 'CAP-C+CAP-A', json.dumps(r, ensure_ascii=False)[:500])
     ok('Capacitaciones: el aviso de nómina repetida dice cuántas personas y en cuál capacitación; al cancelar NO se guarda, al aceptar sí continúa',
-       r['cancela'] is False and '30/09/2026' in r['msg'] and '2 de 5' in r['msg'] and '3 de 5' in r['msg'] and 'COMEDOR' in r['msg'] and '(5 asistentes' in r['msg'] and r['gNo'] and not r['guardoAlCancelar'] and r['acepta'] is True, json.dumps(r, ensure_ascii=False)[:600])
+       r['cancela'] is False and '30/09/2026' in r['msg'] and '2 de 5' in r['msg'] and '3 de 5' in r['msg'] and 'COMEDOR' in r['msg'] and '(5 asistentes' in r['msg'] and r['gNo'] and not r['guardoAlCancelar'] and r['acepta'] is True, json.dumps({k: r[k] for k in r if k not in ("kp",)}, ensure_ascii=False)[:900])
     ok('Capacitaciones: con tema diferente no hay aviso (misma gente, otro tema = válido); si la consulta falla o está apagado, se guarda sin aviso',
        r['otroTema'] is True and r['pOtro'] == '0|0' and r['caido'] is True and r['viejo'] is True and r['pFalla'] == 0 and r['apagado'] is True and r['pedApagado'] == 0, json.dumps(r, ensure_ascii=False)[:500])
     ok('Capacitaciones sin errores de JavaScript', not errores, '; '.join(errores[:4]))

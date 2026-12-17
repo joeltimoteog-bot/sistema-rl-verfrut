@@ -12,7 +12,8 @@
   var TIPOS = [
     { k: 'cap', tema: 'CAPACITACIONES ETI', t: 'Capacitación', ic: '📘', col: '#ca8a04', bg: '#fefce8' },
     { k: 'chk', tema: 'EVALUACIONES DE CHECKLIST', t: 'Check List', ic: '📗', col: '#15803d', bg: '#ecfccb' },
-    { k: 'ref', tema: 'REFORZAMIENTO', t: 'Reforzamiento', ic: '📙', col: '#c2410c', bg: '#ffedd5' }
+    { k: 'ref', tema: 'REFORZAMIENTO', t: 'Reforzamiento', ic: '📙', col: '#c2410c', bg: '#ffedd5' },
+    { k: 'com', tema: 'COMUNICADOS', t: 'Comunicado', ic: '📢', col: '#7c3aed', bg: '#f3e8ff', sinInf: true }   /* _ETI_COMUNICADOS_V1: sin informe; se cumple con el escaneo */
   ];
   var MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
   var RE_OLMOS = /OLMOS|BOMAREA|PIRONA|MOSQUETA|HEFEI|LEFKADA/;
@@ -62,8 +63,8 @@
         informe = inf.filter(function (i) { return i.origen === 'eval' && nn(i.sector) === nn(p.sector) && i.fechas.some(function (f) { return f >= ini && f <= masDias(fin, 7); }); })[0] || null;
       } else if (p.informe_id) informe = porId[p.informe_id] || { id: p.informe_id, docx: '', k: T.k };
       if (informe && informe.usado !== undefined) informe.usado = true;
-      var exigible = p.exigible !== 'false' && !tarde;
-      return { id: p.id, k: T.k, sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
+      var exigible = p.exigible !== 'false' && !tarde && !T.sinInf;
+      return { id: p.id, k: T.k, asunto: p.asunto || '', sup: p.supervisor || '—', sector: p.sector || '—', empresa: p.empresa || '', sede: sedeDe(p), ini: ini, fin: fin, fechas: fs,
         est: est, registros: p.registros || 0, reprog: Number(p.reprog) || 0, informe: informe, pendInf: (est === 'ejec') && !informe && exigible };
     }).filter(Boolean);
     inf.forEach(function (i) { i.sede = sedeDe(i); });
@@ -79,7 +80,7 @@
     '#esupOv .fil{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid #e2e8f0;background:#f8fafc;align-items:center}' +
     '#esupOv select,#esupOv input{border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;font-size:13px;background:#fff}' +
     '#esupOv .ley{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;font-size:12px}#esupOv .ley span{padding:3px 8px;border-radius:20px;font-weight:600}' +
-    '#esupOv .kp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 18px}' +
+    '#esupOv .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:14px 18px}' +
     '#esupOv .kc{border-radius:12px;padding:10px 12px;border:1px solid #e2e8f0}#esupOv .kc b{font-size:14px}#esupOv .kc .n{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:#475569}#esupOv .kc .n i{font-style:normal;font-weight:800;font-size:18px;color:#0f172a;display:block}' +
     '#esupOv .tw{padding:0 18px 18px;overflow:auto}#esupOv table{width:100%;border-collapse:collapse;font-size:13px}' +
     '#esupOv th{position:sticky;top:0;background:#0a2463;color:#fff;padding:7px 6px;font-weight:600;font-size:12px}#esupOv td{padding:7px 6px;border-bottom:1px solid #eef2f7;text-align:center}' +
@@ -88,7 +89,7 @@
     '#esupOv .ok{background:#dcfce7;color:#166534}#esupOv .am{background:#fef3c7;color:#92400e}#esupOv .rj{background:#fee2e2;color:#991b1b}#esupOv .az{background:#dbeafe;color:#1e40af}#esupOv .gr{background:#f1f5f9;color:#475569}' +
     '#esupOv .det td{background:#fcfcfd;text-align:left}#esupOv .det table{font-size:12.5px;margin:4px 0 8px}#esupOv .det th{background:#e2e8f0;color:#0f172a;position:static}' +
     '#esupOv a.w{color:#1d4ed8;font-weight:700;text-decoration:none}#esupOv .vac{padding:30px;text-align:center;color:#64748b}' +
-    '@media(max-width:760px){#esupOv .kp{grid-template-columns:1fr}}';
+    '@media(max-width:1000px){#esupOv .kp{grid-template-columns:1fr 1fr}}@media(max-width:600px){#esupOv .kp{grid-template-columns:1fr}}';
 
   var ESTADOS = { ejec: ['Ejecutada', 'ok'], tarde: ['Con retraso', 'am'], venc: ['Vencida', 'rj'], curso: ['En curso', 'az'], prox: ['Próxima', 'gr'] };
   function filtrar(lista, esInf) {
@@ -111,22 +112,22 @@
     var kp = TIPOS.map(function (t) { var e = tot[t.k], hechas = e.ejec + e.tarde;
       return '<div class="kc" style="background:' + t.bg + ';border-color:' + t.col + '55"><b style="color:' + t.col + '">' + t.ic + ' ' + t.t + '</b><div class="n">' +
         '<span><i>' + e.prog + '</i>Programadas</span><span><i>' + hechas + '</i>Ejecutadas' + (e.tarde ? ' (' + e.tarde + ' con retraso)' : '') + '</span>' +
-        '<span><i>' + e.inf + '</i>Informes emitidos</span><span><i style="color:' + (e.pend ? '#b45309' : '#0f172a') + '">' + e.pend + '</i>Informe pendiente</span>' +
+        (t.sinInf ? '<span style="align-self:end">Sin informe: se cumple con el escaneo</span>' : '<span><i>' + e.inf + '</i>Informes emitidos</span><span><i style="color:' + (e.pend ? '#b45309' : '#0f172a') + '">' + e.pend + '</i>Informe pendiente</span>') +
         '<span><i style="color:' + (e.venc ? '#b91c1c' : '#0f172a') + '">' + e.venc + '</i>Vencidas</span></div></div>'; }).join('');
     var celdas = function (t) { return TIPOS.map(function (x) { var e = t[x.k], h = e.ejec + e.tarde;
       return '<td title="Ejecutadas / programadas">' + (e.prog ? h + '/' + e.prog : '—') + (e.venc ? ' <span class="pill rj">' + e.venc + ' venc.</span>' : '') + '</td>' +
-        '<td>' + (e.inf ? '📄 ' + e.inf : '—') + (e.pend ? ' <span class="pill am">' + e.pend + ' pend.</span>' : '') + '</td>'; }).join('') +
+        (x.sinInf ? '' : '<td>' + (e.inf ? '📄 ' + e.inf : '—') + (e.pend ? ' <span class="pill am">' + e.pend + ' pend.</span>' : '') + '</td>'); }).join('') +
       '<td>' + (t.otro.inf ? '📄 ' + t.otro.inf : '—') + '</td>'; };
     var filas = Object.keys(G).sort().map(function (ks) {
       var s = G[ks], out = '<tr class="sup"><td class="l">👤 ' + esc(s.sup) + '</td>' + celdas(s.t) + '</tr>';
       Object.keys(s.sec).sort().forEach(function (kc) {
         var c = s.sec[kc], id = ks + '|' + kc, ab = !!S.abiertos[id];
         out += '<tr class="sec" data-ab="' + esc(id) + '"><td class="l">' + (ab ? '▾' : '▸') + ' 📍 ' + esc(c.sector) + '</td>' + celdas(c.t) + '</tr>';
-        if (ab) out += '<tr class="det"><td colspan="8">' + detalle(c) + '</td></tr>';
+        if (ab) out += '<tr class="det"><td colspan="' + (2 + TIPOS.length * 2 - TIPOS.filter(function (t) { return t.sinInf; }).length) + '">' + detalle(c) + '</td></tr>';
       });
       return out;
     }).join('');
-    var cab = '<tr><th class="l" style="text-align:left">Supervisor / sector</th>' + TIPOS.map(function (t) { return '<th>' + t.ic + ' ' + t.t + '<br><small>ejec./prog.</small></th><th>' + t.ic + ' Informes</th>'; }).join('') + '<th>📄 Otros temas<br><small>informes</small></th></tr>';
+    var cab = '<tr><th class="l" style="text-align:left">Supervisor / sector</th>' + TIPOS.map(function (t) { return '<th>' + t.ic + ' ' + t.t + '<br><small>ejec./prog.</small></th>' + (t.sinInf ? '' : '<th>' + t.ic + ' Informes</th>'); }).join('') + '<th>📄 Otros temas<br><small>informes</small></th></tr>';
     OV.querySelector('.kp').innerHTML = kp;
     OV.querySelector('.tw').innerHTML = filas ? '<table><thead>' + cab + '</thead><tbody>' + filas + '</tbody></table>' +
       '<p style="font-size:12px;color:#64748b;margin:10px 0 0">Clic en un sector para ver cada programación y abrir sus informes. "Informe pendiente": se ejecutó y aún no tiene informe. "Otros temas": informes de capacitaciones que no son ETI (por ejemplo cambio de horario).</p>'
@@ -139,8 +140,8 @@
     var h = '';
     if (ps.length) h += '<table><thead><tr><th>Tipo</th><th>Fechas programadas</th><th>Estado</th><th>Días con registro</th><th>Reprog.</th><th>Informe</th></tr></thead><tbody>' + ps.map(function (p) {
       var T = TIPOS.filter(function (t) { return t.k === p.k; })[0], E = ESTADOS[p.est];
-      var infTxt = p.informe ? '<span class="pill ok">Emitido</span> ' + wordDe(p.informe) : p.pendInf ? '<span class="pill am">Pendiente</span>' : '<span class="pill gr">—</span>';
-      return '<tr><td><span class="pill" style="background:' + T.bg + ';color:' + T.col + '">' + T.ic + ' ' + T.t + '</span></td><td>' + p.fechas.map(dmy).join(', ') + '</td>' +
+      var infTxt = T.sinInf ? '<span class="pill gr">No aplica</span>' : p.informe ? '<span class="pill ok">Emitido</span> ' + wordDe(p.informe) : p.pendInf ? '<span class="pill am">Pendiente</span>' : '<span class="pill gr">—</span>';
+      return '<tr><td><span class="pill" style="background:' + T.bg + ';color:' + T.col + '">' + T.ic + ' ' + T.t + '</span>' + (p.asunto ? '<br><small>' + esc(p.asunto) + '</small>' : '') + '</td><td>' + p.fechas.map(dmy).join(', ') + '</td>' +
         '<td><span class="pill ' + E[1] + '">' + E[0] + '</span></td><td>' + (p.k === 'chk' ? '—' : p.registros) + '</td><td>' + (p.reprog || '—') + '</td><td>' + infTxt + '</td></tr>';
     }).join('') + '</tbody></table>';
     if (c.inf.length) h += '<b style="font-size:12.5px">Informes emitidos en este sector (' + c.inf.length + ')</b><table><thead><tr><th>Tipo</th><th>Tema</th><th>Fechas</th><th>Emitido</th><th>Archivo</th></tr></thead><tbody>' +

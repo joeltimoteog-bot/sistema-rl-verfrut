@@ -78557,6 +78557,8 @@ var require_eti = __commonJS({
     /* _ETI_RANGO_V1 (05-dic-2026): un informe INF-SC-GH-03 o un cambio de programacion recalcula al instante el cierre por rango
        (eti.recalcular_rangos, en la base). Si falla o aun no existe, el guardado ya quedo hecho y la tarea de cada 10 min lo repite. */
     if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && ops.some(o => o && (o.col === 'informes_cap' || o.col === 'programaciones_eti'))) { try { await cli.query('SELECT eti.recalcular_rangos()'); } catch (e) { try { console.warn('[eti-rango] ' + e.message); } catch (x) {} } }
+    /* _ETI_COMUNICADOS_V1 (16-dic-2026): un comunicado programado o reprogramado se recalcula al instante (si la funcion aun no existe en la base, no pasa nada: la tarea de cada 10 min lo hace) */
+    if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && ops.some(o => o && o.col === 'programaciones_eti')) { try { await cli.query('SELECT eti.recalcular_comunicados()'); } catch (e) { try { console.warn('[eti-comunicados] ' + e.message); } catch (x) {} } }
         return { success: true, aplicadas: ops.length, omitidas };
       } catch (e) {
         try {
@@ -78714,11 +78716,11 @@ var require_eti = __commonJS({
       }
       const vP = [anio];
       let qP = `SELECT id, datos->>'supervisor' AS supervisor, datos->>'sector' AS sector, datos->>'empresa' AS empresa, datos->>'sede' AS sede,
-          upper(btrim(coalesce(datos->>'tema', ''))) AS tema, datos->>'estado' AS estado, datos->'fechas' AS fechas, datos->>'fechaProgramada' AS fp, datos->>'fechaFin' AS ff,
+          upper(btrim(coalesce(datos->>'tema', ''))) AS tema, datos->>'estado' AS estado, datos->>'asunto' AS asunto, datos->'fechas' AS fechas, datos->>'fechaProgramada' AS fp, datos->>'fechaFin' AS ff,
           datos->'cierreRango'->>'tipo' AS cierre, datos->'cierreRango'->>'informeId' AS informe_id, datos->'cierreRango'->>'informeExigible' AS exigible,
           coalesce((datos->'cierreRango'->>'registros')::int, 0) AS registros, CASE WHEN jsonb_typeof(datos->'reprogramaciones') = 'array' THEN jsonb_array_length(datos->'reprogramaciones') ELSE 0 END AS reprog
         FROM eti.programaciones_eti
-        WHERE upper(btrim(coalesce(datos->>'tema', ''))) IN ('CAPACITACIONES ETI', 'EVALUACIONES DE CHECKLIST', 'REFORZAMIENTO')
+        WHERE upper(btrim(coalesce(datos->>'tema', ''))) IN ('CAPACITACIONES ETI', 'EVALUACIONES DE CHECKLIST', 'REFORZAMIENTO', 'COMUNICADOS')
           AND (coalesce(datos->>'fechaProgramada', '') LIKE $1 || '%' OR coalesce(datos->>'fechaFin', '') LIKE $1 || '%'
                OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(datos->'fechas') = 'array' THEN datos->'fechas' ELSE '[]'::jsonb END) f WHERE f LIKE $1 || '%'))`;
       if (!todo) { vP.push(miNombre || "\u0000"); qP += ` AND eti._rg_nn(datos->>'supervisor') = eti._rg_nn($${vP.length})`; }

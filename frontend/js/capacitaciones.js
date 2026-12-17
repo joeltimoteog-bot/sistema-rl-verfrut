@@ -536,7 +536,7 @@ function _capPuedeEditar(c) {
     return String(c.creadaPor || '').toLowerCase().trim() === String((USER && USER.usuario) || '').toLowerCase().trim();
   } catch (e) { return false; }
 }
-var _CAP_TIPOS_ED = ['INDUCCIÓN', 'PAUTA-CHARLA', 'CAPACITACIÓN', 'ENTRENAMIENTO', 'SIMULACRO'];
+var _CAP_TIPOS_ED = ['INDUCCIÓN', 'PAUTA-CHARLA', 'CAPACITACIÓN', 'ENTRENAMIENTO', 'SIMULACRO', 'COMUNICADO'];   /* _ETI_COMUNICADOS_V1: COMUNICADO no sale en el R-SC-01 */
 var _CAP_CAMPOS_ED = [   /* [clave, etiqueta, tipo de input] */
   ['tema', 'Tema', 'text'], ['fuente', 'Fuente', 'text'], ['area', 'Área', 'text'], ['fundo', 'Zona (fundo)', 'text'],
   ['lugar', 'Lugar', 'text'], ['labor', 'Labor', 'text'], ['servicio', 'Servicio o contratista', 'text'],
@@ -931,6 +931,7 @@ function irPaso2() {
   if (!empresa)      faltan.push('EMPRESA');
   if (!fecha)        faltan.push('FECHA');
   if (!tipos.length) faltan.push('TIPO DE ACTIVIDAD');
+  else if (tipos.every(t => t === 'COMUNICADO')) faltan.push('TIPO DEL FORMATO (además de COMUNICADO marca, por ejemplo, PAUTA-CHARLA)');   /* _ETI_COMUNICADOS_V1 */
   if (!tema)         faltan.push('TEMA');
   if (!lugar)        faltan.push('LUGAR');
   if (!v('capFundo').trim()) faltan.push('FUNDO');   /* _FUNDO_CAP_V1 */
