@@ -1964,6 +1964,59 @@ with sync_playwright() as pw:
     ok('Inventario: las pestañas quedan a la vista al bajar la página (justo debajo de la barra azul, se pueden pulsar) y al cambiar de pestaña vuelve arriba',
        fj.get('pos') == 'sticky' and fj.get('y0', 0) >= 1000 and fj.get('barra') == 0 and fj.get('tabs') == fj.get('alto') and fj.get('encima') and fj.get('y1') == 0 and fj.get('activa') and fj.get('oculta'), json.dumps(fj, ensure_ascii=False))
     ok('Inventario por eventos: un título con código no se ejecuta (se muestra como texto)', r.get('xss') is False, str(r.get('xss')))
+    # ── _INV_REC_EDITAR_V1 (18-dic-2026): corregir una recepcion y pasar un nombre mal escrito a un producto de la lista ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv) return { sin: true };
+        const f0 = window.fetch; const ped = [];
+        const E5 = { id: 5, titulo: 'Canasta navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', desde: '2026-12-16', hasta: '2026-12-20', previstas: 8200, armadas: 0, entregadas: 0, cierres: 0, saldo: 0 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: true, eventos: [E5], sectores: [], responsables: ['Ana'], evento: Object.assign({}, E5, {
+          dias: [], max_armables: 0, armados: [], jornadas: [], donaciones: [], cierres_lista: [],
+          productos: [{ producto: 'ACEITE X 900ML', unidad: 'UND', por_canasta: 1, pedido: 8200, recibido: 0, usado: 0, salidas: 0, stock: 0, falta: 8200, alcanza: 0, en_receta: true },
+                      { producto: 'ALVERJA VERDE PARTIDA X 500 GR', unidad: 'UND', por_canasta: 1, pedido: 8200, recibido: 0, usado: 0, salidas: 0, stock: 0, falta: 8200, alcanza: 0, en_receta: true },
+                      { producto: 'ACEITE', unidad: '', por_canasta: 0, pedido: null, recibido: 8200, usado: 0, salidas: 0, stock: 8200, falta: null, alcanza: null, en_receta: false }],
+          receta: [{ producto: 'ACEITE X 900ML', cantidad: 1, unidad: 'UND', pedido: 8200 }, { producto: 'ALVERJA VERDE PARTIDA X 500 GR', cantidad: 1, unidad: 'UND', pedido: 8200 }],
+          recepciones: [{ id: 31, fecha: '2026-12-15', producto: 'ACEITE', marca: 'Primor', contenido: '', empaque: 'Caja', empaques: 820, und_empaque: 10, unidades: 8200, vence: null, responsable: 'Ana', obs: 'guia 7', usuario: 'jsiancas', editado_por: null },
+                        { id: 32, fecha: '2026-12-15', producto: 'ARVEJA', marca: '', contenido: '', empaque: 'Saco', empaques: 10, und_empaque: 5, unidades: 50, vence: null, responsable: '', obs: '', usuario: 'jsiancas', editado_por: 'jtimoteo' }] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0]; let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          ped.push(Object.assign({ _acc: acc }, b));
+          const d = acc === 'estado' ? est() : acc === 'recepcionEditar' ? { success: true, id: 31, unidades: 8100 } : acc === 'recepcionRenombrar' ? { success: true, recepciones: 1, unidades: 8200, producto: 'ACEITE X 900ML' } : { success: true };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms));
+        try {
+          await window._invEv.cargar(5); window._invEv.ir('inicio');
+          const pas = [...document.querySelectorAll('#tab-ev-inicio .ev-pasar')].map(b => b.dataset.de);
+          document.querySelector('#tab-ev-inicio .ev-pasar').click(); await espera(100);
+          const sug = g('evPasarA') && g('evPasarA').value, mod = !!g('evPasarOv');
+          g('evPasarSi').click(); await espera(500);
+          const rn = ped.find(b => b._acc === 'recepcionRenombrar') || {}, cerrado = !g('evPasarOv'), msg = (g('evAl-inicio') || {}).innerText || '';
+          window._invEv.ir('recepcion');
+          const fila = [...document.querySelectorAll('#tab-ev-recepcion tbody tr')].map(t => t.innerText.replace(/\\s+/g, ' '));
+          const lapices = document.querySelectorAll('#tab-ev-recepcion .ev-editar').length, anular = document.querySelectorAll('#tab-ev-recepcion .ev-anular').length;
+          document.querySelector('#tab-ev-recepcion .ev-editar[data-id="31"]').click(); await espera(100);
+          const pre = { titulo: g('rcCard').innerText.slice(0, 120), prod: g('rcProd').value, otro: g('rcOtro').value, otroVis: g('rcOtroW').style.display, n: g('rcN').value, u: g('rcU').value, obs: g('rcObs').value, marca: g('rcMarca').value, sinRegistrar: !g('rcBtn'), motivo: !!g('rcMotivo') };
+          g('rcEdBtn').click(); await espera(200);
+          const sinMot = ped.filter(b => b._acc === 'recepcionEditar').length, err = ((g('evAl-rec') || {}).innerText || '');
+          g('rcProd').value = 'ACEITE X 900ML'; g('rcProd').dispatchEvent(new Event('change', { bubbles: true }));
+          g('rcN').value = '810'; g('rcN').dispatchEvent(new Event('input', { bubbles: true })); const tot = g('rcTot').textContent;
+          g('rcMotivo').value = 'se registró con otro nombre'; g('rcEdBtn').click(); await espera(500);
+          const ed = ped.find(b => b._acc === 'recepcionEditar') || {}, vuelve = !!g('rcBtn');
+          return { pas, sug, mod, rn, cerrado, msg, fila, lapices, anular, pre, sinMot, err, tot, ed, vuelve };
+        } finally { window.fetch = f0; } }""")
+    ok('Inventario: junto al producto que "no está en la lista" aparece 🔗 Pasar a…, sugiere el de la lista (ACEITE → ACEITE X 900ML) y envía de/a/motivo (_INV_REC_EDITAR_V1)',
+       r.get('pas') == ['ACEITE'] and r.get('sug') == 'ACEITE X 900ML' and r.get('mod') and r['rn'].get('de') == 'ACEITE' and r['rn'].get('a') == 'ACEITE X 900ML' and r['rn'].get('evento_id') == 5 and bool(r['rn'].get('motivo')) and r.get('cerrado') and '8,200' in r.get('msg', ''),
+       json.dumps({k: r.get(k) for k in ('pas', 'sug', 'rn', 'msg')}, ensure_ascii=False)[:400])
+    ok('Inventario: cada recepción tiene ✏️ Corregir (además de ✕ Anular) y se marca "corregido" la que ya se corrigió',
+       r.get('lapices') == 2 and r.get('anular') == 2 and any('corregido' in x.lower() and 'ARVEJA' in x for x in r.get('fila', [])), json.dumps(r.get('fila'), ensure_ascii=False)[:300])
+    p = r.get('pre') or {}
+    ok('Inventario: ✏️ abre el formulario con los datos de la recepción (producto fuera de la lista, 820 × 10, marca, obs) y pide el motivo',
+       'corregir' in p.get('titulo', '').lower() and p.get('prod') == '__otro' and p.get('otro') == 'ACEITE' and p.get('otroVis') == '' and p.get('n') == '820' and p.get('u') == '10' and p.get('marca') == 'Primor' and p.get('obs') == 'guia 7' and p.get('sinRegistrar') and p.get('motivo'), json.dumps(p, ensure_ascii=False))
+    e = r.get('ed') or {}
+    ok('Inventario: sin motivo no se envía; con el producto de la lista y la cantidad real (810 × 10 = 8,100) se envía la corrección y el formulario vuelve a "Registrar"',
+       r.get('sinMot') == 0 and 'motivo' in r.get('err', '').lower() and r.get('tot') == '8,100' and e.get('id') == 31 and e.get('producto') == 'ACEITE X 900ML' and str(e.get('empaques')) == '810' and e.get('motivo') == 'se registró con otro nombre' and e.get('marca') == 'Primor' and r.get('vuelve'),
+       json.dumps({k: r.get(k) for k in ('sinMot', 'err', 'tot', 'ed', 'vuelve')}, ensure_ascii=False)[:400])
     # ── _INV_SEDE_V1 (12-dic): sede Piura / Olmos en el inventario; responsables = usuarios del sistema o texto libre ──
     r = pag.evaluate("""async () => {
         if (!window._invEv || !window._invEv.sede) return { sin: true };

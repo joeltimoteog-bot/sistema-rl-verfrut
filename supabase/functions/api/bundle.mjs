@@ -80672,7 +80672,7 @@ var require_inv_eventos = __commonJS({
     var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad"];
     var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad" };
     /* que parte del modulo pide cada accion */
-    var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", armar: "armar", armadoAnular: "armar", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
+    var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", recepcionEditar: "recepcion", recepcionRenombrar: "recepcion", armar: "armar", armadoAnular: "armar", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
       cierreGuardar: "cierre", cierreAnular: "cierre", eventoGuardar: "config", eventoCerrar: "config", eventoReabrir: "config", recetaGuardar: "config", jornadaReabrir: "config" };
     /* casillas del usuario (inv_<parte> en rl.permisosmodulos). Si no se pueden leer, no se da ninguna. */
     async function permisosDe(q, usuario) {
@@ -80731,6 +80731,41 @@ var require_inv_eventos = __commonJS({
       });
       return { lista, max: max == null ? 0 : max };
     }
+    /* _INV_REC_EDITAR_V1 (18-dic-2026, pedido de Joel): corregir una recepcion (nombre, cantidad, datos) o pasar todas las recepciones
+       de un nombre mal escrito ("ACEITE") a un producto de la lista ("ACEITE X 900ML"). Queda el historial en la columna cambios
+       (quien, cuando, motivo, antes y despues) y se ve en Actividad. revisar() impide que algun stock quede en negativo. */
+    var REC_CAMPOS = ["fecha", "producto", "marca", "contenido", "empaque", "empaques", "und_empaque", "unidades", "vence", "responsable", "obs"];
+    function recTxt(o) {
+      o = o || {};
+      return String(o.producto || "") + " · " + (Number(o.empaques) || 0) + " × " + (Number(o.und_empaque) || 0) + " = " + (Number(o.unidades) || 0) + (o.fecha ? " (llegada " + ddmm(o.fecha) + ")" : "");
+    }
+    function recLeer(b) {
+      const p = txt(b.producto, 120), emp = numero(b.empaques), und = numero(b.und_empaque), fecha = String(b.fecha || "");
+      if (!p) no("Elige el producto.");
+      if (!esFecha(fecha)) no("Revisa la fecha de llegada.");
+      if (!(emp > 0)) no("Indica cuántas cajas o paquetes llegaron.");
+      if (!(und > 0)) no("Indica cuántas unidades trae cada caja o paquete.");
+      const vence = b.vence ? String(b.vence) : null;
+      if (vence && !esFecha(vence)) no("Revisa la fecha de vencimiento.");
+      return { fecha, producto: p, marca: txt(b.marca, 80), contenido: txt(b.contenido, 60), empaque: txt(b.empaque, 30), empaques: emp, und_empaque: und, unidades: emp * und, vence, responsable: txt(b.responsable, 120), obs: txt(b.obs, 400) };
+    }
+    function recFoto(j) {
+      const o = {};
+      REC_CAMPOS.forEach((k) => { const v = j[k]; o[k] = ["empaques", "und_empaque", "unidades"].indexOf(k) >= 0 ? Number(v) || 0 : v == null ? (k === "vence" ? null : "") : String(v).slice(0, k === "fecha" || k === "vence" ? 10 : 400); });
+      return o;
+    }
+    async function recCorregir(c, id, rid, nuevo, u, motivo) {
+      const a = (await c.query("SELECT to_jsonb(r) AS j FROM rl.inve_recepciones r WHERE id = $1 AND evento_id = $2 AND NOT anulado FOR UPDATE", [rid, id])).rows[0];
+      if (!a) no("Registro no encontrado (puede que ya se haya anulado).");
+      if (!Object.prototype.hasOwnProperty.call(a.j, "cambios")) no("La corrección de recepciones aún no está activada. Avisa a Joel Timoteo.");
+      const antes = recFoto(a.j), despues = recFoto(nuevo);
+      if (REC_CAMPOS.every((k) => String(antes[k] == null ? "" : antes[k]) === String(despues[k] == null ? "" : despues[k]))) return false;
+      await c.query(`UPDATE rl.inve_recepciones SET fecha = $3, producto = $4, marca = $5, contenido = $6, empaque = $7, empaques = $8, und_empaque = $9, unidades = $10, vence = $11,
+          responsable = $12, obs = $13, editado_por = $14, editado_ts = now(),
+          cambios = coalesce(cambios, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('ts', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'por', $14::text, 'motivo', $15::text, 'antes', $16::jsonb, 'despues', $17::jsonb))
+        WHERE id = $1 AND evento_id = $2`, [rid, id, despues.fecha, despues.producto, despues.marca, despues.contenido, despues.empaque, despues.empaques, despues.und_empaque, despues.unidades, despues.vence, despues.responsable, despues.obs, u, motivo, JSON.stringify(antes), JSON.stringify(despues)]);
+      return true;
+    }
     /* despues de aplicar un cambio: ninguna cuenta puede quedar en negativo */
     async function revisar(q, id) {
       const P = await productos(q, id);
@@ -80774,7 +80809,7 @@ var require_inv_eventos = __commonJS({
       out.evento = Object.assign({}, evs.find((e) => e.id === id), {
         dias: D.filas, productos: P.lista, max_armables: P.max,
         receta: id === 0 ? [] : (await q.query("SELECT producto, cantidad::float8 AS cantidad, unidad, pedido::float8 AS pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows,
-        recepciones: id === 0 || !(permisos.recepcion || permisos.reporte) ? [] :   /* _INV_REP_INGRESOS_V1: el reporte del dia tambien lleva los ingresos */ (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        recepciones: id === 0 || !(permisos.recepcion || permisos.reporte) ? [] :   /* _INV_REP_INGRESOS_V1: el reporte del dia tambien lleva los ingresos */ (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario, to_jsonb(r) ->> 'editado_por' AS editado_por, to_jsonb(r) ->> 'editado_ts' AS editado_ts FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
         armados: id === 0 || !permisos.armar ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
         jornadas: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
         donaciones: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
@@ -80794,7 +80829,8 @@ var require_inv_eventos = __commonJS({
       const M = [], f = (n) => Number(n) || 0, L = 600;
       const pon = (tipo, ts, u, texto, extra) => { if (ts) M.push(Object.assign({ tipo, ts, usuario: low(u), texto }, extra || {})); };
       if (id !== 0) {
-        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und, unidades::float8 AS unidades, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_recepciones WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und, unidades::float8 AS unidades, anulado, anulado_por, " + T("anulado_ts") + " AS ats, coalesce(to_jsonb(x0) -> 'cambios', '[]'::jsonb) AS cambios FROM rl.inve_recepciones x0 WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          (Array.isArray(x.cambios) ? x.cambios : []).forEach((k) => { if (k && k.ts) pon("EDICION", k.ts, k.por, "Corrigió la recepción: " + recTxt(k.antes) + " → " + recTxt(k.despues) + (k.motivo ? " (motivo: " + txt(k.motivo, 120) + ")" : ""), {}); });   /* _INV_REC_EDITAR_V1 */
           pon("RECEPCION", x.ts, x.usuario, "Recibió " + f(x.empaques) + " " + (txt(x.empaque, 30) || "empaque(s)").toLowerCase() + " × " + f(x.und) + " = " + f(x.unidades) + " de " + x.producto + " (llegada del " + ddmm(x.fecha) + ")", { cantidad: f(x.unidades), anulado: !!x.anulado });
           if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la recepción de " + f(x.unidades) + " de " + x.producto, { cantidad: f(x.unidades) });
         });
@@ -80832,6 +80868,7 @@ var require_inv_eventos = __commonJS({
         else if (m.tipo === "DONACION") { p.donaciones++; if (vale) { p.donadas += m.cantidad; if (deHoy) hoy.donadas += m.cantidad; } }
         else if (m.tipo === "JUSTIFICACION") p.justificaciones++;
         else if (m.tipo === "ANULACION") p.anulaciones++;
+        else if (m.tipo === "EDICION") p.correcciones = (p.correcciones || 0) + 1;   /* _INV_REC_EDITAR_V1 */
       });
       /* _INV_GRAFICOS_V1 (14-dic-2026, pedido de Joel): por dia, unidades que ENTRARON (recepciones) y que SALIERON (consumo de los
          armados + salidas justificadas de producto), para el grafico de tendencia del Dashboard. Solo con la casilla Actividad. */
@@ -80847,7 +80884,7 @@ var require_inv_eventos = __commonJS({
       }
       return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy, porDia } };
     }
-    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "armar", "armadoAnular",
+    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "recepcionEditar", "recepcionRenombrar", "armar", "armadoAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
 
@@ -80923,6 +80960,32 @@ var require_inv_eventos = __commonJS({
         const r = await c.query(`INSERT INTO rl.inve_recepciones (evento_id, fecha, producto, marca, contenido, empaque, empaques, und_empaque, unidades, vence, responsable, obs, usuario)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::int AS id`, [id, fecha, p, txt(b.marca, 80), txt(b.contenido, 60), txt(b.empaque, 30), emp, und, emp * und, vence, txt(b.responsable, 120), txt(b.obs, 400), u]);
         return { id: r.rows[0].id, unidades: emp * und };
+      }
+      if (accion === "recepcionEditar") {   /* _INV_REC_EDITAR_V1 */
+        soloAbierto();
+        const rid = parseInt(b.id, 10), motivo = txt(b.motivo, 200);
+        if (isNaN(rid)) no("Registro no encontrado.");
+        if (motivo.length < 3) no("Indica el motivo de la corrección.");
+        const nuevo = recLeer(b);
+        if (!await recCorregir(c, id, rid, nuevo, u, motivo)) no("No cambiaste ningún dato.");
+        return { id: rid, unidades: nuevo.unidades };
+      }
+      if (accion === "recepcionRenombrar") {   /* _INV_REC_EDITAR_V1: todas las recepciones de un nombre pasan a un producto de la lista */
+        soloAbierto();
+        const de = txt(b.de, 120), motivo = txt(b.motivo, 200) || "Corrección de nombre del producto";
+        if (!de) no("Indica el producto a corregir.");
+        const rec = (await c.query("SELECT producto FROM rl.inve_receta WHERE evento_id = $1 AND lower(btrim(producto)) = lower(btrim($2))", [id, txt(b.a, 120)])).rows[0];
+        if (!rec) no("Elige un producto de la lista del evento.");
+        if (low(rec.producto) === low(de)) no("Elige un producto distinto.");
+        if ((await c.query("SELECT 1 FROM rl.inve_receta WHERE evento_id = $1 AND lower(btrim(producto)) = lower(btrim($2))", [id, de])).rows.length) no(de + " ya es un producto de la lista: corrige sus recepciones una por una.");
+        const filas = (await c.query("SELECT to_jsonb(r) AS j FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado AND lower(btrim(producto)) = lower(btrim($2)) ORDER BY id", [id, de])).rows;
+        if (!filas.length) no("No hay recepciones de " + de + ".");
+        let n = 0, uds = 0;
+        for (const f of filas) {
+          const nuevo = Object.assign(recFoto(f.j), { producto: rec.producto });
+          if (await recCorregir(c, id, Number(f.j.id), nuevo, u, motivo)) { n++; uds += Number(nuevo.unidades) || 0; }
+        }
+        return { recepciones: n, unidades: uds, producto: rec.producto };
       }
       if (accion === "armar") {
         soloAbierto();

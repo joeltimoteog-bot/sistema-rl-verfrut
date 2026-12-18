@@ -263,7 +263,7 @@
       else {
         h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Falta llegar</th><th>Usado</th><th>Stock</th><th>Alcanza para</th></tr></thead><tbody>' +
           e.productos.map(function (p) {
-            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>') + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td></tr>';
+            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>' + (abierto() && P('recepcion') && p.recibido > 0 && (e.receta || []).length ? ' <button class="btn-tbl ev-pasar" data-de="' + esc(p.producto) + '" data-n="' + p.recibido + '" title="Pasar sus recepciones a un producto de la lista" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;white-space:nowrap">🔗 Pasar a…</button>' : '')) + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           '<div style="margin-top:10px;font-weight:700;color:#0a2463">Ahora se pueden armar como máximo ' + f(e.max_armables) + ' ' + esc(unidad(e.max_armables)) + '.</div>';
       }
@@ -320,27 +320,34 @@
     if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
     h += soloConsulta();
     if (abierto()) {
-      var prods = e.productos.filter(function (p) { return p.en_receta; }).map(function (p) { return '<option value="' + esc(p.producto) + '">' + esc(p.producto) + '</option>'; }).join('');
-      h += '<div class="card" style="margin-bottom:14px"><div class="card-title">📦 Registrar lo que llegó</div><div class="grid3">' +
-        '<div class="fg"><label class="lbl">Producto *</label><select id="rcProd"><option value="">Seleccionar...</option>' + prods + '<option value="__otro">Otro producto…</option></select></div>' +
-        '<div class="fg" id="rcOtroW" style="display:none"><label class="lbl">Nombre del producto *</label><input type="text" id="rcOtro" placeholder="Ej: Bolso"></div>' +
-        '<div class="fg"><label class="lbl">Marca</label><input type="text" id="rcMarca" placeholder="Ej: Osito"></div>' +
-        '<div class="fg"><label class="lbl">Contenido</label><input type="text" id="rcCont" placeholder="Ej: 250 g"></div>' +
-        '<div class="fg"><label class="lbl">Viene en *</label><select id="rcEmp"><option>Caja</option><option>Paquete</option><option>Bolsa</option><option>Saco</option><option>Unidad suelta</option></select></div>' +
-        '<div class="fg"><label class="lbl">Fecha de llegada *</label><input type="date" id="rcFecha" value="' + hoy() + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div>' +
-        '<div class="fg"><label class="lbl">Vence</label><input type="date" id="rcVence" max="2100-12-31"></div></div>' +
+      /* _INV_REC_EDITAR_V1: el mismo formulario sirve para corregir una recepcion (S.recEd) */
+      var R = S.recEd && S.recEd.evento === e.id ? S.recEd.r : null, va = function (k) { return R && R[k] != null ? ' value="' + esc(R[k]) + '"' : ''; };
+      var enLista = R ? e.productos.some(function (p) { return p.en_receta && p.producto.toLowerCase() === String(R.producto).toLowerCase(); }) : false;
+      var prods = e.productos.filter(function (p) { return p.en_receta; }).map(function (p) { return '<option value="' + esc(p.producto) + '"' + (enLista && p.producto.toLowerCase() === String(R.producto).toLowerCase() ? ' selected' : '') + '>' + esc(p.producto) + '</option>'; }).join('');
+      var emps = ['Caja', 'Paquete', 'Bolsa', 'Saco', 'Unidad suelta']; if (R && R.empaque && emps.indexOf(R.empaque) < 0) emps.push(R.empaque);
+      h += '<div class="card" id="rcCard" style="margin-bottom:14px' + (R ? ';border:2px solid #f59e0b;background:#fffbeb' : '') + '"><div class="card-title">' + (R ? '✏️ Corregir la recepción del ' + dma(R.fecha) + ' · ' + esc(R.producto) + ' (' + f(R.unidades) + ' unidades)' : '📦 Registrar lo que llegó') + '</div>' +
+        (R ? '<div style="font-size:12.5px;color:#92400e;margin:-4px 0 10px">Cambia lo que esté mal (por ejemplo el producto correcto de la lista o la cantidad real). Queda registrado quién corrigió, cuándo y qué había antes.</div>' : '') + '<div class="grid3">' +
+        '<div class="fg"><label class="lbl">Producto *</label><select id="rcProd"><option value="">Seleccionar...</option>' + prods + '<option value="__otro"' + (R && !enLista ? ' selected' : '') + '>Otro producto…</option></select></div>' +
+        '<div class="fg" id="rcOtroW" style="display:' + (R && !enLista ? '' : 'none') + '"><label class="lbl">Nombre del producto *</label><input type="text" id="rcOtro" placeholder="Ej: Bolso"' + (R && !enLista ? va('producto') : '') + '></div>' +
+        '<div class="fg"><label class="lbl">Marca</label><input type="text" id="rcMarca" placeholder="Ej: Osito"' + va('marca') + '></div>' +
+        '<div class="fg"><label class="lbl">Contenido</label><input type="text" id="rcCont" placeholder="Ej: 250 g"' + va('contenido') + '></div>' +
+        '<div class="fg"><label class="lbl">Viene en *</label><select id="rcEmp">' + emps.map(function (x) { return '<option' + (R && R.empaque === x ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="fg"><label class="lbl">Fecha de llegada *</label><input type="date" id="rcFecha" value="' + (R ? esc(R.fecha) : hoy()) + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div>' +
+        '<div class="fg"><label class="lbl">Vence</label><input type="date" id="rcVence" max="2100-12-31"' + va('vence') + '></div></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;background:#f1f5f9;border-radius:10px;padding:14px;margin-top:12px">' +
-        '<div class="fg" style="margin:0"><label class="lbl">Cajas o paquetes que llegaron *</label><input type="number" id="rcN" min="0" step="1" placeholder="0" style="width:170px"></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">×</div>' +
-        '<div class="fg" style="margin:0"><label class="lbl">Unidades en cada uno *</label><input type="number" id="rcU" min="1" step="1" placeholder="0" style="width:170px"></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">=</div>' +
-        '<div><div class="lbl">Unidades que entran al stock</div><div id="rcTot" style="font-size:28px;font-weight:800;color:#0a2463">0</div></div></div>' +
-        '<div class="grid2" style="margin-top:12px"><div class="fg"><label class="lbl">Recibe</label><input type="text" id="rcResp" list="evRespList" placeholder="Quién recibe en almacén"></div>' +
-        '<div class="fg"><label class="lbl">Observaciones</label><input type="text" id="rcObs" placeholder="Proveedor, guía, etc."></div></div>' +
-        '<div style="margin-top:12px"><button class="btn btn-green" id="rcBtn">✅ Registrar recepción</button></div></div>';
+        '<div class="fg" style="margin:0"><label class="lbl">Cajas o paquetes que llegaron *</label><input type="number" id="rcN" min="0" step="1" placeholder="0" style="width:170px"' + va('empaques') + '></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">×</div>' +
+        '<div class="fg" style="margin:0"><label class="lbl">Unidades en cada uno *</label><input type="number" id="rcU" min="1" step="1" placeholder="0" style="width:170px"' + va('und_empaque') + '></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">=</div>' +
+        '<div><div class="lbl">Unidades que entran al stock</div><div id="rcTot" style="font-size:28px;font-weight:800;color:#0a2463">' + (R ? f(R.unidades) : '0') + '</div></div></div>' +
+        '<div class="grid2" style="margin-top:12px"><div class="fg"><label class="lbl">Recibe</label><input type="text" id="rcResp" list="evRespList" placeholder="Quién recibe en almacén"' + va('responsable') + '></div>' +
+        '<div class="fg"><label class="lbl">Observaciones</label><input type="text" id="rcObs" placeholder="Proveedor, guía, etc."' + va('obs') + '></div></div>' +
+        (R ? '<div class="fg" style="margin-top:12px"><label class="lbl">Motivo de la corrección *</label><input type="text" id="rcMotivo" maxlength="200" placeholder="Ej: se registró con otro nombre / la cantidad real era otra"></div>' +
+          '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-green" id="rcEdBtn">💾 Guardar corrección</button><button class="btn btn-ghost" id="rcEdNo">Cancelar</button></div></div>'
+          : '<div style="margin-top:12px"><button class="btn btn-green" id="rcBtn">✅ Registrar recepción</button></div></div>');
     }
     h += '<div class="card"><div class="card-title">📋 Recepciones del evento</div>';
     if (!e.recepciones.length) h += '<div class="empty">Sin recepciones</div>';
     else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Producto</th><th>Viene en</th><th>Llegaron</th><th>Unidades c/u</th><th>Unidades</th><th>Vence</th><th>Recibe</th><th>Registró</th><th></th></tr></thead><tbody>' +
-      e.recepciones.map(function (r) { return '<tr><td>' + dma(r.fecha) + '</td><td><b>' + esc(r.producto) + '</b>' + (r.marca || r.contenido ? '<div style="font-size:11.5px;color:#64748b">' + esc([r.marca, r.contenido].filter(Boolean).join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.empaque || '') + '</td><td>' + f(r.empaques) + '</td><td>' + f(r.und_empaque) + '</td><td><b>' + f(r.unidades) + '</b></td><td>' + (r.vence ? dma(r.vence) : '—') + '</td><td>' + esc(r.responsable || '') + '</td><td>' + esc(r.usuario || '') + '</td><td>' + (abierto() ? '<button class="btn-tbl btn-del ev-anular" data-acc="recepcionAnular" data-id="' + r.id + '" data-al="evAl-rec" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      e.recepciones.map(function (r) { return '<tr><td>' + dma(r.fecha) + '</td><td><b>' + esc(r.producto) + '</b>' + (r.marca || r.contenido ? '<div style="font-size:11.5px;color:#64748b">' + esc([r.marca, r.contenido].filter(Boolean).join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.empaque || '') + '</td><td>' + f(r.empaques) + '</td><td>' + f(r.und_empaque) + '</td><td><b>' + f(r.unidades) + '</b></td><td>' + (r.vence ? dma(r.vence) : '—') + '</td><td>' + esc(r.responsable || '') + '</td><td>' + esc(r.usuario || '') + (r.editado_por ? '<div><span class="badge badge-warn" title="Corregido por ' + esc(r.editado_por) + '">✏️ corregido</span></div>' : '') + '</td><td style="white-space:nowrap">' + (abierto() ? '<button class="btn-tbl ev-editar" data-id="' + r.id + '" title="Corregir (nombre, cantidad o datos)" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;margin-right:4px">✏️</button><button class="btn-tbl btn-del ev-anular" data-acc="recepcionAnular" data-id="' + r.id + '" data-al="evAl-rec" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     c.innerHTML = h + '</div>'; enlazar(c);
   }
 
@@ -607,7 +614,7 @@
 
   /* ───────────── pestaña Actividad (_INV_ACTIVIDAD_V1): quién registró qué y a qué hora ───────────── */
   var ACT = { datos: null, ev: null, t: 0, reloj: null, cargando: false, error: '', nuevoDesde: '', quien: '' };
-  var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'] };
+  var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'], EDICION: ['✏️', 'Corrección'] };
   var horaL = function (iso, soloHora) { try { var o = { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }; if (!soloHora) { o.day = '2-digit'; o.month = '2-digit'; } return new Date(iso).toLocaleString('es-PE', o); } catch (e) { return String(iso || ''); } };
   async function actCargar() {
     var e = ev(); if (!e || !P('actividad') || ACT.cargando) return;
@@ -716,6 +723,34 @@
   }
 
   /* ───────────── eventos de la pantalla ───────────── */
+  /* _INV_REC_EDITAR_V1: pasar todas las recepciones de un nombre que no esta en la lista a un producto de la lista */
+  function sinTilde(x) { return String(x || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function parecido(de, lista) {
+    var w = sinTilde(de).split(/\s+/).filter(Boolean), mejor = null, pts = 0;
+    lista.forEach(function (p) { var n = sinTilde(p), k = w.filter(function (x) { return (' ' + n + ' ').indexOf(' ' + x + ' ') >= 0 || n.indexOf(x) === 0; }).length; if (k === w.length && k > pts) { pts = k; mejor = p; } });
+    return mejor;
+  }
+  function pasarA(de, n) {
+    var e = ev(); if (!e) return;
+    var lista = (e.receta || []).map(function (r) { return r.producto; }), sug = parecido(de, lista);
+    var o = $('evPasarOv'); if (o) o.remove();
+    o = document.createElement('div'); o.id = 'evPasarOv'; o.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:4000;padding:16px';
+    o.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3)">' +
+      '<div style="font-size:17px;font-weight:800;color:#1d4ed8;margin-bottom:6px">🔗 Pasar a un producto de la lista</div>' +
+      '<div style="font-size:13.5px;color:#334155;margin-bottom:10px">Todas las recepciones de <b>' + esc(de) + '</b> (' + f(n) + ' unidades) pasarán al producto que elijas. Así cuentan para armar la ' + esc(unidad(1)) + '.</div>' +
+      '<label class="lbl">Producto correcto *</label><select id="evPasarA" style="width:100%"><option value="">Seleccionar...</option>' + lista.map(function (p) { return '<option value="' + esc(p) + '"' + (p === sug ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
+      (sug ? '<div style="font-size:11.5px;color:#64748b;margin-top:4px">Sugerido por el nombre: revisa que sea el correcto.</div>' : '') +
+      '<label class="lbl" style="margin-top:10px;display:block">Motivo</label><input type="text" id="evPasarMot" maxlength="200" value="Se registró con otro nombre" style="width:100%">' +
+      '<div id="evPasarAl" style="margin-top:8px"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn btn-ghost" id="evPasarNo">Cancelar</button><button class="btn btn-green" id="evPasarSi">✅ Pasar ' + f(n) + ' unidades</button></div></div>';
+    document.body.appendChild(o);
+    $('evPasarNo').addEventListener('click', function () { o.remove(); });
+    $('evPasarSi').addEventListener('click', async function () {
+      var a = val('evPasarA'); if (!a) { aviso('evPasarAl', 'err', 'Elige el producto correcto.'); return; }
+      var j = await enviar('recepcionRenombrar', { de: de, a: a, motivo: val('evPasarMot') }, 'evPasarAl', null, $('evPasarSi'));
+      if (j) { o.remove(); aviso('evAl-inicio', 'ok', '🔗 ' + f(j.unidades) + ' unidades de ' + de + ' (' + f(j.recepciones) + ' recepción(es)) pasaron a ' + j.producto + '.'); }
+    });
+  }
   function enlazar(c) {
     enlazarSede(c);
     var on = function (id, evn, fn) { var el = $(id); if (el) el.addEventListener(evn, fn); };
@@ -735,6 +770,20 @@
     var tot = function () { var t = $('rcTot'); if (t) t.textContent = f((Number(val('rcN')) || 0) * (Number(val('rcU')) || 0)); };
     on('rcN', 'input', tot); on('rcU', 'input', tot);
     on('rcProd', 'change', function () { var w = $('rcOtroW'); if (w) w.style.display = val('rcProd') === '__otro' ? '' : 'none'; });
+    /* _INV_REC_EDITAR_V1: corregir una recepcion y pasar un nombre mal escrito a un producto de la lista */
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-editar'), function (b) { b.addEventListener('click', function () {
+      var e = ev(), r = e && (e.recepciones || []).find(function (x) { return String(x.id) === String(b.dataset.id); }); if (!r) return;
+      S.recEd = { evento: e.id, r: r }; pRecepcion(); var k = $('rcCard'); if (k) window.scrollTo({ top: Math.max(0, k.getBoundingClientRect().top + window.scrollY - 150), behavior: 'smooth' });   /* que el titulo no quede debajo de las pestanas fijas */
+    }); });
+    on('rcEdNo', 'click', function () { S.recEd = null; pRecepcion(); });
+    on('rcEdBtn', 'click', async function () {
+      if (!S.recEd) return;
+      var p = val('rcProd') === '__otro' ? val('rcOtro') : val('rcProd');
+      if (val('rcMotivo').length < 3) { aviso('evAl-rec', 'err', 'Indica el motivo de la corrección.'); return; }
+      var j = await enviar('recepcionEditar', { id: S.recEd.r.id, motivo: val('rcMotivo'), producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, 'evAl-rec', null, $('rcEdBtn'));
+      if (j) { S.recEd = null; pRecepcion(); aviso('evAl-rec', 'ok', 'Recepción corregida: ' + f(j.unidades) + ' unidades de ' + p + '. Las cuentas ya se recalcularon.'); }
+    });
+    Array.prototype.forEach.call(c.querySelectorAll('.ev-pasar'), function (b) { b.addEventListener('click', function () { pasarA(b.dataset.de, Number(b.dataset.n) || 0); }); });
     on('rcBtn', 'click', async function () {
       var p = val('rcProd') === '__otro' ? val('rcOtro') : val('rcProd');
       var j = await enviar('recepcionGuardar', { producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, 'evAl-rec', null, $('rcBtn'));
