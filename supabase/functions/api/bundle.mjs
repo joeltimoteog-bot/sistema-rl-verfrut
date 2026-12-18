@@ -75012,7 +75012,7 @@ var require_horas_guardar = __commonJS({
     var CAP = require_cap_guardar();
     var HE = require_horas_escritura();
     var ADMINS = ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas"];
-    var REGISTRADORES = ["dsanchez", "lmorales", "jsiancas"];
+    var REGISTRADORES = ["dsanchez", "lmorales", "jsiancas", "jchavez"];   /* _HORAS_JCHAVEZ_V1 (18-dic-2026) */
     var ACCIONES = ["horasRecalcJornada", "horasRegistrar", "horasEditar", "horasEliminar", "horasAprobar", "horasAgregarMotivo", "horasEliminarMotivo"];
     var CLAVES = ["horas_registros", "horas_motivos", "horas_horarios", "horas_pagadas", "horas_auditoria"];
     var esD = (v) => !!(v && typeof v === "object" && typeof v.$d === "string");
@@ -77468,7 +77468,7 @@ var require_hor_guardar = __commonJS({
     var ACCIONES = ["horariosGuardar", "horariosEliminar"];
     var LECTURAS = ["horariosListar"];
     var ADMINS = ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas"];
-    var REGISTRADORES = ["dsanchez", "lmorales", "jsiancas"];
+    var REGISTRADORES = ["dsanchez", "lmorales", "jsiancas", "jchavez"];   /* _HORAS_JCHAVEZ_V1 (18-dic-2026) */
     var ANCHO = 11;
     var esD = (v) => !!(v && typeof v === "object" && typeof v.$d === "string");
     var S = (v) => esD(v) ? v.$s : String(v == null ? "" : v);

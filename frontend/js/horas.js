@@ -30,7 +30,8 @@ const USUARIOS_PERMITIDOS = ['jtimoteo', 'mportocarrero', 'jfernandez', 'lcovena
    igual que dsanchez: solo ven Registrar y Resumen Individual, y solo sus
    propios registros. Siguen entrando al modulo de Horas con normalidad.
    ANTES: ['dsanchez', 'lmorales', 'jsiancas'] */
-const USUARIOS_BASICOS = ['dsanchez', 'lmorales', 'jsiancas'];   /* _LISTAS_V2: sin ovilela ni jchavez */
+/* _HORAS_JCHAVEZ_V1 (18-dic-2026, pedido de Joel): jchavez volvio y Joel le marco Horas (03-dic) -> registra como los demas supervisores. */
+const USUARIOS_BASICOS = ['dsanchez', 'lmorales', 'jsiancas', 'jchavez'];   /* _LISTAS_V2: sin ovilela */
 const TABS_SOLO_ADMIN  = ['general', 'aprobaciones', 'config'];
 /* _SUBCASILLAS_V1: pestana -> casilla de Acceso a Modulos */
 const TAB_CASILLA = { registrar: 'hr_registrar', individual: 'hr_individual', general: 'hr_general', aprobaciones: 'hr_aprobaciones', usuarios: 'hr_usuarios', config: 'hr_config' };
@@ -66,7 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const u = (USER.usuario || '').toLowerCase().trim();
   /* _PERM_PAGINA_V1 */ function _pOk(k){try{return (JSON.parse(sessionStorage.getItem('rl_perm_mios')||'{}')||{})[k]===true}catch(e){return false}}
   /* _LISTAS_V3 (10-nov-2026): cuentas retiradas del area; no entran ni con el permiso navHoras */
-  const _HORAS_RETIRADOS = ['ovilela', 'jchavez'];
+  const _HORAS_RETIRADOS = ['ovilela'];   /* _HORAS_JCHAVEZ_V1: jchavez ya no esta retirado */
   if (_HORAS_RETIRADOS.includes(u) || (!USUARIOS_PERMITIDOS.includes(u) && !_pOk('navHoras'))) {
     document.body.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:Barlow,sans-serif;gap:12px;color:#64748b">
       <div style="font-size:48px">🔒</div>
