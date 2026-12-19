@@ -79810,6 +79810,118 @@ var require_hor_guardar2 = __commonJS({
   }
 });
 
+// shared/horas-cesados.js
+/* ═══ _HORAS_CESADOS_V1 (18-dic-2026) — ACUMULACION DE HORAS: personal cesado ═══
+   Decision de Joel: el padron SUGIERE (no figura en el padron o su fecha de termino ya paso) y un administrador de Horas
+   CONFIRMA con fecha y motivo (o descarta: "no es cesado"). El confirmado sale del Resumen General y de los listados
+   (sus pendientes de aprobar siguen visibles), no se le pueden registrar horas nuevas y se ve con el boton
+   "Personal cesado" (solo administradores de Horas), con su historial y saldo final. Reactivar lo devuelve.
+   Tabla aparte rl.horas_cesados (los registros de horas NO se tocan). Si la tabla no existe todo sigue como antes.
+   Apagar: secreto HORAS_CESADOS=off */
+var require_horas_cesados = __commonJS({
+  "shared/horas-cesados.js"(exports, module) {
+    "use strict";
+    var apagado = () => String(process.env.HORAS_CESADOS || "").toLowerCase() === "off";
+    var pgx = () => require_db().pgDirecto();
+    var nd = (v) => { let x = String(v == null ? "" : v).replace(/\D/g, ""); while (x.length && x.length < 8) x = "0" + x; return x; };
+    var okF = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(String(s) + "T00:00:00Z"));
+    var hoyLima = () => new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);
+    var dmy = (s) => s ? String(s).slice(8, 10) + "/" + String(s).slice(5, 7) + "/" + String(s).slice(0, 4) : "";
+    var _tb = 0;
+    async function hayTabla(pg) {
+      if (_tb && Date.now() - _tb < 6e4) return true;
+      const r = await pg.query("SELECT to_regclass('rl.horas_cesados') IS NOT NULL AS x");
+      if (r.rows[0] && r.rows[0].x) { _tb = Date.now(); return true; }
+      return false;
+    }
+    async function activo() {
+      if (apagado()) return null;
+      const pg = pgx();
+      return await hayTabla(pg) ? pg : null;
+    }
+    /* para la lectura (mod horas): version (cache), cesados confirmados, descartados y lo que dice el padron de esos DNI */
+    async function paraLectura(dnis) {
+      const pg = await activo();
+      if (!pg) return null;
+      const v = (await pg.query("SELECT coalesce(max(actualizado)::text, '') || '#' || count(*) AS v FROM rl.horas_cesados")).rows[0].v;
+      const filas = (await pg.query("SELECT dni, estado, to_char(fecha_cese, 'YYYY-MM-DD') AS fecha, coalesce(motivo, '') AS motivo, coalesce(por, '') AS por, to_char(actualizado, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ts FROM rl.horas_cesados")).rows;
+      const cesados = {}, descartados = {};
+      filas.forEach((f) => { if (f.estado === "CESADO") cesados[f.dni] = f; else if (f.estado === "VIGENTE") descartados[f.dni] = f; });
+      let padron = null, padronAl = "";
+      try {
+        const t = (await pg.query("SELECT to_regclass('rl.trabajadores_rapel') IS NOT NULL AND to_regclass('rl.trabajadores_verfrut') IS NOT NULL AS x")).rows[0];
+        if (t && t.x && dnis.length) {
+          padron = {};
+          (await pg.query(`SELECT d, max(ft)::text AS ft FROM (SELECT lpad(regexp_replace(dni::text, '\\D', '', 'g'), 8, '0') AS d, fecha_termino AS ft FROM rl.trabajadores_rapel
+              UNION ALL SELECT lpad(regexp_replace(dni::text, '\\D', '', 'g'), 8, '0'), fecha_termino FROM rl.trabajadores_verfrut) x WHERE d = ANY($1::text[]) GROUP BY d`, [dnis])).rows.forEach((r) => { padron[r.d] = { ft: r.ft ? String(r.ft).slice(0, 10) : "" }; });
+          padronAl = String((await pg.query("SELECT greatest((SELECT max(fecha_sync) FROM rl.trabajadores_rapel), (SELECT max(fecha_sync) FROM rl.trabajadores_verfrut))::text AS f")).rows[0].f || "").slice(0, 10);
+        }
+      } catch (eP) {
+        padron = null;
+      }
+      return { ver: v + "#" + padronAl, cesados, descartados, padron, padronAl, hoy: hoyLima() };
+    }
+    /* registrar horas: si el DNI esta confirmado como cesado, no se registra */
+    async function bloqueo(dni) {
+      try {
+        const pg = await activo();
+        if (!pg) return null;
+        const f = (await pg.query("SELECT to_char(fecha_cese, 'YYYY-MM-DD') AS fecha, coalesce(motivo, '') AS motivo FROM rl.horas_cesados WHERE dni = $1 AND estado = 'CESADO'", [nd(dni)])).rows[0];
+        return f ? "Este trabajador figura como CESADO en Acumulación de Horas" + (f.fecha ? " desde el " + dmy(f.fecha) : "") + (f.motivo ? " (" + f.motivo.toLowerCase() + ")" : "") + ": no se le pueden registrar horas nuevas. Si volvió a trabajar, un administrador de Horas debe reactivarlo en 👤 Personal cesado." : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    var ACCIONES = ["horasCesadoMarcar", "horasCesadoQuitar"];
+    var MOTIVOS = ["CESE", "RENUNCIA VOLUNTARIA", "FIN DE CONTRATO", "OTRO"];
+    /* confirmar cese / descartar sugerencia / reactivar (solo administradores de Horas; lo valida quien llama) */
+    async function ejecutar(accion, b, usuario) {
+      const NO = (error) => ({ status: 200, body: { success: false, error } });
+      const pg = await activo();
+      if (!pg) return NO("El control de personal cesado aún no está activado. Avisa a Joel.");
+      const dni = nd(b && b.dni);
+      if (dni.length !== 8) return NO("DNI inválido.");
+      const u = String(usuario || "");
+      const ex = (await pg.query("SELECT 1 FROM rl.horas_registros WHERE lpad(regexp_replace(coalesce(dni::text, ''), '\\D', '', 'g'), 8, '0') = $1 LIMIT 1", [dni])).rows.length;
+      if (!ex) return NO("Ese DNI no tiene registros en Acumulación de Horas.");
+      const ant = (await pg.query("SELECT estado, to_char(fecha_cese, 'YYYY-MM-DD') AS fecha, motivo FROM rl.horas_cesados WHERE dni = $1", [dni])).rows[0] || null;
+      const hist = (estado, fecha, motivo) => JSON.stringify([{ ts: new Date().toISOString(), por: u, estado, fecha, motivo, antes: ant }]);
+      if (accion === "horasCesadoMarcar") {
+        const descartar = b.descartar === true;
+        let motivo = String(b.motivo || "").toUpperCase().trim().slice(0, 120), fecha = String(b.fecha || "");
+        if (descartar) { motivo = motivo || "NO ES CESADO"; fecha = null; }
+        else {
+          if (MOTIVOS.indexOf(motivo.split(":")[0].trim()) < 0) return NO("Elige el motivo del cese.");
+          if (!okF(fecha)) return NO("Indica la fecha de cese.");
+          if (fecha > hoyLima()) return NO("La fecha de cese no puede ser futura.");
+        }
+        const estado = descartar ? "VIGENTE" : "CESADO";
+        await pg.query(`INSERT INTO rl.horas_cesados (dni, nombre, empresa, estado, fecha_cese, motivo, por, actualizado, historial)
+            VALUES ($1, $2, $3, $4, $5::date, $6, $7, now(), $8::jsonb)
+          ON CONFLICT (dni) DO UPDATE SET nombre = coalesce(nullif(EXCLUDED.nombre, ''), rl.horas_cesados.nombre), empresa = coalesce(nullif(EXCLUDED.empresa, ''), rl.horas_cesados.empresa),
+            estado = EXCLUDED.estado, fecha_cese = EXCLUDED.fecha_cese, motivo = EXCLUDED.motivo, por = EXCLUDED.por, actualizado = now(), historial = rl.horas_cesados.historial || EXCLUDED.historial`,
+          [dni, String(b.nombre || "").slice(0, 200), String(b.empresa || "").slice(0, 60), estado, fecha, motivo, u, hist(estado, fecha, motivo)]);
+        return { status: 200, body: { success: true, dni, estado } };
+      }
+      if (accion === "horasCesadoQuitar") {
+        if (!ant || ant.estado !== "CESADO") return NO("Ese trabajador no figura como cesado.");
+        const motivo = String(b.motivo || "REACTIVADO").toUpperCase().trim().slice(0, 120);
+        await pg.query("UPDATE rl.horas_cesados SET estado = 'VIGENTE', motivo = $2, fecha_cese = NULL, por = $3, actualizado = now(), historial = historial || $4::jsonb WHERE dni = $1", [dni, motivo, u, hist("VIGENTE", null, motivo)]);
+        return { status: 200, body: { success: true, dni, estado: "VIGENTE" } };
+      }
+      return { status: 404, body: { success: false, error: "Accion desconocida" } };
+    }
+    /* quien es administrador de Horas: los fijos o un administrador con Horas marcado en Acceso a Modulos */
+    async function esAdminHoras(pool, usuario, fijos) {
+      const u = String(usuario || "").trim().toLowerCase();
+      if (!u) return false;
+      if ((fijos || []).indexOf(u) >= 0) return true;
+      try { return !!(await require_admin_marcado().marcado(pool, u, "navHoras")); } catch (e) { return false; }
+    }
+    module.exports = { ACCIONES, MOTIVOS, paraLectura, bloqueo, ejecutar, esAdminHoras, _nd: nd };
+  }
+});
+
 // horas-guardar/index.js
 var require_horas_guardar2 = __commonJS({
   "horas-guardar/index.js"(exports, module) {
@@ -79817,6 +79929,7 @@ var require_horas_guardar2 = __commonJS({
     var { getPool } = require_db();
     var CG = require_cv_guardar();
     var H = require_horas_guardar();
+    var HCe = require_horas_cesados();   /* _HORAS_CESADOS_V1 */
     function token(req) {
       const h = req.headers && (req.headers.authorization || req.headers.Authorization) || "";
       if (!h.startsWith("Bearer ") || !process.env.JWT_SECRET) return null;
@@ -79829,7 +79942,7 @@ var require_horas_guardar2 = __commonJS({
     module.exports = async function(context, req) {
       const accion = context.bindingData.accion;
       try {
-        if (H.ACCIONES.indexOf(accion) < 0) {
+        if (H.ACCIONES.indexOf(accion) < 0 && HCe.ACCIONES.indexOf(accion) < 0) {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
         }
@@ -79839,6 +79952,22 @@ var require_horas_guardar2 = __commonJS({
           return;
         }
         const pool = await getPool();
+        if (HCe.ACCIONES.indexOf(accion) >= 0) {   /* _HORAS_CESADOS_V1: confirmar / descartar / reactivar (solo administradores de Horas) */
+          if (!await HCe.esAdminHoras(pool, t.usuario, ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas"])) {
+            context.res = { status: 200, body: { success: false, sinPermiso: true, error: "Solo los administradores de Acumulación de Horas pueden marcar personal cesado." } };
+            return;
+          }
+          const rC = await HCe.ejecutar(accion, req.body || {}, String(t.usuario));
+          context.res = { status: rC.status, body: rC.body };
+          return;
+        }
+        if (accion === "horasRegistrar") {   /* _HORAS_CESADOS_V1: a un cesado confirmado no se le registran horas nuevas */
+          const bq = await HCe.bloqueo(((req.body || {}).registro || {}).dni);
+          if (bq) {
+            context.res = { status: 200, body: { success: false, cesado: true, error: bq } };
+            return;
+          }
+        }
         await CG.asegurarTablas(pool);
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
@@ -82240,6 +82369,7 @@ var require_mod_horas = __commonJS({
       const esRegistrador = (u) => REG.indexOf(String(u || "").toLowerCase().trim()) >= 0;
       const esRestringido = (u) => esRegistrador(u) && !esAdminEstricto(u);
       const todas = D.registros || [];
+      const HC = D._cesados || null, CES = HC ? HC.cesados : {};   /* _HORAS_CESADOS_V1 */
       const sinMarca = (r) => {
         const o = {};
         Object.keys(r).forEach((k) => {
@@ -82273,6 +82403,7 @@ var require_mod_horas = __commonJS({
           const u = quien.toLowerCase();
           regs = regs.filter((r) => String(r.registradoPor || "").toLowerCase().trim() === u);
         }
+        if (!(body && body.dni)) regs = regs.filter((r) => !CES[r.dni] || String(r.estado || "").toLowerCase() === "pendiente");   /* _HORAS_CESADOS_V1: el cesado sale de los listados (sus pendientes se siguen viendo) */
         if (body && body.dni) {
           const d = normDni(body.dni);
           regs = regs.filter((r) => r.dni === d);
@@ -82319,6 +82450,7 @@ var require_mod_horas = __commonJS({
           bloqueado: false,
           parcial: restringido,
           dni,
+          cesado: CES[dni] ? { fecha: CES[dni].fecha || "", motivo: CES[dni].motivo || "" } : null,   /* _HORAS_CESADOS_V1 */
           registros: lista.registros,
           totales: saldo,
           comentario: (restringido ? "TOTALES SOLO DE TUS REGISTROS \xB7 " : "") + (saldo.desde ? "SALDO DESDE SU INGRESO DEL " + saldo.desde.split("-").reverse().join("/") + " (lo anterior es de su periodo anterior y no suma) \xB7 " : "") + (saldo.saldo > 0 ? "Saldo a favor: " + saldo.saldo.toFixed(2) + " horas" : saldo.saldo < 0 ? "Deuda pendiente: " + Math.abs(saldo.saldo).toFixed(2) + " horas" : "Sin saldo pendiente")
@@ -82329,6 +82461,7 @@ var require_mod_horas = __commonJS({
         todas.forEach((r) => {
           const dni = r.dni;
           if (!dni) return;
+          if (CES[dni]) return;   /* _HORAS_CESADOS_V1: el cesado confirmado sale del Resumen General */
           if (String(r._estadoCrudo || "").toLowerCase() === "rechazado") return;
           if (esViejo(r)) return;
           if (!map[dni]) map[dni] = { dni, nombre: r.nombre, empresa: r.empresa, cargo: r.cargo, acum: 0, perm: 0, deuda: 0 };
@@ -82337,12 +82470,40 @@ var require_mod_horas = __commonJS({
           map[dni].deuda += Number(r.horasDeuda) || 0;
         });
         const resumen = Object.values(map).map((t) => Object.assign({}, t, totales(t.acum, t.perm, t.deuda, t.dni))).sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
-        return { success: true, resumen };
+        return { success: true, resumen, cesadosApartados: Object.keys(CES).filter((d) => todas.some((r) => r.dni === d)).length };
+      }
+      /* _HORAS_CESADOS_V1: confirmados (con saldo final) y sugeridos por el padron; solo administradores de Horas (_admH lo pone el servidor) */
+      function horasCesados(body) {
+        if (!body || body._admH !== true) return { success: false, sinPermiso: true, error: "Solo los administradores de Acumulación de Horas ven el personal cesado." };
+        if (!HC) return { success: false, sinControl: true, error: "El control de personal cesado aún no está activado. Avisa a Joel." };
+        const por = {};
+        todas.forEach((r) => {
+          if (!r.dni || String(r._estadoCrudo || "").toLowerCase() === "rechazado") return;
+          const p = por[r.dni] || (por[r.dni] = { dni: r.dni, nombre: r.nombre, empresa: r.empresa, cargo: r.cargo, acum: 0, perm: 0, deuda: 0, registros: 0, ultimo: "" });
+          if (!p.nombre && r.nombre) p.nombre = r.nombre;
+          p.registros++;
+          const f = String(HP.dia(r.fechaEntrada) || HP.dia(r.fechaRegistro) || "");
+          if (f > p.ultimo) p.ultimo = f;
+          if (esViejo(r)) return;
+          p.acum += Number(r.horasAcumuladas) || 0; p.perm += Number(r.horasPermiso) || 0; p.deuda += Number(r.horasDeuda) || 0;
+        });
+        const fila = (p, extra) => Object.assign({ dni: p.dni, nombre: p.nombre || "", empresa: p.empresa || "", cargo: p.cargo || "", registros: p.registros, ultimo: p.ultimo }, totales(p.acum, p.perm, p.deuda, p.dni), extra);
+        const confirmados = [], sugeridos = [];
+        Object.keys(por).forEach((d) => {
+          const p = por[d], c = HC.cesados[d];
+          if (c) { confirmados.push(fila(p, { fechaCese: c.fecha || "", motivo: c.motivo, por: c.por, confirmado: c.ts })); return; }
+          if (!HC.padron || HC.descartados[d]) return;
+          const pd = HC.padron[d];
+          if (!pd) sugeridos.push(fila(p, { razon: "NO_PADRON", fechaTermino: "" }));
+          else if (pd.ft && pd.ft < HC.hoy) sugeridos.push(fila(p, { razon: "TERMINO", fechaTermino: pd.ft }));
+        });
+        const orden = (a, b) => (a.nombre || "").localeCompare(b.nombre || "");
+        return { success: true, confirmados: confirmados.sort(orden), sugeridos: sugeridos.sort(orden), padronAl: HC.padronAl || "", sinPadron: !HC.padron, motivos: ["CESE", "RENUNCIA VOLUNTARIA", "FIN DE CONTRATO", "OTRO"] };
       }
       function horasListarMotivos() {
         return { success: true, motivos: D.motivos || [] };
       }
-      return { horasListar, horasResumenIndividual, horasResumenGeneral, horasListarMotivos };
+      return { horasListar, horasResumenIndividual, horasResumenGeneral, horasListarMotivos, horasCesados };
     }
     module.exports = { crear };
   }
@@ -85031,7 +85192,7 @@ var require_mod = __commonJS({
       return false;
     }
     var HANDLERS = {
-      horas: { crear: require_mod_horas().crear, acciones: { horasListar: "horasListar", horasResumenIndividual: "horasResumenIndividual", horasResumenGeneral: "horasResumenGeneral", horasListarMotivos: "horasListarMotivos" } },
+      horas: { crear: require_mod_horas().crear, acciones: { horasListar: "horasListar", horasResumenIndividual: "horasResumenIndividual", horasResumenGeneral: "horasResumenGeneral", horasListarMotivos: "horasListarMotivos", horasCesados: "horasCesados" } },
       cap: { crear: require_mod_cap().crear, acciones: { listarCapacitaciones: "capListar", estadisticasCapacitaciones: "capEstadisticas", exportarCapacitaciones: "capExportar" } },
       /* _CAP_EXPORT_SQL_V1: exportarCapacitaciones se atiende aparte, por SQL (ver abajo) */
       /* _MOD_SIMPLES_V1: consultas sin calculo — Azure guarda la respuesta de Google tal cual */
@@ -85154,6 +85315,18 @@ var require_mod = __commonJS({
       let ver = (v.recordset[0].v || "") + "#" + v.recordset[0].n;
       if (TABLAS[modulo]) ver += "#" + await TH.marcas(pool, TABLAS[modulo]);
       if (modulo === "horas") ver += "#p" + Math.floor(Date.now() / 6e5);
+      let hcV = null;   /* _HORAS_CESADOS_V1: confirmados, descartados y padron de los DNI de Horas (si cambian, se recalcula) */
+      if (modulo === "horas") {
+        try {
+          const pgC = require_db().pgDirecto(), rC = await pgC.query("SELECT to_regclass('rl.horas_cesados') IS NOT NULL AS x");
+          if (rC.rows[0] && rC.rows[0].x && String(process.env.HORAS_CESADOS || "").toLowerCase() !== "off") {
+            hcV = (await pgC.query("SELECT coalesce(max(actualizado)::text, '') || '#' || count(*) AS v FROM rl.horas_cesados")).rows[0].v;
+            ver += "#c" + hcV;
+          }
+        } catch (eC) {
+          hcV = null;
+        }
+      }
       let fusTabla = false;
       if (modulo === "estadm") {
         try {
@@ -85189,6 +85362,13 @@ var require_mod = __commonJS({
         }
       }
       if ((M.CLAVES[modulo] || []).some((k) => D[k] === void 0)) return null;
+      if (modulo === "horas" && hcV !== null && Array.isArray(D.registros)) {   /* _HORAS_CESADOS_V1 */
+        try {
+          D._cesados = await require_horas_cesados().paraLectura(Array.from(new Set(D.registros.map((r2) => r2.dni).filter(Boolean))));
+        } catch (eC2) {
+          D._cesados = null;
+        }
+      }
       if (sd) {
         if (modulo === "horas" && Array.isArray(D.registros)) D.registros = D.registros.filter((r2) => deSede(sd, r2.empresa, r2.registradoPor));
         if (modulo === "cap") {
@@ -85445,6 +85625,10 @@ var require_mod = __commonJS({
         if (!m) {
           context.res = { status: 503, body: { success: false, error: "Modulo aun no migrado a Azure" } };
           return;
+        }
+        if (modulo === "horas" && req.body && typeof req.body === "object") {   /* _HORAS_CESADOS_V1: _admH lo decide el servidor, nunca el navegador */
+          delete req.body._admH;
+          if (fn === "horasCesados") req.body._admH = !!(req._sedeU && req._sedeU.usuario) && await require_horas_cesados().esAdminHoras(await getPool(), req._sedeU.usuario, ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas"]);
         }
         const out = salidaDeSede(sd, modulo, await m[fn](req.body || {}));
         out.fuente = "azure";

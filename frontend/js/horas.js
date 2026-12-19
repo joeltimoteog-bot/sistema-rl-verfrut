@@ -434,7 +434,7 @@ function renderSaldoCard(data) {
   const saldo = (t.saldo !== undefined) ? Number(t.saldo) : (acum - perm);
   /* _HORAS_DEUDA_REAL_V1 (06-nov): la deuda que se muestra es la que el trabajador DEBE HOY (saldo negativo). Antes se sumaba la columna deuda: si un permiso se cubrio con un saldo que luego se anulo/corrigio, esa deuda no aparecia (ADANAQUE: mostraba 23.98 h y debe 95.54 h). */ const deuda = Math.max(0, Math.round(-saldo * 100) / 100);
   const det = _permDetalle(t), desde = _desdeTxt(t);
-  document.getElementById('saldoWrap').innerHTML = `
+  document.getElementById('saldoWrap').innerHTML = (window.horasCes ? window.horasCes.banner(data) : '') + `
     <div class="saldo-card">
       <div class="lbl-w">📊 Saldo actual</div>
       <div class="val-w">${saldo.toFixed(2)} <span style="font-size:14px;font-weight:600;opacity:.85">horas</span></div>
@@ -665,7 +665,7 @@ function renderResumenIndividual(d) {
     </div>` : '';
 
   // Saldos con badges
-  document.getElementById('indSaldos').innerHTML = `
+  document.getElementById('indSaldos').innerHTML = (window.horasCes ? window.horasCes.banner(d) : '') + `
     <div class="grid4" style="margin-bottom:14px">
       <div class="stat-card green"><div class="stat-label">🟢 Acumuladas</div><div class="stat-val">${acum.toFixed(2)}</div></div>
       <div class="stat-card blue"><div class="stat-label">🔵 Permiso</div><div class="stat-val">${perm.toFixed(2)}</div>${det ? `<div style="font-size:11px;color:#475569;margin-top:2px">${det}</div>` : ''}</div>
@@ -786,6 +786,7 @@ async function cargarResumenGeneral() {
     if (!d.success) throw new Error(d.error || 'Error al cargar');
     window.horasCache.resumenGeneral = d.resumen || [];
     renderResumenGeneral(window.horasCache.resumenGeneral);
+    if (window.horasCes) window.horasCes.nota(d);   /* _HORAS_CESADOS_V1 */
   } catch (e) {
     if (tb) tb.innerHTML = `<tr><td colspan="8" class="empty">❌ ${e.message}</td></tr>`;
   }

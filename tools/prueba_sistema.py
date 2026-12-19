@@ -29,6 +29,7 @@ CVG = {'modo': 'ok', 'llamadas': []}   # _CV_AZURE_PRIMERO_V1
 CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
+HCE = {'on': False, 'llamadas': []}   # _HORAS_CESADOS_V1
 SEDEP = {'almctl': None, 'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None, 'mr': None, 'mr_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
@@ -93,6 +94,19 @@ def resp_azure(url, post=''):
     if '/api/sup/getSupervisores' in url: return {'success': True, 'fuente': 'azure', 'data': resp_google('getSupervisores')['data']}
     if '/api/sup/getMotivosCasos' in url: return {'success': True, 'fuente': 'azure', 'data': []}
     if '/api/inv/invGetAll' in url: return {'success': True, 'fuente': 'azure', 'productos': [], 'ingresos': [], 'entregas': []}
+    if HCE['on'] and '/api/mod/horas/horasCesados' in url:   # _HORAS_CESADOS_V1
+        HCE['llamadas'].append(['horasCesados', post or ''])
+        if HCE['on'] == 'sinpermiso': return {'success': False, 'sinPermiso': True, 'error': 'Solo los administradores de Acumulación de Horas ven el personal cesado.'}
+        return {'success': True, 'padronAl': '2026-12-17', 'sinPadron': False, 'motivos': ['CESE', 'RENUNCIA VOLUNTARIA', 'FIN DE CONTRATO', 'OTRO'],
+                'sugeridos': [{'dni': '22222222', 'nombre': 'BETO SINPADRON', 'empresa': 'RAPEL', 'cargo': '', 'registros': 2, 'ultimo': '2026-11-15', 'acum': 7, 'perm': 2, 'deuda': 0, 'saldo': 5, 'permTotal': 2, 'razon': 'NO_PADRON', 'fechaTermino': ''},
+                              {'dni': '33333333', 'nombre': 'CARLA TERMINO', 'empresa': 'VERFRUT', 'cargo': '', 'registros': 1, 'ultimo': '2026-11-20', 'acum': 3, 'perm': 0, 'deuda': 0, 'saldo': 3, 'permTotal': 0, 'razon': 'TERMINO', 'fechaTermino': '2026-11-30'}],
+                'confirmados': [{'dni': '44444444', 'nombre': 'DINO CESADO', 'empresa': 'RAPEL', 'cargo': '', 'registros': 4, 'ultimo': '2026-10-01', 'acum': 10, 'perm': 4, 'deuda': 0, 'saldo': 6, 'permTotal': 4, 'fechaCese': '2026-10-05', 'motivo': 'CESE', 'por': 'jtimoteo', 'confirmado': '2026-12-18T20:00:00Z'}]}
+    if HCE['on'] and '/api/mod/horas/horasResumenGeneral' in url:
+        return {'success': True, 'fuente': 'azure', 'resumen': [{'dni': '11111111', 'nombre': 'ANA VIGENTE', 'empresa': 'RAPEL', 'cargo': '', 'acum': 4, 'perm': 0, 'deuda': 0, 'saldo': 4, 'permTotal': 0}], 'cesadosApartados': 1}
+    if HCE['on'] and '/api/horas/guardar/horasCesado' in url:
+        acc = url.split('/api/horas/guardar/')[1].split('?')[0]
+        HCE['llamadas'].append([acc, post or ''])
+        return {'success': True, 'dni': '22222222', 'estado': 'VIGENTE' if 'Quitar' in acc or 'descartar' in (post or '') else 'CESADO'}
     if '/api/mod/' in url:
         partes = url.split('/api/mod/')[1].split('?')[0].split('/')
         MODX['llamadas'].append('/'.join(partes))
@@ -1425,6 +1439,49 @@ with sync_playwright() as pw:
     ok('Horas: sin casillas hr_ guardadas todo sigue como hoy (6 pestañas, abre en Registrar)', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and r['on'] == 'tab-registrar' and r['tras'] == 'tab-general' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
     r, eh = horas_con('jtimoteo', PQ)
     ok('Horas: jtimoteo ve todas las pestañas aunque tenga casillas en NO', r['vis'] == 'registrar,individual,general,aprobaciones,usuarios,config' and not eh, json.dumps(r) + ' | ' + '; '.join(eh[:2]))
+    # ── _HORAS_CESADOS_V1 (18-dic-2026): 👤 Personal cesado en el Resumen General ──
+    HCE['on'] = True; HCE['llamadas'] = []
+    c = nav.new_context(service_workers='block')
+    U = {'usuario': 'jtimoteo', 'nombre': 'JOEL', 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+    c.add_init_script(SIN_ESCAPE)
+    c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec");')
+    c.route('**/*', enrutar)
+    pgc = c.new_page(); ec = []
+    pgc.on('pageerror', lambda e: ec.append(str(e)[:200]))
+    pgc.on('dialog', lambda d: d.accept())
+    pgc.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgc.wait_for_timeout(2500)
+    r = pgc.evaluate("""async () => { showTab('general', document.querySelector('.tab-btn[data-tab="general"]')); await cargarResumenGeneral(); await new Promise(z => setTimeout(z, 400));
+        const b = document.getElementById('hcBtn'), nota = (document.getElementById('hcNota') || {}).innerText || '';
+        if (!b) return { sinBoton: true, nota };
+        b.click(); await new Promise(z => setTimeout(z, 600));
+        const ov = document.getElementById('hcOv'), txt = ov ? ov.innerText : '';
+        horasCes.form('22222222'); await new Promise(z => setTimeout(z, 100));
+        const fe = document.getElementById('hcFe-22222222'), mo = document.getElementById('hcMo-22222222');
+        mo.value = 'RENUNCIA VOLUNTARIA'; fe.value = '2026-12-10';
+        await horasCes.confirmar('22222222'); await new Promise(z => setTimeout(z, 400));
+        return { nota, txt: txt.slice(0, 1500), boton: b.textContent }; }""")
+    marc = [json.loads(x[1] or '{}') for x in HCE['llamadas'] if x[0] == 'horasCesadoMarcar']
+    ok('Horas: el Resumen General avisa cuántos cesados se apartaron y el administrador ve 👤 Personal cesado (_HORAS_CESADOS_V1)',
+       not r.get('sinBoton') and 'apartado' in r.get('nota', '') and 'Personal cesado' in r.get('boton', ''), json.dumps(r, ensure_ascii=False)[:300])
+    t = r.get('txt', '')
+    ok('Horas: Personal cesado muestra los posibles cesados del padrón (no figura / fecha de término) y los confirmados con su saldo final',
+       'BETO SINPADRON' in t and 'No figura en el padrón' in t and 'Fecha de término 30/11/2026' in t and 'DINO CESADO' in t and '05/10/2026' in t and '6.00' in t and 'Posibles cesados' in t, t[:300])
+    ok('Horas: confirmar cese envía DNI, fecha y motivo al servidor',
+       len(marc) == 1 and marc[0].get('dni') == '22222222' and marc[0].get('fecha') == '2026-12-10' and marc[0].get('motivo') == 'RENUNCIA VOLUNTARIA' and marc[0].get('usuario') == 'jtimoteo', json.dumps(marc))
+    r = pgc.evaluate("""() => { const html = horasCes.banner({ cesado: { fecha: '2026-12-10', motivo: 'CESE' } }); return { b: html, nada: horasCes.banner({}) }; }""")
+    ok('Horas: el saldo / resumen individual de un cesado muestra el aviso (y nada si no lo es)', 'CESADO' in r['b'] and '10/12/2026' in r['b'] and r['nada'] == '', json.dumps(r, ensure_ascii=False)[:200])
+    ok('Horas: Personal cesado sin errores de JavaScript', not ec, '; '.join(ec[:3]))
+    c.close()
+    HCE['on'] = 'sinpermiso'
+    c = nav.new_context(service_workers='block')
+    U = {'usuario': 'dsanchez', 'nombre': 'D', 'rol': 'supervisor', 'sector': '', 'empresa': 'VERFRUT'}
+    c.add_init_script(SIN_ESCAPE)
+    c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec");')
+    c.route('**/*', enrutar)
+    pgc = c.new_page(); pgc.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgc.wait_for_timeout(2500)
+    r = pgc.evaluate("() => !document.getElementById('hcBtn')")
+    ok('Horas: una registradora (usuario básico) no ve el botón 👤 Personal cesado', r)
+    c.close(); HCE['on'] = False
     # ── _SUBCASILLAS_V1 (15-dic): Cartas de Preaviso y Programador de Almuerzos ──
     def pagina_con(pagina, usuario, perm, js):
         c = nav.new_context(service_workers='block')
