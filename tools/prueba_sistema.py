@@ -1481,6 +1481,15 @@ with sync_playwright() as pw:
     pgc = c.new_page(); pgc.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgc.wait_for_timeout(2500)
     r = pgc.evaluate("() => !document.getElementById('hcBtn')")
     ok('Horas: una registradora (usuario básico) no ve el botón 👤 Personal cesado', r)
+    c.close()
+    c = nav.new_context(service_workers='block')
+    U = {'usuario': 'cviviana', 'nombre': 'C', 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+    c.add_init_script(SIN_ESCAPE)
+    c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec");')
+    c.route('**/*', enrutar)
+    pgc = c.new_page(); pgc.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgc.wait_for_timeout(2500)
+    r = pgc.evaluate("""async () => { showTab('general', document.querySelector('.tab-btn[data-tab="general"]')); try { await cargarResumenGeneral(); } catch (e) {} await new Promise(z => setTimeout(z, 400)); return !document.getElementById('hcBtn'); }""")
+    ok('Horas: una administradora que no es fija (cviviana) no ve el botón 👤 Personal cesado', r)
     c.close(); HCE['on'] = False
     # ── _SUBCASILLAS_V1 (15-dic): Cartas de Preaviso y Programador de Almuerzos ──
     def pagina_con(pagina, usuario, perm, js):

@@ -79911,12 +79911,11 @@ var require_horas_cesados = __commonJS({
       }
       return { status: 404, body: { success: false, error: "Accion desconocida" } };
     }
-    /* quien es administrador de Horas: los fijos o un administrador con Horas marcado en Acceso a Modulos */
+    /* quien es administrador de Horas para Personal cesado: SOLO los fijos (decision de Joel 18-dic: alopez y cviviana no, aunque tengan Horas marcado) */
     async function esAdminHoras(pool, usuario, fijos) {
       const u = String(usuario || "").trim().toLowerCase();
       if (!u) return false;
-      if ((fijos || []).indexOf(u) >= 0) return true;
-      try { return !!(await require_admin_marcado().marcado(pool, u, "navHoras")); } catch (e) { return false; }
+      return (fijos || []).indexOf(u) >= 0;
     }
     module.exports = { ACCIONES, MOTIVOS, paraLectura, bloqueo, ejecutar, esAdminHoras, _nd: nd };
   }

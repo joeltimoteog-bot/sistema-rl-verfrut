@@ -10,6 +10,8 @@
   if (window.horasCes) return;
   var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api/';
   var st = { datos: null };
+  var FIJOS = ['jtimoteo', 'mportocarrero', 'jfernandez', 'lcovenas'];   /* solo ellos ven Personal cesado (decision de Joel 18-dic) */
+  function esFijo() { try { return FIJOS.indexOf(String((typeof USER !== 'undefined' && USER && USER.usuario) || '').toLowerCase().trim()) >= 0; } catch (e) { return false; } }
   function tk() { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dmy(s) { return s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + '/' + String(s).slice(0, 4) : ''; }
@@ -29,6 +31,7 @@
   function boton() {
     if (q('hcBtn')) return;
     if (typeof ES_BASICO !== 'undefined' && ES_BASICO) return;
+    if (!esFijo()) return;
     var cont = document.querySelector('#tab-general .card > div > div[style*="gap:8px"]');
     if (!cont) return;
     var b = document.createElement('button'); b.id = 'hcBtn'; b.className = 'btn btn-sm'; b.style.cssText = 'background:#334155;color:#fff';
@@ -40,7 +43,7 @@
     boton();
     var n = d && d.cesadosApartados, el = q('hcNota');
     if (!el) { var t = document.querySelector('#tab-general .tbl-wrap'); if (!t) return; el = document.createElement('div'); el.id = 'hcNota'; el.style.cssText = 'font-size:12px;color:#475569;margin:8px 0 0'; t.parentNode.insertBefore(el, t.nextSibling); }
-    el.innerHTML = n ? '👤 ' + n + ' trabajador(es) cesado(s) apartado(s) de este resumen' + ((typeof ES_BASICO !== 'undefined' && ES_BASICO) ? '.' : ': míralos con <b>👤 Personal cesado</b>.') : '';
+    el.innerHTML = n ? '👤 ' + n + ' trabajador(es) cesado(s) apartado(s) de este resumen' + (!esFijo() ? '.' : ': míralos con <b>👤 Personal cesado</b>.') : '';
   }
   /* aviso en el saldo / resumen individual de un cesado */
   function banner(d) {
