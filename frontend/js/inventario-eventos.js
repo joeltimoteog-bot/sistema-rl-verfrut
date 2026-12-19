@@ -261,9 +261,9 @@
       h += '<div class="card" style="margin-bottom:14px"><div class="card-title">🥫 Productos del evento</div>';
       if (!e.productos.length) h += '<div class="empty">Aún no hay productos. ' + (E.config ? 'Define en ⚙️ Configuración qué lleva cada ' + esc(unidad(1)) + '.' : 'Joel Timoteo debe definir qué lleva cada ' + esc(unidad(1)) + '.') + '</div>';
       else {
-        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Falta llegar</th><th>Usado</th><th>Stock</th><th>Alcanza para</th></tr></thead><tbody>' +
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Dañado</th><th>Falta llegar</th><th>Usado</th><th>Stock útil</th><th>Alcanza para</th><th>Observación</th></tr></thead><tbody>' +
           e.productos.map(function (p) {
-            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>' + (abierto() && P('recepcion') && p.recibido > 0 && (e.receta || []).length ? ' <button class="btn-tbl ev-pasar" data-de="' + esc(p.producto) + '" data-n="' + p.recibido + '" title="Pasar sus recepciones a un producto de la lista" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;white-space:nowrap">🔗 Pasar a…</button>' : '')) + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td></tr>';
+            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>' + (abierto() && P('recepcion') && p.recibido > 0 && (e.receta || []).length ? ' <button class="btn-tbl ev-pasar" data-de="' + esc(p.producto) + '" data-n="' + p.recibido + '" title="Pasar sus recepciones a un producto de la lista" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;white-space:nowrap">🔗 Pasar a…</button>' : '')) + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (Number(p.danado) > 0 ? '<b style="color:#b91c1c">' + f(p.danado) + '</b>' : '—') + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td><td style="font-size:12px;color:#64748b;max-width:260px">' + (p.danado_obs ? '⚠️ ' + esc(p.danado_obs) : '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           '<div style="margin-top:10px;font-weight:700;color:#0a2463">Ahora se pueden armar como máximo ' + f(e.max_armables) + ' ' + esc(unidad(e.max_armables)) + '.</div>';
       }
@@ -272,6 +272,33 @@
     }
     if (P('cierre')) h += cierreHtml(e, E);
     c.innerHTML = h; enlazar(c);
+  }
+  /* _INV_DANADO_V1 (19-dic-2026): producto que llego danado o en mal estado (no entra al stock) */
+  var DANO_TIPOS = ['Envase roto o derramado', 'Abollado o aplastado', 'Vencido o por vencer', 'Húmedo o contaminado', 'Otro'];
+  function danoHtml(R) {
+    if (!(S.est && S.est.danadoActivo)) return '';
+    var si = !!(R && Number(R.danado) > 0), tipos = (S.est.danoTipos || DANO_TIPOS).slice(); if (si && R.danado_tipo && tipos.indexOf(R.danado_tipo) < 0) tipos.push(R.danado_tipo);
+    return '<div id="rcDanW" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;margin-top:12px">' +
+      '<label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#b91c1c;cursor:pointer;margin:0"><input type="checkbox" id="rcDan"' + (si ? ' checked' : '') + '> ⚠️ Llegó producto dañado o en mal estado</label>' +
+      '<div id="rcDanB" style="display:' + (si ? 'flex' : 'none') + ';flex-wrap:wrap;gap:12px;margin-top:10px">' +
+      '<div class="fg" style="margin:0"><label class="lbl">Unidades dañadas *</label><input type="number" id="rcDanN" min="0" step="1" placeholder="0" style="width:150px"' + (si ? ' value="' + esc(R.danado) + '"' : '') + '></div>' +
+      '<div class="fg" style="margin:0"><label class="lbl">Tipo de daño *</label><select id="rcDanT"><option value="">Seleccionar...</option>' + tipos.map(function (t) { return '<option' + (si && R.danado_tipo === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="fg" style="margin:0;flex:1;min-width:240px"><label class="lbl">Observación del daño *</label><input type="text" id="rcDanO" maxlength="300" placeholder="Ej: 2 cajas llegaron mojadas; se avisó al proveedor"' + (si && R.danado_obs ? ' value="' + esc(R.danado_obs) + '"' : '') + '></div></div>' +
+      '<div id="rcDanRes" style="font-size:13px;color:#b91c1c;margin-top:8px"></div></div>';
+  }
+  function danoDatos() {
+    var k = $('rcDan');
+    if (!k || !k.checked) return { danado: 0 };
+    return { danado: val('rcDanN'), danado_tipo: val('rcDanT'), danado_obs: val('rcDanO') };
+  }
+  function danoError() {
+    var k = $('rcDan'); if (!k || !k.checked) return '';
+    var n = Number(val('rcDanN')) || 0, lleg = (Number(val('rcN')) || 0) * (Number(val('rcU')) || 0);
+    if (!(n > 0)) return 'Indica cuántas unidades llegaron dañadas (o desmarca "Llegó producto dañado").';
+    if (n > lleg) return 'Las unidades dañadas no pueden ser más de las que llegaron (' + f(lleg) + ').';
+    if (!val('rcDanT')) return 'Elige el tipo de daño.';
+    if (String(val('rcDanO')).trim().length < 3) return 'Escribe la observación del producto dañado.';
+    return '';
   }
   function tablaDias(e) {
     if (!e.dias.length) return '<div class="empty">Aún no hay armado ni entregas.</div>';
@@ -337,7 +364,7 @@
         '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;background:#f1f5f9;border-radius:10px;padding:14px;margin-top:12px">' +
         '<div class="fg" style="margin:0"><label class="lbl">Cajas o paquetes que llegaron *</label><input type="number" id="rcN" min="0" step="1" placeholder="0" style="width:170px"' + va('empaques') + '></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">×</div>' +
         '<div class="fg" style="margin:0"><label class="lbl">Unidades en cada uno *</label><input type="number" id="rcU" min="1" step="1" placeholder="0" style="width:170px"' + va('und_empaque') + '></div><div style="font-size:22px;font-weight:800;color:#64748b;padding-bottom:6px">=</div>' +
-        '<div><div class="lbl">Unidades que entran al stock</div><div id="rcTot" style="font-size:28px;font-weight:800;color:#0a2463">' + (R ? f(R.unidades) : '0') + '</div></div></div>' +
+        '<div><div class="lbl">Unidades que llegaron</div><div id="rcTot" style="font-size:28px;font-weight:800;color:#0a2463">' + (R ? f(R.unidades) : '0') + '</div></div></div>' + danoHtml(R) +
         '<div class="grid2" style="margin-top:12px"><div class="fg"><label class="lbl">Recibe</label><input type="text" id="rcResp" list="evRespList" placeholder="Quién recibe en almacén"' + va('responsable') + '></div>' +
         '<div class="fg"><label class="lbl">Observaciones</label><input type="text" id="rcObs" placeholder="Proveedor, guía, etc."' + va('obs') + '></div></div>' +
         (R ? '<div class="fg" style="margin-top:12px"><label class="lbl">Motivo de la corrección *</label><input type="text" id="rcMotivo" maxlength="200" placeholder="Ej: se registró con otro nombre / la cantidad real era otra"></div>' +
@@ -347,7 +374,7 @@
     h += '<div class="card"><div class="card-title">📋 Recepciones del evento</div>';
     if (!e.recepciones.length) h += '<div class="empty">Sin recepciones</div>';
     else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Producto</th><th>Viene en</th><th>Llegaron</th><th>Unidades c/u</th><th>Unidades</th><th>Vence</th><th>Recibe</th><th>Registró</th><th></th></tr></thead><tbody>' +
-      e.recepciones.map(function (r) { return '<tr><td>' + dma(r.fecha) + '</td><td><b>' + esc(r.producto) + '</b>' + (r.marca || r.contenido ? '<div style="font-size:11.5px;color:#64748b">' + esc([r.marca, r.contenido].filter(Boolean).join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.empaque || '') + '</td><td>' + f(r.empaques) + '</td><td>' + f(r.und_empaque) + '</td><td><b>' + f(r.unidades) + '</b></td><td>' + (r.vence ? dma(r.vence) : '—') + '</td><td>' + esc(r.responsable || '') + '</td><td>' + esc(r.usuario || '') + (r.editado_por ? '<div><span class="badge badge-warn" title="Corregido por ' + esc(r.editado_por) + '">✏️ corregido</span></div>' : '') + '</td><td style="white-space:nowrap">' + (abierto() ? '<button class="btn-tbl ev-editar" data-id="' + r.id + '" title="Corregir (nombre, cantidad o datos)" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;margin-right:4px">✏️</button><button class="btn-tbl btn-del ev-anular" data-acc="recepcionAnular" data-id="' + r.id + '" data-al="evAl-rec" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      e.recepciones.map(function (r) { return '<tr><td>' + dma(r.fecha) + '</td><td><b>' + esc(r.producto) + '</b>' + (r.marca || r.contenido ? '<div style="font-size:11.5px;color:#64748b">' + esc([r.marca, r.contenido].filter(Boolean).join(' · ')) + '</div>' : '') + '</td><td>' + esc(r.empaque || '') + '</td><td>' + f(r.empaques) + '</td><td>' + f(r.und_empaque) + '</td><td><b>' + f(r.unidades) + '</b>' + (Number(r.danado) > 0 ? '<div><span class="badge" style="background:#fee2e2;color:#b91c1c;white-space:nowrap" title="' + esc((r.danado_tipo || 'Dañado') + (r.danado_obs ? ': ' + r.danado_obs : '')) + '">⚠️ ' + f(r.danado) + ' dañadas</span></div>' : '') + '</td><td>' + (r.vence ? dma(r.vence) : '—') + '</td><td>' + esc(r.responsable || '') + '</td><td>' + esc(r.usuario || '') + (r.editado_por ? '<div><span class="badge badge-warn" title="Corregido por ' + esc(r.editado_por) + '">✏️ corregido</span></div>' : '') + '</td><td style="white-space:nowrap">' + (abierto() ? '<button class="btn-tbl ev-editar" data-id="' + r.id + '" title="Corregir (nombre, cantidad o datos)" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;margin-right:4px">✏️</button><button class="btn-tbl btn-del ev-anular" data-acc="recepcionAnular" data-id="' + r.id + '" data-al="evAl-rec" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     c.innerHTML = h + '</div>'; enlazar(c);
   }
 
@@ -710,7 +737,7 @@
     var sec = doc.splitTextToSize(j.sectores || '—', W - 2 * M - 42); doc.text(sec, M + 42, y); y += 5 * sec.length + 4;
     if (dons.length) tabla(['Donación: quién recibe', 'Cantidad', 'Autoriza', 'Sustento'], dons.map(function (x) { return [x.recibe, f(x.cantidad), x.autoriza, x.sustento || '']; }), { columnStyles: { 1: { halign: 'right' } } });
     var rec = e.productos.filter(function (p) { return p.en_receta || p.stock; });
-    if (rec.length) tabla(['Stock de productos (al momento del reporte)', 'Recibido', 'Usado', 'Stock'], rec.map(function (p) { return [p.producto, f(p.recibido), f(p.usado + p.salidas), f(p.stock)]; }), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' } } });
+    if (rec.length) tabla(['Stock de productos (al momento del reporte)', 'Recibido', 'Dañado', 'Usado', 'Stock'], rec.map(function (p) { return [p.producto, f(p.recibido), f(Number(p.danado) || 0), f(p.usado + p.salidas), f(p.stock)]; }), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } } });   /* _INV_DANADO_V1 */
     if (y > 235) { doc.addPage(); y = 30; }
     y = Math.max(y + 18, 240); var cw = (W - 2 * M - 16) / 3;
     [[j.responsable, 'Responsable de la entrega'], [j.subresponsable, 'Subresponsable'], [j.autoriza, 'Autoriza las donaciones']].forEach(function (p, i) {
@@ -767,8 +794,12 @@
     on('ciAbrir', 'click', function () { S.verCierre = true; pInicio(); });
     on('ciBtn', 'click', function () { enviar('cierreGuardar', { tipo: val('ciTipo'), producto: val('ciProd'), cantidad: val('ciCant'), destino: val('ciDest'), detalle: val('ciDet'), autoriza: val('ciAut'), fecha: val('ciFecha') }, 'evAl-cierre', 'Cierre registrado.', $('ciBtn')); });
     /* recepcion */
-    var tot = function () { var t = $('rcTot'); if (t) t.textContent = f((Number(val('rcN')) || 0) * (Number(val('rcU')) || 0)); };
-    on('rcN', 'input', tot); on('rcU', 'input', tot);
+    var tot = function () {
+      var lleg = (Number(val('rcN')) || 0) * (Number(val('rcU')) || 0), t = $('rcTot'); if (t) t.textContent = f(lleg);
+      var k = $('rcDan'), b = $('rcDanB'), res = $('rcDanRes'); if (b) b.style.display = k && k.checked ? 'flex' : 'none';   /* _INV_DANADO_V1 */
+      if (res) { var d = k && k.checked ? Number(val('rcDanN')) || 0 : 0; res.textContent = d > 0 ? 'Llegaron ' + f(lleg) + ' · dañadas ' + f(d) + ' · entran al stock ' + f(Math.max(0, lleg - d)) : ''; }
+    };
+    on('rcN', 'input', tot); on('rcU', 'input', tot); on('rcDan', 'change', tot); on('rcDanN', 'input', tot); tot();
     on('rcProd', 'change', function () { var w = $('rcOtroW'); if (w) w.style.display = val('rcProd') === '__otro' ? '' : 'none'; });
     /* _INV_REC_EDITAR_V1: corregir una recepcion y pasar un nombre mal escrito a un producto de la lista */
     Array.prototype.forEach.call(c.querySelectorAll('.ev-editar'), function (b) { b.addEventListener('click', function () {
@@ -780,14 +811,16 @@
       if (!S.recEd) return;
       var p = val('rcProd') === '__otro' ? val('rcOtro') : val('rcProd');
       if (val('rcMotivo').length < 3) { aviso('evAl-rec', 'err', 'Indica el motivo de la corrección.'); return; }
-      var j = await enviar('recepcionEditar', { id: S.recEd.r.id, motivo: val('rcMotivo'), producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, 'evAl-rec', null, $('rcEdBtn'));
+      var de = danoError(); if (de) { aviso('evAl-rec', 'err', de); return; }   /* _INV_DANADO_V1 */
+      var j = await enviar('recepcionEditar', Object.assign({ id: S.recEd.r.id, motivo: val('rcMotivo'), producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, danoDatos()), 'evAl-rec', null, $('rcEdBtn'));
       if (j) { S.recEd = null; pRecepcion(); aviso('evAl-rec', 'ok', 'Recepción corregida: ' + f(j.unidades) + ' unidades de ' + p + '. Las cuentas ya se recalcularon.'); }
     });
     Array.prototype.forEach.call(c.querySelectorAll('.ev-pasar'), function (b) { b.addEventListener('click', function () { pasarA(b.dataset.de, Number(b.dataset.n) || 0); }); });
     on('rcBtn', 'click', async function () {
       var p = val('rcProd') === '__otro' ? val('rcOtro') : val('rcProd');
-      var j = await enviar('recepcionGuardar', { producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, 'evAl-rec', null, $('rcBtn'));
-      if (j) aviso('evAl-rec', 'ok', 'Recepción registrada: ' + f(j.unidades) + ' unidades de ' + p + '.');
+      var de = danoError(); if (de) { aviso('evAl-rec', 'err', de); return; }   /* _INV_DANADO_V1 */
+      var j = await enviar('recepcionGuardar', Object.assign({ producto: p, marca: val('rcMarca'), contenido: val('rcCont'), empaque: val('rcEmp'), fecha: val('rcFecha'), vence: val('rcVence'), empaques: val('rcN'), und_empaque: val('rcU'), responsable: val('rcResp'), obs: val('rcObs') }, danoDatos()), 'evAl-rec', null, $('rcBtn'));
+      if (j) aviso('evAl-rec', 'ok', 'Recepción registrada: ' + f(j.unidades) + ' unidades de ' + p + (Number(j.danado) > 0 ? ' (' + f(j.danado) + ' dañadas; entran ' + f(j.util) + ' al stock)' : '') + '.');
     });
     /* armar */
     on('arCant', 'input', previewArmado);

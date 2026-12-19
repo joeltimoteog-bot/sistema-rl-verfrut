@@ -80842,17 +80842,17 @@ var require_inv_eventos = __commonJS({
     async function productos(q, id) {
       if (id === 0) return { lista: [], max: 0 };
       const rec = (await q.query("SELECT producto, cantidad, unidad, pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows;
-      const ing = (await q.query("SELECT lower(btrim(producto)) AS k, min(producto) AS producto, sum(unidades) AS n, min(vence)::text AS vence FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado GROUP BY 1", [id])).rows;
+      const ing = (await q.query("SELECT lower(btrim(producto)) AS k, min(producto) AS producto, sum(unidades) AS n, sum(" + DAN_SQL + ") AS d, min(vence)::text AS vence, string_agg(CASE WHEN " + DAN_SQL + " > 0 THEN coalesce(nullif(btrim(to_jsonb(r) ->> 'danado_tipo'), ''), 'Dañado') || coalesce(': ' || nullif(btrim(to_jsonb(r) ->> 'danado_obs'), ''), '') END, ' | ' ORDER BY r.id) AS dobs FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado GROUP BY 1", [id])).rows;   /* _INV_DANADO_V1 */
       const uso = (await q.query("SELECT lower(btrim(x->>'producto')) AS k, sum((x->>'cantidad')::numeric) AS n FROM rl.inve_armados a, jsonb_array_elements(a.consumo) x WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1", [id])).rows;
       const sal = (await q.query("SELECT lower(btrim(producto)) AS k, sum(cantidad) AS n FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1", [id])).rows;
-      const M = {}, pon = (k, nombre) => M[k] || (M[k] = { producto: nombre, unidad: "", por_canasta: 0, pedido: null, recibido: 0, usado: 0, salidas: 0, vence: null, en_receta: false });
+      const M = {}, pon = (k, nombre) => M[k] || (M[k] = { producto: nombre, unidad: "", por_canasta: 0, pedido: null, recibido: 0, danado: 0, danado_obs: "", usado: 0, salidas: 0, vence: null, en_receta: false });
       rec.forEach((r) => { const p = pon(low(r.producto), r.producto); p.unidad = r.unidad || ""; p.por_canasta = N(r.cantidad); p.pedido = r.pedido == null ? null : N(r.pedido); p.en_receta = true; });
-      ing.forEach((r) => { const p = pon(r.k, r.producto); p.recibido = N(r.n); p.vence = r.vence; });
+      ing.forEach((r) => { const p = pon(r.k, r.producto); p.recibido = N(r.n); p.danado = N(r.d); p.danado_obs = r.dobs || ""; p.vence = r.vence; });
       uso.forEach((r) => { pon(r.k, r.k).usado = N(r.n); });
       sal.forEach((r) => { pon(r.k, r.k).salidas = N(r.n); });
       let max = null;
       const lista = Object.keys(M).map((k) => {
-        const p = M[k]; p.stock = p.recibido - p.usado - p.salidas; p.falta = p.pedido == null ? null : Math.max(0, p.pedido - p.recibido);
+        const p = M[k]; p.stock = p.recibido - p.danado - p.usado - p.salidas; p.falta = p.pedido == null ? null : Math.max(0, p.pedido - (p.recibido - p.danado));   /* _INV_DANADO_V1: lo danado no entra al stock y sigue faltando del pedido */
         p.alcanza = p.en_receta && p.por_canasta > 0 ? Math.max(0, Math.floor(p.stock / p.por_canasta + 1e-9)) : null;
         if (p.alcanza != null) max = max == null ? p.alcanza : Math.min(max, p.alcanza);
         return p;
@@ -80862,10 +80862,33 @@ var require_inv_eventos = __commonJS({
     /* _INV_REC_EDITAR_V1 (18-dic-2026, pedido de Joel): corregir una recepcion (nombre, cantidad, datos) o pasar todas las recepciones
        de un nombre mal escrito ("ACEITE") a un producto de la lista ("ACEITE X 900ML"). Queda el historial en la columna cambios
        (quien, cuando, motivo, antes y despues) y se ve en Actividad. revisar() impide que algun stock quede en negativo. */
-    var REC_CAMPOS = ["fecha", "producto", "marca", "contenido", "empaque", "empaques", "und_empaque", "unidades", "vence", "responsable", "obs"];
+    var REC_CAMPOS = ["fecha", "producto", "marca", "contenido", "empaque", "empaques", "und_empaque", "unidades", "vence", "responsable", "obs", "danado", "danado_tipo", "danado_obs"];
     function recTxt(o) {
       o = o || {};
-      return String(o.producto || "") + " · " + (Number(o.empaques) || 0) + " × " + (Number(o.und_empaque) || 0) + " = " + (Number(o.unidades) || 0) + (o.fecha ? " (llegada " + ddmm(o.fecha) + ")" : "");
+      return String(o.producto || "") + " · " + (Number(o.empaques) || 0) + " × " + (Number(o.und_empaque) || 0) + " = " + (Number(o.unidades) || 0) + (Number(o.danado) > 0 ? " (" + Number(o.danado) + " dañadas)" : "") + (o.fecha ? " (llegada " + ddmm(o.fecha) + ")" : "");
+    }
+    /* _INV_DANADO_V1 (19-dic-2026, pedido de Joel): en la recepcion se registra el producto que llego danado o en mal estado:
+       unidades danadas, tipo de dano y observacion. Lo danado NO entra al stock (stock = recibido - danado - usado - salidas)
+       y sigue como faltante del pedido. Columnas danado / danado_tipo / danado_obs de rl.inve_recepciones (migracion
+       inventario-danado.sql). Si las columnas aun no existen, todo sigue como antes y no se acepta registrar dano. */
+    var DAN_SQL = "coalesce(nullif(to_jsonb(r) ->> 'danado', '')::numeric, 0)";
+    var DANO_TIPOS = ["Envase roto o derramado", "Abollado o aplastado", "Vencido o por vencer", "Húmedo o contaminado", "Otro"];
+    var _colDan = 0;
+    async function colDanado(q) {
+      if (_colDan) return true;
+      const r = await q.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'rl' AND table_name = 'inve_recepciones' AND column_name = 'danado'");
+      if (r.rows.length) { _colDan = 1; return true; }
+      return false;
+    }
+    function danoLeer(b, unidades) {
+      const d = numero(b && b.danado);
+      if (!(d > 0)) return { danado: 0, danado_tipo: "", danado_obs: "" };
+      if (d > unidades) no("Las unidades dañadas (" + d + ") no pueden ser más de las que llegaron (" + unidades + ").");
+      const tipo = txt(b.danado_tipo, 60);
+      if (DANO_TIPOS.indexOf(tipo) < 0) no("Elige el tipo de daño.");
+      const obs = txt(b.danado_obs, 300);
+      if (obs.length < 3) no("Escribe la observación del producto dañado.");
+      return { danado: d, danado_tipo: tipo, danado_obs: obs };
     }
     function recLeer(b) {
       const p = txt(b.producto, 120), emp = numero(b.empaques), und = numero(b.und_empaque), fecha = String(b.fecha || "");
@@ -80875,11 +80898,11 @@ var require_inv_eventos = __commonJS({
       if (!(und > 0)) no("Indica cuántas unidades trae cada caja o paquete.");
       const vence = b.vence ? String(b.vence) : null;
       if (vence && !esFecha(vence)) no("Revisa la fecha de vencimiento.");
-      return { fecha, producto: p, marca: txt(b.marca, 80), contenido: txt(b.contenido, 60), empaque: txt(b.empaque, 30), empaques: emp, und_empaque: und, unidades: emp * und, vence, responsable: txt(b.responsable, 120), obs: txt(b.obs, 400) };
+      return Object.assign({ fecha, producto: p, marca: txt(b.marca, 80), contenido: txt(b.contenido, 60), empaque: txt(b.empaque, 30), empaques: emp, und_empaque: und, unidades: emp * und, vence, responsable: txt(b.responsable, 120), obs: txt(b.obs, 400) }, danoLeer(b, emp * und));
     }
     function recFoto(j) {
       const o = {};
-      REC_CAMPOS.forEach((k) => { const v = j[k]; o[k] = ["empaques", "und_empaque", "unidades"].indexOf(k) >= 0 ? Number(v) || 0 : v == null ? (k === "vence" ? null : "") : String(v).slice(0, k === "fecha" || k === "vence" ? 10 : 400); });
+      REC_CAMPOS.forEach((k) => { const v = j[k]; o[k] = ["empaques", "und_empaque", "unidades", "danado"].indexOf(k) >= 0 ? Number(v) || 0 : v == null ? (k === "vence" ? null : "") : String(v).slice(0, k === "fecha" || k === "vence" ? 10 : 400); });
       return o;
     }
     async function recCorregir(c, id, rid, nuevo, u, motivo) {
@@ -80888,10 +80911,12 @@ var require_inv_eventos = __commonJS({
       if (!Object.prototype.hasOwnProperty.call(a.j, "cambios")) no("La corrección de recepciones aún no está activada. Avisa a Joel Timoteo.");
       const antes = recFoto(a.j), despues = recFoto(nuevo);
       if (REC_CAMPOS.every((k) => String(antes[k] == null ? "" : antes[k]) === String(despues[k] == null ? "" : despues[k]))) return false;
+      const hayD = await colDanado(c);   /* _INV_DANADO_V1 */
+      if (!hayD && despues.danado > 0) no("El registro de producto dañado aún no está activado. Avisa a Joel Timoteo.");
       await c.query(`UPDATE rl.inve_recepciones SET fecha = $3, producto = $4, marca = $5, contenido = $6, empaque = $7, empaques = $8, und_empaque = $9, unidades = $10, vence = $11,
-          responsable = $12, obs = $13, editado_por = $14, editado_ts = now(),
+          responsable = $12, obs = $13, editado_por = $14, editado_ts = now(),${hayD ? " danado = $18, danado_tipo = $19, danado_obs = $20," : ""}
           cambios = coalesce(cambios, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('ts', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'por', $14::text, 'motivo', $15::text, 'antes', $16::jsonb, 'despues', $17::jsonb))
-        WHERE id = $1 AND evento_id = $2`, [rid, id, despues.fecha, despues.producto, despues.marca, despues.contenido, despues.empaque, despues.empaques, despues.und_empaque, despues.unidades, despues.vence, despues.responsable, despues.obs, u, motivo, JSON.stringify(antes), JSON.stringify(despues)]);
+        WHERE id = $1 AND evento_id = $2`, [rid, id, despues.fecha, despues.producto, despues.marca, despues.contenido, despues.empaque, despues.empaques, despues.und_empaque, despues.unidades, despues.vence, despues.responsable, despues.obs, u, motivo, JSON.stringify(antes), JSON.stringify(despues)].concat(hayD ? [despues.danado, despues.danado_tipo || null, despues.danado_obs || null] : []));   /* _INV_DANADO_V1: todo en un solo UPDATE */
       return true;
     }
     /* despues de aplicar un cambio: ninguna cuenta puede quedar en negativo */
@@ -80932,12 +80957,13 @@ var require_inv_eventos = __commonJS({
         out.sectores = sede === "OLMOS" ? SECTORES_OLMOS.slice() : (await q.query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
       } catch (eL) {}
       try { out.responsables = await usuariosSede(q, sede); } catch (eU) {}
+      try { out.danadoActivo = await colDanado(q); out.danoTipos = DANO_TIPOS; } catch (eDn) { out.danadoActivo = false; }   /* _INV_DANADO_V1 */
       if (id == null) return out;
       const D = await dias(q, id), P = await productos(q, id);
       out.evento = Object.assign({}, evs.find((e) => e.id === id), {
         dias: D.filas, productos: P.lista, max_armables: P.max,
         receta: id === 0 ? [] : (await q.query("SELECT producto, cantidad::float8 AS cantidad, unidad, pedido::float8 AS pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows,
-        recepciones: id === 0 || !(permisos.recepcion || permisos.reporte) ? [] :   /* _INV_REP_INGRESOS_V1: el reporte del dia tambien lleva los ingresos */ (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario, to_jsonb(r) ->> 'editado_por' AS editado_por, to_jsonb(r) ->> 'editado_ts' AS editado_ts FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        recepciones: id === 0 || !(permisos.recepcion || permisos.reporte) ? [] :   /* _INV_REP_INGRESOS_V1: el reporte del dia tambien lleva los ingresos */ (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario, to_jsonb(r) ->> 'editado_por' AS editado_por, to_jsonb(r) ->> 'editado_ts' AS editado_ts, " + DAN_SQL + "::float8 AS danado, to_jsonb(r) ->> 'danado_tipo' AS danado_tipo, to_jsonb(r) ->> 'danado_obs' AS danado_obs FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
         armados: id === 0 || !permisos.armar ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
         jornadas: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
         donaciones: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
@@ -80957,9 +80983,9 @@ var require_inv_eventos = __commonJS({
       const M = [], f = (n) => Number(n) || 0, L = 600;
       const pon = (tipo, ts, u, texto, extra) => { if (ts) M.push(Object.assign({ tipo, ts, usuario: low(u), texto }, extra || {})); };
       if (id !== 0) {
-        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und, unidades::float8 AS unidades, anulado, anulado_por, " + T("anulado_ts") + " AS ats, coalesce(to_jsonb(x0) -> 'cambios', '[]'::jsonb) AS cambios FROM rl.inve_recepciones x0 WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und, unidades::float8 AS unidades, anulado, anulado_por, " + T("anulado_ts") + " AS ats, coalesce(to_jsonb(x0) -> 'cambios', '[]'::jsonb) AS cambios, coalesce(nullif(to_jsonb(x0) ->> 'danado', '')::float8, 0) AS dan, to_jsonb(x0) ->> 'danado_tipo' AS dtipo FROM rl.inve_recepciones x0 WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
           (Array.isArray(x.cambios) ? x.cambios : []).forEach((k) => { if (k && k.ts) pon("EDICION", k.ts, k.por, "Corrigió la recepción: " + recTxt(k.antes) + " → " + recTxt(k.despues) + (k.motivo ? " (motivo: " + txt(k.motivo, 120) + ")" : ""), {}); });   /* _INV_REC_EDITAR_V1 */
-          pon("RECEPCION", x.ts, x.usuario, "Recibió " + f(x.empaques) + " " + (txt(x.empaque, 30) || "empaque(s)").toLowerCase() + " × " + f(x.und) + " = " + f(x.unidades) + " de " + x.producto + " (llegada del " + ddmm(x.fecha) + ")", { cantidad: f(x.unidades), anulado: !!x.anulado });
+          pon("RECEPCION", x.ts, x.usuario, "Recibió " + f(x.empaques) + " " + (txt(x.empaque, 30) || "empaque(s)").toLowerCase() + " × " + f(x.und) + " = " + f(x.unidades) + " de " + x.producto + " (llegada del " + ddmm(x.fecha) + ")" + (f(x.dan) > 0 ? " · ⚠️ " + f(x.dan) + " dañada(s)" + (x.dtipo ? " (" + txt(x.dtipo, 60).toLowerCase() + ")" : "") + ", entran " + (f(x.unidades) - f(x.dan)) + " al stock" : ""), { cantidad: f(x.unidades), anulado: !!x.anulado });   /* _INV_DANADO_V1 */
           if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la recepción de " + f(x.unidades) + " de " + x.producto, { cantidad: f(x.unidades) });
         });
         (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_armados WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
@@ -81004,7 +81030,7 @@ var require_inv_eventos = __commonJS({
       if (id !== 0) {
         try {
           porDia = (await q.query(`WITH x AS (
-              SELECT fecha, sum(unidades)::numeric AS ing, 0::numeric AS sal FROM rl.inve_recepciones WHERE evento_id = $1 AND NOT anulado GROUP BY 1
+              SELECT fecha, sum(unidades - ${DAN_SQL})::numeric AS ing, 0::numeric AS sal FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado GROUP BY 1
               UNION ALL SELECT a.fecha, 0, sum((c->>'cantidad')::numeric) FROM rl.inve_armados a, jsonb_array_elements(coalesce(a.consumo, '[]'::jsonb)) c WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1
               UNION ALL SELECT fecha, 0, sum(cantidad) FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1)
             SELECT fecha::text AS fecha, sum(ing)::float8 AS ingresos, sum(sal)::float8 AS salidas FROM x WHERE fecha IS NOT NULL GROUP BY 1 ORDER BY 1`, [id])).rows;
@@ -81085,9 +81111,12 @@ var require_inv_eventos = __commonJS({
         if (!(und > 0)) no("Indica cuántas unidades trae cada caja o paquete.");
         const vence = b.vence ? String(b.vence) : null;
         if (vence && !esFecha(vence)) no("Revisa la fecha de vencimiento.");
+        const dn = danoLeer(b, emp * und), hayD = await colDanado(c);   /* _INV_DANADO_V1 */
+        if (dn.danado > 0 && !hayD) no("El registro de producto dañado aún no está activado. Avisa a Joel Timoteo.");
         const r = await c.query(`INSERT INTO rl.inve_recepciones (evento_id, fecha, producto, marca, contenido, empaque, empaques, und_empaque, unidades, vence, responsable, obs, usuario)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::int AS id`, [id, fecha, p, txt(b.marca, 80), txt(b.contenido, 60), txt(b.empaque, 30), emp, und, emp * und, vence, txt(b.responsable, 120), txt(b.obs, 400), u]);
-        return { id: r.rows[0].id, unidades: emp * und };
+        if (hayD && dn.danado > 0) await c.query("UPDATE rl.inve_recepciones SET danado = $2, danado_tipo = $3, danado_obs = $4 WHERE id = $1", [r.rows[0].id, dn.danado, dn.danado_tipo, dn.danado_obs]);
+        return { id: r.rows[0].id, unidades: emp * und, danado: dn.danado, util: emp * und - dn.danado };
       }
       if (accion === "recepcionEditar") {   /* _INV_REC_EDITAR_V1 */
         soloAbierto();

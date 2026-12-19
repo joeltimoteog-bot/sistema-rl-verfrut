@@ -2083,6 +2083,75 @@ with sync_playwright() as pw:
     ok('Inventario: sin motivo no se envía; con el producto de la lista y la cantidad real (810 × 10 = 8,100) se envía la corrección y el formulario vuelve a "Registrar"',
        r.get('sinMot') == 0 and 'motivo' in r.get('err', '').lower() and r.get('tot') == '8,100' and e.get('id') == 31 and e.get('producto') == 'ACEITE X 900ML' and str(e.get('empaques')) == '810' and e.get('motivo') == 'se registró con otro nombre' and e.get('marca') == 'Primor' and r.get('vuelve'),
        json.dumps({k: r.get(k) for k in ('sinMot', 'err', 'tot', 'ed', 'vuelve')}, ensure_ascii=False)[:400])
+    # ── _INV_DANADO_V1 (19-dic-2026): producto danado o en mal estado en la recepcion ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv) return { sin: true };
+        const f0 = window.fetch; const ped = []; let activo = true;
+        const E5 = { id: 5, titulo: 'Canasta navideña', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 0, entregadas: 0, cierres: 0, saldo: 0 };
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: true, permisos: { recepcion: true, reporte: true }, danadoActivo: activo,
+          danoTipos: ['Envase roto o derramado', 'Abollado o aplastado', 'Vencido o por vencer', 'Húmedo o contaminado', 'Otro'], eventos: [E5], sectores: [], responsables: ['Ana'],
+          evento: Object.assign({}, E5, { dias: [], max_armables: 8142, armados: [], jornadas: [], donaciones: [], cierres_lista: [], receta: [{ producto: 'ACEITE X 900ML', cantidad: 1, unidad: 'UND', pedido: 8200 }],
+            productos: [{ producto: 'ACEITE X 900ML', unidad: 'UND', por_canasta: 1, pedido: 8200, recibido: 8160, danado: 18, danado_obs: 'Envase roto o derramado: <b>2</b> cajas mojadas', usado: 0, salidas: 0, stock: 8142, falta: 58, alcanza: 8142, en_receta: true }],
+            recepciones: [{ id: 41, fecha: '2026-12-18', producto: 'ACEITE X 900ML', marca: 'Primor', contenido: '', empaque: 'Caja', empaques: 680, und_empaque: 12, unidades: 8160, vence: null, responsable: 'Ana', obs: '', usuario: 'jsiancas', danado: 18, danado_tipo: 'Envase roto o derramado', danado_obs: '2 cajas mojadas' }] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0]; let b = {}; try { b = JSON.parse((o && o.body) || '{}'); } catch (e) {}
+          ped.push(Object.assign({ _acc: acc }, b));
+          const d = acc === 'estado' ? est() : acc === 'recepcionGuardar' ? { success: true, id: 50, unidades: 120, danado: 5, util: 115 } : acc === 'recepcionEditar' ? { success: true, id: 41, unidades: 8160 } : { success: true };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms));
+        const pon = (id, v, ev) => { g(id).value = v; g(id).dispatchEvent(new Event(ev || 'input', { bubbles: true })); };
+        try {
+          await window._invEv.cargar(5); window._invEv.ir('inicio');
+          const cab = [...document.querySelectorAll('#tab-ev-inicio table thead th')].map(t => t.textContent.trim());
+          const filaEv = ((document.querySelector('#tab-ev-inicio table tbody tr') || {}).innerText || '').replace(/\\s+/g, ' ');
+          const xss = !!document.querySelector('#tab-ev-inicio table tbody b b, #tab-ev-inicio td b + b');
+          window._invEv.ir('recepcion');
+          const hayBloque = !!g('rcDan'), oculto = g('rcDanB').style.display, lblTot = g('rcCard').textContent.indexOf('Unidades que llegaron') >= 0;
+          const filaRec = ((document.querySelector('#tab-ev-recepcion tbody tr') || {}).innerText || '').replace(/\\s+/g, ' ');
+          pon('rcProd', 'ACEITE X 900ML', 'change'); pon('rcN', '10'); pon('rcU', '12');
+          g('rcDan').checked = true; g('rcDan').dispatchEvent(new Event('change', { bubbles: true }));
+          const visible = g('rcDanB').style.display;
+          g('rcBtn').click(); await espera(200);
+          const e1 = (g('evAl-rec') || {}).innerText || '', n1 = ped.filter(b => b._acc === 'recepcionGuardar').length;
+          pon('rcDanN', '500'); g('rcBtn').click(); await espera(200);
+          const e2 = (g('evAl-rec') || {}).innerText || '', n2 = ped.filter(b => b._acc === 'recepcionGuardar').length;
+          pon('rcDanN', '5'); const res = g('rcDanRes').innerText;
+          pon('rcDanT', 'Abollado o aplastado', 'change'); g('rcBtn').click(); await espera(200);
+          const e3 = (g('evAl-rec') || {}).innerText || '', n3 = ped.filter(b => b._acc === 'recepcionGuardar').length;
+          pon('rcDanO', 'tres cajas golpeadas'); g('rcBtn').click(); await espera(500);
+          const env = ped.find(b => b._acc === 'recepcionGuardar') || {}, msg = (g('evAl-rec') || {}).innerText || '';
+          document.querySelector('#tab-ev-recepcion .ev-editar[data-id="41"]').click(); await espera(100);
+          const pre = { chk: g('rcDan').checked, n: g('rcDanN').value, t: g('rcDanT').value, o: g('rcDanO').value, vis: g('rcDanB').style.display };
+          g('rcDan').checked = false; g('rcDan').dispatchEvent(new Event('change', { bubbles: true }));
+          pon('rcMotivo', 'no estaban dañadas'); g('rcEdBtn').click(); await espera(500);
+          const ed = ped.find(b => b._acc === 'recepcionEditar') || {};
+          activo = false; await window._invEv.cargar(5); window._invEv.ir('recepcion');
+          const sinBloque = !g('rcDan');
+          pon('rcProd', 'ACEITE X 900ML', 'change'); pon('rcN', '2'); pon('rcU', '3'); g('rcBtn').click(); await espera(400);
+          const env2 = ped.filter(b => b._acc === 'recepcionGuardar')[1] || {};
+          window._invEv.ir('inicio');
+          return { cab, filaEv, xss, hayBloque, oculto, lblTot, filaRec, visible, e1, n1, e2, n2, res, e3, n3, env, msg, pre, ed, sinBloque, env2 };
+        } finally { window.fetch = f0; } }""")
+    ok('Inventario: Productos del evento muestra Dañado, Stock útil y Observación (con la observación como texto) (_INV_DANADO_V1)',
+       'Dañado' in r.get('cab', []) and 'Stock útil' in r['cab'] and 'Observación' in r['cab'] and '18' in r.get('filaEv', '') and '8,142' in r['filaEv'] and '<b>2</b> cajas mojadas' in r['filaEv'] and not r.get('xss'),
+       json.dumps({k: r.get(k) for k in ('cab', 'filaEv', 'xss')}, ensure_ascii=False)[:500])
+    ok('Inventario: la recepción trae "Llegó producto dañado" (cerrado al inicio) y la lista marca ⚠️ 18 dañadas',
+       r.get('hayBloque') and r.get('oculto') == 'none' and r.get('lblTot') and r.get('visible') == 'flex' and '18 dañadas' in r.get('filaRec', '').lower(), json.dumps({k: r.get(k) for k in ('hayBloque', 'oculto', 'lblTot', 'visible', 'filaRec')}, ensure_ascii=False)[:400])
+    ok('Inventario: con daño marcado no se envía sin unidades, con más de las que llegaron, sin tipo ni sin observación',
+       r.get('n1') == 0 and 'cuántas unidades' in r.get('e1', '') and r.get('n2') == 0 and 'no pueden ser más' in r.get('e2', '') and r.get('n3') == 0 and 'observación' in r.get('e3', '').lower(),
+       json.dumps({k: r.get(k) for k in ('n1', 'e1', 'n2', 'e2', 'n3', 'e3')}, ensure_ascii=False)[:500])
+    e = r.get('env') or {}
+    ok('Inventario: registrar con daño calcula "entran al stock 115" y envía unidades dañadas, tipo y observación',
+       'entran al stock 115' in r.get('res', '') and str(e.get('danado')) == '5' and e.get('danado_tipo') == 'Abollado o aplastado' and e.get('danado_obs') == 'tres cajas golpeadas' and '5 dañadas; entran 115' in r.get('msg', ''),
+       json.dumps({k: r.get(k) for k in ('res', 'env', 'msg')}, ensure_ascii=False)[:500])
+    p = r.get('pre') or {}; e = r.get('ed') or {}
+    ok('Inventario: ✏️ Corregir trae el daño cargado y al desmarcarlo envía dañado 0',
+       p.get('chk') and p.get('n') == '18' and p.get('t') == 'Envase roto o derramado' and p.get('o') == '2 cajas mojadas' and p.get('vis') == 'flex' and e.get('id') == 41 and str(e.get('danado')) == '0' and not e.get('danado_tipo'),
+       json.dumps({'pre': p, 'ed': e}, ensure_ascii=False)[:400])
+    ok('Inventario: si el servidor aún no tiene activado el daño, el bloque no aparece y la recepción se envía como siempre (dañado 0)',
+       r.get('sinBloque') and str((r.get('env2') or {}).get('danado')) == '0', json.dumps(r.get('env2'), ensure_ascii=False)[:300])
     # ── _INV_SEDE_V1 (12-dic): sede Piura / Olmos en el inventario; responsables = usuarios del sistema o texto libre ──
     r = pag.evaluate("""async () => {
         if (!window._invEv || !window._invEv.sede) return { sin: true };
