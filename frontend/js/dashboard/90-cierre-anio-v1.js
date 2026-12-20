@@ -93,11 +93,17 @@
   function leerEti(U, general) {
     var yoU = String(U.usuario || '').toLowerCase().trim(), yoN = String(U.nombre || '').trim(), pre = ANIO + '-';
     var delAnio = function (f) { return typeof f === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f) && f.indexOf(pre) === 0; };
-    return Promise.all([etiCol('capacitaciones'), etiCol('evaluaciones_conocimiento')]).then(function (x) {
-      if (!x[0] || !x[1]) return null;
+    /* _CIERRE_EVAL_TRAB_V1 (19-dic-2026, decision de Joel): las evaluaciones se cuentan IGUAL que el informe de Evaluaciones ETI,
+       una por trabajador evaluado: manuales = suma de las personas de cada ruta (ne); QR = una por respuesta, sin las de prueba
+       (_QR_PRUEBA_V1: antes del 15-oct-2026 o ruta "Gestion Humana"). Antes contaba registros (16 sesiones, no trabajadores). */
+    var prueba = function (r) { return String(r.fecha || '') < '2026-10-15' || /GESTI[OÓ]N HUMANA/i.test(String(r.ruta || '')); };
+    return Promise.all([etiCol('capacitaciones'), etiCol('evaluaciones_conocimiento'), etiCol('respuestas_qr')]).then(function (x) {
+      if (!x[0] || !x[1] || !x[2]) return null;
       var cap = x[0].filter(function (r) { return delAnio(r.fechaEjecucion || r.fecha) && (general || mismaPersona(r.supervisor, yoN) || mismaPersona(r.registradoPor, yoN)); }).length;
-      var ev = x[1].filter(function (r) { return delAnio(r.fecha) && (general || (yoU && String(r.usuario || '').toLowerCase().trim() === yoU) || mismaPersona(r.sup, yoN) || mismaPersona(r.nomUsuario, yoN)); }).length;
-      return { cap: cap, ev: ev };
+      var man = x[1].filter(function (r) { return delAnio(r.fecha) && r.modalidad !== 'QR' && (general || (yoU && String(r.usuario || '').toLowerCase().trim() === yoU) || mismaPersona(r.sup, yoN) || mismaPersona(r.nomUsuario, yoN)); })
+        .reduce(function (s, r) { return s + (Array.isArray(r.rutas) ? r.rutas : []).reduce(function (a, q) { return a + ((+(q && q.ne)) || 1); }, 0); }, 0);
+      var qr = x[2].filter(function (r) { return delAnio(r.fecha) && !prueba(r) && (general || mismaPersona(r.sup, yoN)); }).length;
+      return { cap: cap, ev: man + qr };
     }).catch(function () { return null; });
   }
 
@@ -121,7 +127,7 @@
         caja(miles(d.at), 'Atenciones registradas') + caja(miles(d.atFin), 'Atenciones finalizadas') +
         caja(miles(d.cas), 'Casos registrados') + caja(miles(d.casPlazo), 'Casos en plazo') +
         caja(miles(d.vis), 'Visitas de campo') + caja(miles(d.visPlazo), 'Visitas en plazo') +
-        (conEti ? caja(miles(e.cap), 'Capacitaciones ETI ejecutadas') + caja(miles(e.ev), 'Evaluaciones ETI realizadas') : '') +
+        (conEti ? caja(miles(e.cap), 'Capacitaciones ETI ejecutadas') + caja(miles(e.ev), 'Evaluaciones ETI (una por trabajador)') : '') +
       '</div>';
     var ov = document.createElement('div'); ov.id = 'rlCierreAnioOv'; ov.setAttribute('data-rl-aviso', 'cierre'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'rlCierreAnioT');
     ov.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:rgba(15,27,51,.62);display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit';
@@ -161,7 +167,7 @@
     });
   }
   window.rlCierreAnio = {
-    version: 2, anio: ANIO, desde: DESDE, hasta: HASTA,
+    version: 3, anio: ANIO, desde: DESDE, hasta: HASTA,
     /* vista previa: solo jtimoteo; usa las cifras reales de hoy; no marca como visto */
     probar: function () {
       var U = usuario(); if (!U || String(U.usuario || '').toLowerCase().trim() !== 'jtimoteo') return Promise.resolve('Solo el administrador del sistema puede usar la vista previa.');
