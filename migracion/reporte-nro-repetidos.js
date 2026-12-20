@@ -6,11 +6,11 @@ const m = fs.readFileSync(path.join(__dirname, '.env'), 'utf8').match(/^SUPABASE
 (async () => {
   const c = new Client({ connectionString: m[1].trim().replace(/^"|"$/g, ''), ssl: { rejectUnauthorized: false } }); await c.connect();
   const r = await c.query(`
-    WITH rep AS (SELECT anio, nro FROM rl.atenciones WHERE nro IS NOT NULL GROUP BY anio, nro HAVING COUNT(DISTINCT LTRIM(TRIM(dni), '0')) > 1)
+    WITH rep AS (SELECT anio, nro FROM rl.atenciones WHERE nro IS NOT NULL AND (anio >= 2026 OR $1) GROUP BY anio, nro HAVING COUNT(DISTINCT LTRIM(TRIM(dni), '0')) > 1)
     SELECT a.anio, a.nro, a.id, a.dni, a.nombre, to_char(a.fecha_atencion, 'YYYY-MM-DD') AS fecha, a.empresa, a.detalle_documento,
            a.estado, a.usuario_sistema, a.supervisor
       FROM rl.atenciones a JOIN rep USING (anio, nro)
-     ORDER BY a.anio, a.nro, a.id`);
+     ORDER BY a.anio, a.nro, a.id`, [process.argv[2] === 'todos']);   /* por defecto solo 2026: antes de 2026 el N° no era unico por año */
   const col = ['anio', 'nro', 'id', 'dni', 'nombre', 'fecha', 'empresa', 'detalle_documento', 'estado', 'usuario_sistema', 'supervisor'];
   const esc = v => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const csv = '﻿' + col.join(';') + '\n' + r.rows.map(f => col.map(k => esc(f[k])).join(';')).join('\n');
