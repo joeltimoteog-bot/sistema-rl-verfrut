@@ -298,3 +298,6 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
+
+/* _GH_SESION_UNICA_V1 (20-dic-2026): una sola sesion entre las pestanas del sistema (gh-sesion.js). Apagar: localStorage.gh_sesion_compartida = 'off' */
+(function () { try { if (window.__ghSesionCarga) return; window.__ghSesionCarga = 1; if (localStorage.getItem('gh_sesion_compartida') === 'off') return; var s = document.createElement('script'); s.src = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/js/gh-sesion.js?v=1'; s.async = true; (document.head || document.documentElement).appendChild(s); } catch (e) {} })();

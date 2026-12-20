@@ -477,3 +477,6 @@
   window.addEventListener('online', function () { setTimeout(function () { revisar('volvio internet'); }, 1500); });   /* _SESION_PREVIA_V1 */
   window.rlSesion = { renovar: function () { return revisar('manual'); }, vence: function () { var e = exp(tk()); return e ? new Date(e) : null; }, vencida: function (msg) { if (!esLogin) aviso(msg || 'Vuelve a ingresar para continuar.'); } };   /* _SEG_401_V1: aviso disponible para el enrutador */
 })();
+
+/* _GH_SESION_UNICA_V1 (20-dic-2026): una sola sesion entre las pestanas del sistema (gh-sesion.js). Apagar: localStorage.gh_sesion_compartida = 'off' */
+(function () { try { if (window.__ghSesionCarga) return; window.__ghSesionCarga = 1; if (localStorage.getItem('gh_sesion_compartida') === 'off') return; var s = document.createElement('script'); s.src = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/js/gh-sesion.js?v=1'; s.async = true; (document.head || document.documentElement).appendChild(s); } catch (e) {} })();
