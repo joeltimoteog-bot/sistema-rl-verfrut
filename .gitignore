@@ -41,3 +41,22 @@ backend/scripts/generar-passwords.js
 
 # _CESES_V1 (29-nov-2026): archivos descargados de la hoja de finiquitos y suspensiones (datos personales): nunca a GitHub
 migracion/ceses-datos/
+
+# _ORDEN_19DIC (19-dic-2026): copias locales, parches y archivos con datos personales o claves (NUNCA publicar)
+_bak/
+_parches/
+_sync_rl.tgz
+cambiar-clave-db.ps1
+migracion/*.csv
+migracion/*.log
+migracion/padron/
+migracion/respaldo-*.json
+migracion/respaldo-usuarios-eti.js
+migracion/restablecer-clave.js
+migracion/crear-env.ps1
+migracion/comparacion.json
+migracion/esquema.json
+migracion/estado-corte.json
+migracion/inventario-campos-eti.txt
+migracion/verificar-bs.js
+migracion/verificar-elim.js
