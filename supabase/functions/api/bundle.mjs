@@ -80797,10 +80797,10 @@ var require_inv_eventos = __commonJS({
     var no = (m) => { throw new Aviso(m); };
     var SI = (v) => v === true || v === 1 || low(v) === "1" || low(v) === "true";
 
-    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad"];
-    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad" };
+    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad", "merma"];   /* _INV_MERMA_V1: + merma */
+    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad", merma: "Merma" };
     /* que parte del modulo pide cada accion */
-    var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", recepcionEditar: "recepcion", recepcionRenombrar: "recepcion", armar: "armar", armadoAnular: "armar", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
+    var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", recepcionEditar: "recepcion", recepcionRenombrar: "recepcion", armar: "armar", armadoAnular: "armar", armadoEditar: "armar", mermaGuardar: "merma", mermaEditar: "merma", mermaAnular: "merma", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
       cierreGuardar: "cierre", cierreAnular: "cierre", eventoGuardar: "config", eventoCerrar: "config", eventoReabrir: "config", recetaGuardar: "config", jornadaReabrir: "config" };
     /* casillas del usuario (inv_<parte> en rl.permisosmodulos). Si no se pueden leer, no se da ninguna. */
     async function permisosDe(q, usuario) {
@@ -80845,14 +80845,16 @@ var require_inv_eventos = __commonJS({
       const ing = (await q.query("SELECT lower(btrim(producto)) AS k, min(producto) AS producto, sum(unidades) AS n, sum(" + DAN_SQL + ") AS d, min(vence)::text AS vence, string_agg(CASE WHEN " + DAN_SQL + " > 0 THEN coalesce(nullif(btrim(to_jsonb(r) ->> 'danado_tipo'), ''), 'Dañado') || coalesce(': ' || nullif(btrim(to_jsonb(r) ->> 'danado_obs'), ''), '') END, ' | ' ORDER BY r.id) AS dobs FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado GROUP BY 1", [id])).rows;   /* _INV_DANADO_V1 */
       const uso = (await q.query("SELECT lower(btrim(x->>'producto')) AS k, sum((x->>'cantidad')::numeric) AS n FROM rl.inve_armados a, jsonb_array_elements(a.consumo) x WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1", [id])).rows;
       const sal = (await q.query("SELECT lower(btrim(producto)) AS k, sum(cantidad) AS n FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1", [id])).rows;
-      const M = {}, pon = (k, nombre) => M[k] || (M[k] = { producto: nombre, unidad: "", por_canasta: 0, pedido: null, recibido: 0, danado: 0, danado_obs: "", usado: 0, salidas: 0, vence: null, en_receta: false });
+      const mer = await tablaMerma(q) ? (await q.query("SELECT lower(btrim(producto)) AS k, min(producto) AS producto, sum(cantidad) AS n, string_agg(tipo || ': ' || obs, ' | ' ORDER BY id) AS obs FROM rl.inve_mermas WHERE evento_id = $1 AND NOT anulado GROUP BY 1", [id])).rows : [];   /* _INV_MERMA_V1 */
+      const M = {}, pon = (k, nombre) => M[k] || (M[k] = { producto: nombre, unidad: "", por_canasta: 0, pedido: null, recibido: 0, danado: 0, danado_obs: "", merma: 0, merma_obs: "", usado: 0, salidas: 0, vence: null, en_receta: false });
       rec.forEach((r) => { const p = pon(low(r.producto), r.producto); p.unidad = r.unidad || ""; p.por_canasta = N(r.cantidad); p.pedido = r.pedido == null ? null : N(r.pedido); p.en_receta = true; });
       ing.forEach((r) => { const p = pon(r.k, r.producto); p.recibido = N(r.n); p.danado = N(r.d); p.danado_obs = r.dobs || ""; p.vence = r.vence; });
       uso.forEach((r) => { pon(r.k, r.k).usado = N(r.n); });
       sal.forEach((r) => { pon(r.k, r.k).salidas = N(r.n); });
+      mer.forEach((r) => { const p = pon(r.k, r.producto); p.merma = N(r.n); p.merma_obs = r.obs || ""; });   /* _INV_MERMA_V1 */
       let max = null;
       const lista = Object.keys(M).map((k) => {
-        const p = M[k]; p.stock = p.recibido - p.danado - p.usado - p.salidas; p.falta = p.pedido == null ? null : Math.max(0, p.pedido - (p.recibido - p.danado));   /* _INV_DANADO_V1: lo danado no entra al stock y sigue faltando del pedido */
+        const p = M[k]; p.stock = p.recibido - p.danado - p.merma - p.usado - p.salidas;   /* _INV_MERMA_V1: la merma sale del stock (no cambia lo que falta llegar) */ p.falta = p.pedido == null ? null : Math.max(0, p.pedido - (p.recibido - p.danado));   /* _INV_DANADO_V1: lo danado no entra al stock y sigue faltando del pedido */
         p.alcanza = p.en_receta && p.por_canasta > 0 ? Math.max(0, Math.floor(p.stock / p.por_canasta + 1e-9)) : null;
         if (p.alcanza != null) max = max == null ? p.alcanza : Math.min(max, p.alcanza);
         return p;
@@ -80919,6 +80921,38 @@ var require_inv_eventos = __commonJS({
         WHERE id = $1 AND evento_id = $2`, [rid, id, despues.fecha, despues.producto, despues.marca, despues.contenido, despues.empaque, despues.empaques, despues.und_empaque, despues.unidades, despues.vence, despues.responsable, despues.obs, u, motivo, JSON.stringify(antes), JSON.stringify(despues)].concat(hayD ? [despues.danado, despues.danado_tipo || null, despues.danado_obs || null] : []));   /* _INV_DANADO_V1: todo en un solo UPDATE */
       return true;
     }
+    /* _INV_MERMA_V1 (21-dic-2026, pedido de Joel): MERMA = unidades que se danan DESPUES de la recepcion (al abrir cajas o
+       paquetes, al manipular). Se registra producto, unidades, tipo, fecha y observacion; sale del stock (stock = recibido -
+       danado - merma - usado - salidas) y no cambia lo que falta llegar del pedido. Casilla propia inv_merma (registrar,
+       corregir y anular). Correcciones con historial (quien, cuando, motivo, antes y despues), igual que las recepciones.
+       Tambien: corregir un ARMADO (fecha, cantidad, responsable) con historial; el consumo se recalcula en proporcion.
+       Tabla rl.inve_mermas y columnas de historial en rl.inve_armados (migracion inventario-merma.sql). Si aun no existen,
+       todo sigue como antes y estas acciones avisan que no estan activadas. */
+    var MERMA_TIPOS = ["Se dañó al abrir la caja o paquete", "Envase roto o derramado", "Abollado o aplastado", "Vencido o en mal estado", "Húmedo o contaminado", "Otro"];
+    var _tabMer = 0, _colArm = 0;
+    async function tablaMerma(q) {
+      if (_tabMer) return true;
+      const r = await q.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'rl' AND table_name = 'inve_mermas'");
+      if (r.rows.length) { _tabMer = 1; return true; }
+      return false;
+    }
+    async function colArmEdit(q) {
+      if (_colArm) return true;
+      const r = await q.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'rl' AND table_name = 'inve_armados' AND column_name = 'cambios'");
+      if (r.rows.length) { _colArm = 1; return true; }
+      return false;
+    }
+    function mermaLeer(b) {
+      const p = txt(b.producto, 120), cant = numero(b.cantidad), fecha = String(b.fecha || ""), tipo = txt(b.tipo, 60), obs = txt(b.obs, 300);
+      if (!p) no("Elige el producto.");
+      if (!(cant > 0)) no("Indica cuántas unidades se dañaron.");
+      if (!esFecha(fecha)) no("Revisa la fecha.");
+      if (MERMA_TIPOS.indexOf(tipo) < 0) no("Elige el tipo de merma.");
+      if (obs.length < 3) no("Escribe la observación de la merma.");
+      return { producto: p, cantidad: cant, fecha, tipo, obs };
+    }
+    var mermaTxt = (o) => String((o && o.producto) || "") + " · " + (Number(o && o.cantidad) || 0) + " unidad(es) · " + String((o && o.tipo) || "") + ((o && o.fecha) ? " (" + ddmm(o.fecha) + ")" : "");
+    var armTxt = (o) => (Number(o && o.cantidad) || 0) + ((o && o.fecha) ? " (día " + ddmm(o.fecha) + ")" : "") + ((o && o.responsable) ? " · " + txt(o.responsable, 60) : "");
     /* despues de aplicar un cambio: ninguna cuenta puede quedar en negativo */
     async function revisar(q, id) {
       const P = await productos(q, id);
@@ -80958,13 +80992,15 @@ var require_inv_eventos = __commonJS({
       } catch (eL) {}
       try { out.responsables = await usuariosSede(q, sede); } catch (eU) {}
       try { out.danadoActivo = await colDanado(q); out.danoTipos = DANO_TIPOS; } catch (eDn) { out.danadoActivo = false; }   /* _INV_DANADO_V1 */
+      try { out.mermaActivo = await tablaMerma(q); out.armEditActivo = await colArmEdit(q); out.mermaTipos = MERMA_TIPOS; } catch (eMr) { out.mermaActivo = false; out.armEditActivo = false; }   /* _INV_MERMA_V1 */
       if (id == null) return out;
       const D = await dias(q, id), P = await productos(q, id);
       out.evento = Object.assign({}, evs.find((e) => e.id === id), {
         dias: D.filas, productos: P.lista, max_armables: P.max,
         receta: id === 0 ? [] : (await q.query("SELECT producto, cantidad::float8 AS cantidad, unidad, pedido::float8 AS pedido FROM rl.inve_receta WHERE evento_id = $1 ORDER BY orden, id", [id])).rows,
         recepciones: id === 0 || !(permisos.recepcion || permisos.reporte) ? [] :   /* _INV_REP_INGRESOS_V1: el reporte del dia tambien lleva los ingresos */ (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, marca, contenido, empaque, empaques::float8 AS empaques, und_empaque::float8 AS und_empaque, unidades::float8 AS unidades, vence::text AS vence, responsable, obs, usuario, to_jsonb(r) ->> 'editado_por' AS editado_por, to_jsonb(r) ->> 'editado_ts' AS editado_ts, " + DAN_SQL + "::float8 AS danado, to_jsonb(r) ->> 'danado_tipo' AS danado_tipo, to_jsonb(r) ->> 'danado_obs' AS danado_obs FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
-        armados: id === 0 || !permisos.armar ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario FROM rl.inve_armados WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        armados: id === 0 || !permisos.armar ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, responsable, obs, usuario, to_jsonb(a) ->> 'editado_por' AS editado_por FROM rl.inve_armados a WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,
+        mermas: id === 0 || !permisos.merma || !out.mermaActivo ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, producto, cantidad::float8 AS cantidad, tipo, obs, usuario, editado_por FROM rl.inve_mermas WHERE evento_id = $1 AND NOT anulado ORDER BY fecha DESC, id DESC LIMIT 500", [id])).rows,   /* _INV_MERMA_V1 */
         jornadas: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT fecha::text AS fecha, lista, tickets, sectores, responsable, subresponsable, autoriza, cerrado, cerrado_por FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows,
         donaciones: id === 0 || !(permisos.entrega || permisos.reporte) ? [] : (await q.query("SELECT id::int AS id, fecha::text AS fecha, cantidad, recibe, autoriza, sustento, usuario FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows,
         cierres_lista: !permisos.cierre ? [] : (await q.query("SELECT id::int AS id, tipo, producto, cantidad::float8 AS cantidad, destino, detalle, autoriza, fecha::text AS fecha, usuario FROM rl.inve_cierres WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows
@@ -80988,7 +81024,8 @@ var require_inv_eventos = __commonJS({
           pon("RECEPCION", x.ts, x.usuario, "Recibió " + f(x.empaques) + " " + (txt(x.empaque, 30) || "empaque(s)").toLowerCase() + " × " + f(x.und) + " = " + f(x.unidades) + " de " + x.producto + " (llegada del " + ddmm(x.fecha) + ")" + (f(x.dan) > 0 ? " · ⚠️ " + f(x.dan) + " dañada(s)" + (x.dtipo ? " (" + txt(x.dtipo, 60).toLowerCase() + ")" : "") + ", entran " + (f(x.unidades) - f(x.dan)) + " al stock" : ""), { cantidad: f(x.unidades), anulado: !!x.anulado });   /* _INV_DANADO_V1 */
           if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la recepción de " + f(x.unidades) + " de " + x.producto, { cantidad: f(x.unidades) });
         });
-        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_armados WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, anulado, anulado_por, " + T("anulado_ts") + " AS ats, coalesce(to_jsonb(a) -> 'cambios', '[]'::jsonb) AS cambios FROM rl.inve_armados a WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          (Array.isArray(x.cambios) ? x.cambios : []).forEach((k) => { if (k && k.ts) pon("EDICION", k.ts, k.por, "Corrigió el armado: " + armTxt(k.antes) + " → " + armTxt(k.despues) + (k.motivo ? " (motivo: " + txt(k.motivo, 120) + ")" : ""), {}); });   /* _INV_MERMA_V1 */
           pon("ARMADO", x.ts, x.usuario, "Armó " + f(x.cantidad) + " (día " + ddmm(x.fecha) + ")", { cantidad: f(x.cantidad), anulado: !!x.anulado });
           if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló el armado de " + f(x.cantidad), { cantidad: f(x.cantidad) });
         });
@@ -80999,6 +81036,13 @@ var require_inv_eventos = __commonJS({
         (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, cantidad, recibe, autoriza, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_donaciones WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
           pon("DONACION", x.ts, x.usuario, "Donación de " + f(x.cantidad) + " a " + txt(x.recibe, 80) + " (autoriza " + txt(x.autoriza, 60) + ", día " + ddmm(x.fecha) + ")", { cantidad: f(x.cantidad), anulado: !!x.anulado });
           if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la donación de " + f(x.cantidad) + " a " + txt(x.recibe, 80), { cantidad: f(x.cantidad) });
+        });
+      }
+      if (id !== 0 && await tablaMerma(q)) {   /* _INV_MERMA_V1 */
+        (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, fecha::text AS fecha, producto, cantidad::float8 AS cantidad, tipo, anulado, anulado_por, " + T("anulado_ts") + " AS ats, cambios FROM rl.inve_mermas WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
+          (Array.isArray(x.cambios) ? x.cambios : []).forEach((k) => { if (k && k.ts) pon("EDICION", k.ts, k.por, "Corrigió la merma: " + mermaTxt(k.antes) + " → " + mermaTxt(k.despues) + (k.motivo ? " (motivo: " + txt(k.motivo, 120) + ")" : ""), {}); });
+          pon("MERMA", x.ts, x.usuario, "Merma de " + f(x.cantidad) + " de " + x.producto + " (" + txt(x.tipo, 60).toLowerCase() + ", día " + ddmm(x.fecha) + ")", { cantidad: f(x.cantidad), anulado: !!x.anulado });
+          if (x.anulado) pon("ANULACION", x.ats, x.anulado_por, "Anuló la merma de " + f(x.cantidad) + " de " + x.producto, { cantidad: f(x.cantidad) });
         });
       }
       (await q.query("SELECT id::int AS id, " + T("creado") + " AS ts, usuario, tipo, producto, cantidad::float8 AS cantidad, destino, anulado, anulado_por, " + T("anulado_ts") + " AS ats FROM rl.inve_cierres WHERE evento_id = $1 ORDER BY creado DESC LIMIT " + L, [id])).rows.forEach((x) => {
@@ -81021,6 +81065,7 @@ var require_inv_eventos = __commonJS({
         else if (m.tipo === "ENTREGA") { p.conteos++; if (deHoy) hoy.entregas++; }
         else if (m.tipo === "DONACION") { p.donaciones++; if (vale) { p.donadas += m.cantidad; if (deHoy) hoy.donadas += m.cantidad; } }
         else if (m.tipo === "JUSTIFICACION") p.justificaciones++;
+        else if (m.tipo === "MERMA") { p.mermas = (p.mermas || 0) + 1; if (vale) p.mermadas = (p.mermadas || 0) + m.cantidad; }   /* _INV_MERMA_V1 */
         else if (m.tipo === "ANULACION") p.anulaciones++;
         else if (m.tipo === "EDICION") p.correcciones = (p.correcciones || 0) + 1;   /* _INV_REC_EDITAR_V1 */
       });
@@ -81032,13 +81077,14 @@ var require_inv_eventos = __commonJS({
           porDia = (await q.query(`WITH x AS (
               SELECT fecha, sum(unidades - ${DAN_SQL})::numeric AS ing, 0::numeric AS sal FROM rl.inve_recepciones r WHERE evento_id = $1 AND NOT anulado GROUP BY 1
               UNION ALL SELECT a.fecha, 0, sum((c->>'cantidad')::numeric) FROM rl.inve_armados a, jsonb_array_elements(coalesce(a.consumo, '[]'::jsonb)) c WHERE a.evento_id = $1 AND NOT a.anulado GROUP BY 1
-              UNION ALL SELECT fecha, 0, sum(cantidad) FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1)
+              UNION ALL SELECT fecha, 0, sum(cantidad) FROM rl.inve_cierres WHERE evento_id = $1 AND tipo = 'PRODUCTO' AND NOT anulado GROUP BY 1` + (await tablaMerma(q) ? `
+              UNION ALL SELECT fecha, 0, sum(cantidad) FROM rl.inve_mermas WHERE evento_id = $1 AND NOT anulado GROUP BY 1` : "") + `)
             SELECT fecha::text AS fecha, sum(ing)::float8 AS ingresos, sum(sal)::float8 AS salidas FROM x WHERE fecha IS NOT NULL GROUP BY 1 ORDER BY 1`, [id])).rows;
         } catch (eD) { porDia = []; }
       }
       return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy, porDia } };
     }
-    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "recepcionEditar", "recepcionRenombrar", "armar", "armadoAnular",
+    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "recepcionEditar", "recepcionRenombrar", "armar", "armadoAnular", "armadoEditar", "mermaGuardar", "mermaEditar", "mermaAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
 
@@ -81189,6 +81235,48 @@ var require_inv_eventos = __commonJS({
         const r = await c.query("INSERT INTO rl.inve_donaciones (evento_id, fecha, cantidad, recibe, autoriza, sustento, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int AS id", [id, fecha, cant, recibe, autoriza, txt(b.sustento, 200), u]);
         return { id: r.rows[0].id };
       }
+      if (accion === "mermaGuardar" || accion === "mermaEditar") {   /* _INV_MERMA_V1 */
+        soloAbierto();
+        if (!await tablaMerma(c)) no("El registro de merma aún no está activado. Avisa a Joel Timoteo.");
+        const m = mermaLeer(b), P = await productos(c, id);
+        const pr = P.lista.find((p) => low(p.producto) === low(m.producto) && p.recibido > 0);
+        if (!pr) no("Elige un producto que ya se haya recibido en este evento.");
+        m.producto = pr.producto;
+        if (accion === "mermaGuardar") {
+          const r = await c.query("INSERT INTO rl.inve_mermas (evento_id, fecha, producto, cantidad, tipo, obs, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int AS id", [id, m.fecha, m.producto, m.cantidad, m.tipo, m.obs, u]);
+          return { id: r.rows[0].id, cantidad: m.cantidad, producto: m.producto };
+        }
+        const rid = parseInt(b.id, 10), motivo = txt(b.motivo, 200);
+        if (isNaN(rid)) no("Registro no encontrado.");
+        if (motivo.length < 3) no("Indica el motivo de la corrección.");
+        const a = (await c.query("SELECT fecha::text AS fecha, producto, cantidad::float8 AS cantidad, tipo, obs FROM rl.inve_mermas WHERE id = $1 AND evento_id = $2 AND NOT anulado FOR UPDATE", [rid, id])).rows[0];
+        if (!a) no("Registro no encontrado (puede que ya se haya anulado).");
+        if (["fecha", "producto", "cantidad", "tipo", "obs"].every((k) => String(a[k]) === String(m[k]))) no("No cambiaste ningún dato.");
+        await c.query(`UPDATE rl.inve_mermas SET fecha = $3, producto = $4, cantidad = $5, tipo = $6, obs = $7, editado_por = $8, editado_ts = now(),
+            cambios = cambios || jsonb_build_array(jsonb_build_object('ts', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'por', $8::text, 'motivo', $9::text, 'antes', $10::jsonb, 'despues', $11::jsonb))
+          WHERE id = $1 AND evento_id = $2`, [rid, id, m.fecha, m.producto, m.cantidad, m.tipo, m.obs, u, motivo, JSON.stringify(a), JSON.stringify(m)]);
+        return { id: rid, cantidad: m.cantidad };
+      }
+      if (accion === "armadoEditar") {   /* _INV_MERMA_V1: corregir un armado con historial */
+        soloAbierto();
+        if (!await colArmEdit(c)) no("La corrección de armados aún no está activada. Avisa a Joel Timoteo.");
+        const rid = parseInt(b.id, 10), motivo = txt(b.motivo, 200), cant = entero(b.cantidad), fecha = String(b.fecha || "");
+        if (isNaN(rid)) no("Registro no encontrado.");
+        if (!(cant > 0)) no("Indica cuántas se armaron.");
+        if (!esFecha(fecha)) no("Revisa la fecha del armado.");
+        if (motivo.length < 3) no("Indica el motivo de la corrección.");
+        const a = (await c.query("SELECT fecha::text AS fecha, cantidad, responsable, obs, consumo FROM rl.inve_armados WHERE id = $1 AND evento_id = $2 AND NOT anulado FOR UPDATE", [rid, id])).rows[0];
+        if (!a) no("Registro no encontrado (puede que ya se haya anulado).");
+        const antes = { fecha: a.fecha, cantidad: N(a.cantidad), responsable: a.responsable || "", obs: a.obs || "" };
+        const despues = { fecha, cantidad: cant, responsable: txt(b.responsable, 120), obs: txt(b.obs, 400) };
+        if (["fecha", "cantidad", "responsable", "obs"].every((k) => String(antes[k]) === String(despues[k]))) no("No cambiaste ningún dato.");
+        const viejo = N(a.cantidad) || 1;
+        const consumo = (Array.isArray(a.consumo) ? a.consumo : []).map((x) => ({ producto: x.producto, cantidad: Math.round(N(x.cantidad) / viejo * cant * 1e6) / 1e6 }));
+        await c.query(`UPDATE rl.inve_armados SET fecha = $3, cantidad = $4, responsable = $5, obs = $6, consumo = $7::jsonb, editado_por = $8, editado_ts = now(),
+            cambios = coalesce(cambios, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('ts', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'por', $8::text, 'motivo', $9::text, 'antes', $10::jsonb, 'despues', $11::jsonb))
+          WHERE id = $1 AND evento_id = $2`, [rid, id, fecha, cant, despues.responsable, despues.obs, JSON.stringify(consumo), u, motivo, JSON.stringify(antes), JSON.stringify(despues)]);
+        return { id: rid, cantidad: cant };
+      }
       if (accion === "cierreGuardar") {
         if (ev.estado === "CERRADO") no("El evento ya está cerrado.");
         const tipo = String(b.tipo || "").toUpperCase() === "PRODUCTO" ? "PRODUCTO" : "CANASTA", cant = numero(b.cantidad), destino = txt(b.destino, 120), fecha = String(b.fecha || "");
@@ -81201,9 +81289,10 @@ var require_inv_eventos = __commonJS({
         const r = await c.query("INSERT INTO rl.inve_cierres (evento_id, tipo, producto, cantidad, destino, detalle, autoriza, fecha, usuario) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::int AS id", [id, tipo, prod, cant, destino, txt(b.detalle, 400), txt(b.autoriza, 120), fecha, u]);
         return { id: r.rows[0].id };
       }
-      const TAB = { recepcionAnular: "inve_recepciones", armadoAnular: "inve_armados", donacionAnular: "inve_donaciones", cierreAnular: "inve_cierres" }[accion];
+      const TAB = { recepcionAnular: "inve_recepciones", armadoAnular: "inve_armados", donacionAnular: "inve_donaciones", cierreAnular: "inve_cierres", mermaAnular: "inve_mermas" }[accion];   /* _INV_MERMA_V1: + mermaAnular */
       if (TAB) {
         if (ev.estado === "CERRADO") no("El evento está cerrado: es solo de consulta.");
+        if (TAB === "inve_mermas" && !await tablaMerma(c)) no("El registro de merma aún no está activado. Avisa a Joel Timoteo.");
         const rid = parseInt(b.id, 10);
         const r = await c.query("UPDATE rl." + TAB + " SET anulado = true, anulado_por = $3, anulado_ts = now() WHERE id = $1 AND evento_id = $2 AND NOT anulado RETURNING id", [rid, id, u]);
         if (!r.rows.length) no("Registro no encontrado.");

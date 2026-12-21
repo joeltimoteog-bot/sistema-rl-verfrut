@@ -20,6 +20,11 @@
      también lo rechaza. La pestaña Evento (stock y cuenta por día) la ve quien entra al módulo, solo de lectura.
    · _INV_ACTIVIDAD_V1 (12-dic-2026, decisión de Joel): pestaña Actividad (casilla inv_actividad): quién registró qué y a qué hora,
      con resumen por persona y de hoy. Se actualiza sola cada 20 segundos mientras la pestaña está abierta. Solo lectura.
+   · _INV_MERMA_V1 (21-dic-2026, pedido de Joel): pestaña Merma (casilla inv_merma): unidades que se dañan después de la
+     recepción (al abrir cajas o paquetes). Sale del stock útil. Corregir con motivo e historial, o anular. También se
+     pueden corregir los armados (fecha, cantidad, responsable) con motivo e historial.
+   · _INV_EXPORTAR_V1 (21-dic-2026): botón Exportar a Excel en el Evento (una hoja por tipo de registro, lo que cada uno ve).
+   · _INV_GRAFICOS_V2 (21-dic-2026): gráficos del Dashboard modernizados y legibles en el celular.
    Volver a la pantalla anterior en un equipo: localStorage.rl_inv_eventos = 'off'.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -64,7 +69,7 @@
   }
   var ev = function () { return S.est && S.est.evento; };
   /* _INV_CASILLAS_V1: partes habilitadas para el usuario (las dice el servidor). Si el servidor aún no las envía, como antes. */
-  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad' };
+  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad', merma: 'Merma' };   /* _INV_MERMA_V1 */
   var P = function (k) { var E = S.est; if (!E) return false; if (!E.permisos) return k === 'config' ? !!E.config : k !== 'actividad'; return !!E.permisos[k]; };
   var tabPermitida = function (t) { return t === 'inicio' || t === 'config' || (t === 'dashboard' ? dashPermitido() : t === 'entrega' ? P('entrega') || P('reporte') : P(t)); };
   function restringida(nombre) {
@@ -74,7 +79,7 @@
   /* solo se muestran las pestañas de las partes habilitadas (Evento y Configuración siempre; Configuración avisa si está restringida) */
   function casillasArmazon() {
     if (!S.est || S.est.elegirSede) return;
-    ['recepcion', 'armar', 'entrega', 'actividad', 'dashboard'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
+    ['recepcion', 'armar', 'merma', 'entrega', 'actividad', 'dashboard'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
     if (!tabPermitida(S.tab)) { S.tab = 'inicio'; if (typeof window.showTab === 'function') window.showTab('ev-inicio', $('evBtn-inicio')); }
   }
   var abierto = function () { var e = ev(); return !!e && e.estado === 'ABIERTO'; };
@@ -142,7 +147,7 @@
   var val = function (id) { var e = $(id); return e ? String(e.value).trim() : ''; };
 
   /* ───────────── armazón: pestañas nuevas y pestañas anteriores ───────────── */
-  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['dashboard', '📊 Dashboard'], ['config', '⚙️ Configuración']];   /* _INV_DASHBOARD_V1 */
+  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['merma', '🧯 Merma'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['dashboard', '📊 Dashboard'], ['config', '⚙️ Configuración']];   /* _INV_DASHBOARD_V1 */
   function armazon() {
     var tabs = document.querySelector('.tabs'); if (!tabs || $('tab-ev-inicio')) return !!tabs;
     var viejos = Array.prototype.slice.call(tabs.querySelectorAll('.tab-btn'));
@@ -258,12 +263,13 @@
       '<div class="stat-card"><div class="stat-label">Entregadas</div><div class="stat-val">' + f(e.entregadas) + '</div><div class="stat-sub">lista + tickets + donaciones</div></div>' +
       '<div class="stat-card amber"><div class="stat-label">Saldo en almacén</div><div class="stat-val">' + f(e.saldo) + '</div><div class="stat-sub">' + (e.cierres ? f(e.cierres) + ' ya justificadas al cierre' : 'armadas que aún no se entregan') + '</div></div></div>';
     if (e.id !== 0) {
-      h += '<div class="card" style="margin-bottom:14px"><div class="card-title">🥫 Productos del evento</div>';
+      h += '<div class="card" style="margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px"><div class="card-title" style="margin:0">🥫 Productos del evento</div>' +
+        '<button class="btn btn-gray btn-sm" id="evXls" type="button" title="Descargar los registros del evento en Excel">📥 Exportar a Excel</button></div>';   /* _INV_EXPORTAR_V1 */
       if (!e.productos.length) h += '<div class="empty">Aún no hay productos. ' + (E.config ? 'Define en ⚙️ Configuración qué lleva cada ' + esc(unidad(1)) + '.' : 'Joel Timoteo debe definir qué lleva cada ' + esc(unidad(1)) + '.') + '</div>';
       else {
-        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Dañado</th><th>Falta llegar</th><th>Usado</th><th>Stock útil</th><th>Alcanza para</th><th>Observación</th></tr></thead><tbody>' +
+        h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Pedido</th><th>Recibido</th><th>Dañado</th><th>Merma</th><th>Falta llegar</th><th>Usado</th><th>Stock útil</th><th>Alcanza para</th><th>Observación</th></tr></thead><tbody>' +
           e.productos.map(function (p) {
-            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>' + (abierto() && P('recepcion') && p.recibido > 0 && (e.receta || []).length ? ' <button class="btn-tbl ev-pasar" data-de="' + esc(p.producto) + '" data-n="' + p.recibido + '" title="Pasar sus recepciones a un producto de la lista" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;white-space:nowrap">🔗 Pasar a…</button>' : '')) + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (Number(p.danado) > 0 ? '<b style="color:#b91c1c">' + f(p.danado) + '</b>' : '—') + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td><td style="font-size:12px;color:#64748b;max-width:260px">' + (p.danado_obs ? '⚠️ ' + esc(p.danado_obs) : '—') + '</td></tr>';
+            return '<tr><td><b>' + esc(p.producto) + '</b>' + (p.en_receta ? '' : ' <span class="badge badge-warn">no está en la lista</span>' + (abierto() && P('recepcion') && p.recibido > 0 && (e.receta || []).length ? ' <button class="btn-tbl ev-pasar" data-de="' + esc(p.producto) + '" data-n="' + p.recibido + '" title="Pasar sus recepciones a un producto de la lista" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;white-space:nowrap">🔗 Pasar a…</button>' : '')) + '</td><td>' + (p.en_receta ? f(p.por_canasta) + ' ' + esc(p.unidad || '') : '—') + '</td><td>' + (p.pedido == null ? '—' : f(p.pedido)) + '</td><td>' + f(p.recibido) + '</td><td>' + (Number(p.danado) > 0 ? '<b style="color:#b91c1c">' + f(p.danado) + '</b>' : '—') + '</td><td>' + (Number(p.merma) > 0 ? '<b style="color:#b91c1c">' + f(p.merma) + '</b>' : '—') + '</td><td>' + (p.falta == null ? '—' : p.falta > 0 ? '<b style="color:#b45309">' + f(p.falta) + '</b>' : '0') + '</td><td>' + f(p.usado + p.salidas) + '</td><td><b>' + f(p.stock) + '</b></td><td>' + (p.alcanza == null ? '—' : f(p.alcanza)) + '</td><td style="font-size:12px;color:#64748b;max-width:260px">' + (p.danado_obs || p.merma_obs ? [p.danado_obs ? '⚠️ ' + esc(p.danado_obs) : '', p.merma_obs ? '🧯 ' + esc(p.merma_obs) : ''].filter(Boolean).join('<br>') : '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           '<div style="margin-top:10px;font-weight:700;color:#0a2463">Ahora se pueden armar como máximo ' + f(e.max_armables) + ' ' + esc(unidad(e.max_armables)) + '.</div>';
       }
@@ -394,10 +400,18 @@
         '<div class="fg"><label class="lbl">Responsable</label><input type="text" id="arResp" list="evRespList" placeholder="Quién dirige el armado"></div></div>' +
         '<div id="arPrev" style="margin-top:10px"></div><div style="margin-top:12px"><button class="btn btn-green" id="arBtn">✓ Confirmar armado</button></div></div>';
     }
+    var AE = S.armEd && S.armEd.evento === e.id ? S.armEd.r : null;   /* _INV_MERMA_V1: corregir un armado */
+    if (AE && abierto()) h += '<div class="card" id="aeCard" style="margin-bottom:14px;border:2px solid #f59e0b;background:#fffbeb"><div class="card-title">✏️ Corregir el armado del ' + dma(AE.fecha) + ' (' + f(AE.cantidad) + ')</div>' +
+      '<div style="font-size:12.5px;color:#92400e;margin:-4px 0 10px">El descuento de productos se recalcula con la cantidad nueva. Queda registrado quién corrigió, cuándo y qué había antes.</div><div class="grid3">' +
+      '<div class="fg"><label class="lbl" for="aeFecha">Fecha *</label><input type="date" id="aeFecha" value="' + esc(AE.fecha) + '"></div>' +
+      '<div class="fg"><label class="lbl" for="aeCant">Cantidad armada *</label><input type="number" id="aeCant" min="1" step="1" value="' + esc(AE.cantidad) + '"></div>' +
+      '<div class="fg"><label class="lbl" for="aeResp">Responsable</label><input type="text" id="aeResp" list="evRespList" value="' + esc(AE.responsable || '') + '"></div></div>' +
+      '<div class="fg"><label class="lbl" for="aeMotivo">Motivo de la corrección *</label><input type="text" id="aeMotivo" maxlength="200" placeholder="Ej: se armaron 40, no 50"></div>' +
+      '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-green" id="aeBtn">💾 Guardar corrección</button><button class="btn btn-ghost" id="aeNo">Cancelar</button></div></div>';
     h += '<div class="card"><div class="card-title">📋 Armados del evento</div>';
     if (!e.armados.length) h += '<div class="empty">Sin armados</div>';
     else h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Cantidad</th><th>Responsable</th><th>Registró</th><th></th></tr></thead><tbody>' +
-      e.armados.map(function (a) { return '<tr><td>' + dma(a.fecha) + '</td><td><b>' + f(a.cantidad) + '</b></td><td>' + esc(a.responsable || '') + '</td><td>' + esc(a.usuario || '') + '</td><td>' + (abierto() ? '<button class="btn-tbl btn-del ev-anular" data-acc="armadoAnular" data-id="' + a.id + '" data-al="evAl-arm" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      e.armados.map(function (a) { return '<tr><td>' + dma(a.fecha) + '</td><td><b>' + f(a.cantidad) + '</b></td><td>' + esc(a.responsable || '') + '</td><td>' + esc(a.usuario || '') + '</td><td>' + (abierto() ? (S.est.armEditActivo ? '<button class="btn-tbl ar-editar" data-id="' + a.id + '" title="Corregir" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e">✏️</button> ' : '') + '<button class="btn-tbl btn-del ev-anular" data-acc="armadoAnular" data-id="' + a.id + '" data-al="evAl-arm" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     c.innerHTML = h + '</div>'; enlazar(c);
   }
   function previewArmado() {
@@ -406,6 +420,108 @@
     if (!n || !rec.length) { el.innerHTML = ''; return; }
     el.innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th>Por ' + esc(unidad(1)) + '</th><th>Se descuenta</th><th>Stock después</th></tr></thead><tbody>' +
       rec.map(function (p) { var d = n * p.por_canasta, q = p.stock - d; return '<tr' + (q < 0 ? ' class="row-err"' : '') + '><td><b>' + esc(p.producto) + '</b></td><td>' + f(p.por_canasta) + '</td><td>' + f(d) + '</td><td><b>' + (q < 0 ? 'faltan ' + f(-q) : f(q)) + '</b></td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+
+  /* ───────────── _INV_MERMA_V1 (21-dic-2026, pedido de Joel): pestaña Merma ─────────────
+     Merma = unidades que se dañan DESPUÉS de la recepción (al abrir cajas o paquetes, al manipular). Sale del stock útil y no
+     cambia lo que falta llegar. Casilla propia (inv_merma): registrar, corregir (con motivo e historial) y anular. */
+  var MERMA_TIPOS = ['Se dañó al abrir la caja o paquete', 'Envase roto o derramado', 'Abollado o aplastado', 'Vencido o en mal estado', 'Húmedo o contaminado', 'Otro'];
+  function pMerma() {
+    var c = $('tab-ev-merma'); if (!c) return;
+    var E = S.est, e = ev(), h = cabecera('evAl-mer');
+    if (!E) { c.innerHTML = h; return; }
+    if (!P('merma')) { c.innerHTML = h + restringida('Merma'); enlazar(c); return; }
+    if (!e) { c.innerHTML = h + sinEvento(); enlazar(c); return; }
+    if (!E.mermaActivo) { c.innerHTML = h + '<div class="card"><div class="empty">🧯 El registro de merma aún no está activado. Avisa a Joel Timoteo.</div></div>'; enlazar(c); return; }
+    h += soloConsulta();
+    var R = S.merEd && S.merEd.evento === e.id ? S.merEd.r : null;
+    var prods = e.productos.filter(function (p) { return Number(p.recibido) > 0; });
+    if (abierto()) {
+      var tipos = (E.mermaTipos || MERMA_TIPOS).slice(); if (R && R.tipo && tipos.indexOf(R.tipo) < 0) tipos.push(R.tipo);
+      h += '<div class="card" id="meCard" style="margin-bottom:14px' + (R ? ';border:2px solid #f59e0b;background:#fffbeb' : '') + '"><div class="card-title">' + (R ? '✏️ Corregir la merma del ' + dma(R.fecha) + ' · ' + esc(R.producto) + ' (' + f(R.cantidad) + ')' : '🧯 Registrar merma') + '</div>' +
+        '<div style="font-size:12.5px;color:#64748b;margin:-4px 0 10px">' + (R ? 'Cambia lo que esté mal. Queda registrado quién corrigió, cuándo y qué había antes.' : 'Unidades que se dañaron después de recibirlas, por ejemplo al abrir las cajas o los paquetes. Se descuentan del stock útil.') + '</div>' +
+        (!prods.length ? '<div class="empty">Todavía no se ha recibido ningún producto en este evento.</div>' :
+        '<div class="grid3">' +
+        '<div class="fg"><label class="lbl" for="meProd">Producto *</label><select id="meProd"><option value="">Seleccionar...</option>' + prods.map(function (p) { return '<option value="' + esc(p.producto) + '"' + (R && String(R.producto).toLowerCase() === p.producto.toLowerCase() ? ' selected' : '') + '>' + esc(p.producto) + ' (stock útil ' + f(p.stock) + ')</option>'; }).join('') + '</select></div>' +
+        '<div class="fg"><label class="lbl" for="meCant">Unidades dañadas *</label><input type="number" id="meCant" min="0" step="1" placeholder="0"' + (R ? ' value="' + esc(R.cantidad) + '"' : '') + '></div>' +
+        '<div class="fg"><label class="lbl" for="meFecha">Fecha *</label><input type="date" id="meFecha" value="' + (R ? esc(R.fecha) : hoy()) + '" max="' + (new Date().getFullYear() + 1) + '-12-31"></div></div>' +
+        '<div class="grid2"><div class="fg"><label class="lbl" for="meTipo">Tipo de merma *</label><select id="meTipo"><option value="">Seleccionar...</option>' + tipos.map(function (t) { return '<option' + (R && R.tipo === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="fg"><label class="lbl" for="meObs">Observación *</label><input type="text" id="meObs" maxlength="300" placeholder="Ej: al abrir la caja 14 se reventaron 12 botellas"' + (R ? ' value="' + esc(R.obs || '') + '"' : '') + '></div></div>' +
+        '<div id="meRes" style="font-size:13px;color:#b91c1c;margin-top:4px"></div>' +
+        (R ? '<div class="fg" style="margin-top:10px"><label class="lbl" for="meMotivo">Motivo de la corrección *</label><input type="text" id="meMotivo" maxlength="200" placeholder="Ej: se recontó y eran menos"></div>' +
+          '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-green" id="meEdBtn">💾 Guardar corrección</button><button class="btn btn-ghost" id="meEdNo">Cancelar</button></div>'
+          : '<div style="margin-top:12px"><button class="btn btn-green" id="meBtn">✅ Registrar merma</button></div>')) + '</div>';
+    }
+    var L = e.mermas || [], tot = L.reduce(function (s, m) { return s + (Number(m.cantidad) || 0); }, 0);
+    h += '<div class="card"><div class="card-title">📋 Mermas del evento' + (L.length ? ' · ' + f(tot) + ' unidades' : '') + '</div>';
+    if (!L.length) h += '<div class="empty">Sin mermas registradas</div>';
+    else h += '<div class="tbl-wrap"><table class="tbl" id="meTabla"><thead><tr><th>Fecha</th><th>Producto</th><th>Unidades</th><th>Tipo</th><th>Observación</th><th>Registró</th><th></th></tr></thead><tbody>' +
+      L.map(function (m) { return '<tr><td>' + dma(m.fecha) + '</td><td><b>' + esc(m.producto) + '</b></td><td><b style="color:#b91c1c">' + f(m.cantidad) + '</b></td><td>' + esc(m.tipo || '') + '</td><td style="font-size:12.5px;max-width:280px">' + esc(m.obs || '') + (m.editado_por ? ' <span class="badge badge-warn" title="Corregido por ' + esc(m.editado_por) + '">corregido</span>' : '') + '</td><td>' + esc(m.usuario || '') + '</td><td style="white-space:nowrap">' +
+        (abierto() ? '<button class="btn-tbl me-editar" data-id="' + m.id + '" title="Corregir" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e">✏️</button> <button class="btn-tbl btn-del ev-anular" data-acc="mermaAnular" data-id="' + m.id + '" data-al="evAl-mer" title="Anular">✕</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    c.innerHTML = h + '</div>'; enlazar(c);
+  }
+  function mermaDatos() { return { producto: val('meProd'), cantidad: val('meCant'), fecha: val('meFecha'), tipo: val('meTipo'), obs: val('meObs') }; }
+  function mermaError(d) {
+    var e = ev(), p = e && e.productos.filter(function (x) { return x.producto === d.producto; })[0], n = Number(d.cantidad) || 0, extra = S.merEd && S.merEd.r && S.merEd.r.producto === d.producto ? Number(S.merEd.r.cantidad) || 0 : 0;
+    if (!d.producto) return 'Elige el producto.';
+    if (!(n > 0)) return 'Indica cuántas unidades se dañaron.';
+    if (p && n > (Number(p.stock) || 0) + extra) return 'No puede ser más que el stock útil de ' + d.producto + ' (' + f((Number(p.stock) || 0) + extra) + ').';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.fecha)) return 'Revisa la fecha.';
+    if (!d.tipo) return 'Elige el tipo de merma.';
+    if (String(d.obs).trim().length < 3) return 'Escribe la observación de la merma.';
+    return '';
+  }
+  function mermaVivo() {
+    var el = $('meRes'), e = ev(); if (!el || !e) return;
+    var d = mermaDatos(), p = e.productos.filter(function (x) { return x.producto === d.producto; })[0], n = Number(d.cantidad) || 0, extra = S.merEd && S.merEd.r && S.merEd.r.producto === d.producto ? Number(S.merEd.r.cantidad) || 0 : 0;
+    el.textContent = p && n > 0 ? 'Stock útil de ' + p.producto + ': ' + f((Number(p.stock) || 0) + extra) + ' → ' + f((Number(p.stock) || 0) + extra - n) : '';
+  }
+
+  /* ───────────── _INV_EXPORTAR_V1 (21-dic-2026, pedido de Joel): exportar los registros del evento a Excel ─────────────
+     Un libro con una hoja por tipo. Cada usuario exporta solo lo que ya puede ver (lo decide el servidor con sus casillas). */
+  function cargarXlsx() {
+    return new Promise(function (ok, mal) {
+      if (window.XLSX) return ok(window.XLSX);
+      var s = document.createElement('script'); s.src = '/sistema-rl-verfrut/frontend/lib/xlsx.full.min.js';
+      s.onload = function () { window.XLSX ? ok(window.XLSX) : mal(new Error('sin XLSX')); }; s.onerror = function () { mal(new Error('no cargó')); };
+      document.head.appendChild(s);
+    });
+  }
+  function hojasEvento(e) {
+    var H = [], n = function (v) { return Number(v) || 0; };
+    H.push(['Productos', [['Producto', 'Por ' + unidad(1), 'Pedido', 'Recibido', 'Dañado al llegar', 'Merma', 'Usado en armado', 'Salidas justificadas', 'Stock útil', 'Falta llegar', 'Alcanza para', 'Observación']].concat((e.productos || []).map(function (p) {
+      return [p.producto, p.en_receta ? n(p.por_canasta) : '', p.pedido == null ? '' : n(p.pedido), n(p.recibido), n(p.danado), n(p.merma), n(p.usado), n(p.salidas), n(p.stock), p.falta == null ? '' : n(p.falta), p.alcanza == null ? '' : n(p.alcanza), [p.danado_obs, p.merma_obs].filter(Boolean).join(' | ')];
+    }))]);
+    H.push(['Cuenta por día', [['Fecha', 'Saldo anterior', 'Armadas', 'Stock del día', 'Lista', 'Tickets', 'Donaciones', 'Entregadas', 'Justificadas', 'Saldo']].concat((e.dias || []).map(function (d) {
+      return [dma(d.fecha), n(d.saldo_anterior), n(d.armadas), n(d.stock_dia), n(d.lista), n(d.tickets), n(d.donaciones), n(d.entregadas), n(d.cierres), n(d.saldo)];
+    }))]);
+    if ((e.recepciones || []).length) H.push(['Recepciones', [['Fecha', 'Producto', 'Marca', 'Contenido', 'Viene en', 'Cantidad', 'Unidades c/u', 'Unidades', 'Dañadas', 'Tipo de daño', 'Observación del daño', 'Vence', 'Recibe', 'Observaciones', 'Registró']].concat(e.recepciones.map(function (r) {
+      return [dma(r.fecha), r.producto, r.marca || '', r.contenido || '', r.empaque || '', n(r.empaques), n(r.und_empaque), n(r.unidades), n(r.danado), r.danado_tipo || '', r.danado_obs || '', r.vence ? dma(r.vence) : '', r.responsable || '', r.obs || '', r.usuario || ''];
+    }))]);
+    if ((e.mermas || []).length) H.push(['Merma', [['Fecha', 'Producto', 'Unidades', 'Tipo', 'Observación', 'Registró', 'Corregido por']].concat(e.mermas.map(function (m) {
+      return [dma(m.fecha), m.producto, n(m.cantidad), m.tipo || '', m.obs || '', m.usuario || '', m.editado_por || ''];
+    }))]);
+    if ((e.armados || []).length) H.push(['Armados', [['Fecha', 'Cantidad', 'Responsable', 'Observación', 'Registró']].concat(e.armados.map(function (a) { return [dma(a.fecha), n(a.cantidad), a.responsable || '', a.obs || '', a.usuario || '']; }))]);
+    if ((e.jornadas || []).length) H.push(['Entregas', [['Fecha', 'Por lista', 'Por tickets', 'Sectores', 'Responsable', 'Sub responsable', 'Autoriza', 'Cerrado']].concat(e.jornadas.map(function (j) { return [dma(j.fecha), n(j.lista), n(j.tickets), j.sectores || '', j.responsable || '', j.subresponsable || '', j.autoriza || '', j.cerrado ? 'Sí' : 'No']; }))]);
+    if ((e.donaciones || []).length) H.push(['Donaciones', [['Fecha', 'Cantidad', 'Recibe', 'Autoriza', 'Sustento', 'Registró']].concat(e.donaciones.map(function (d) { return [dma(d.fecha), n(d.cantidad), d.recibe || '', d.autoriza || '', d.sustento || '', d.usuario || '']; }))]);
+    if ((e.cierres_lista || []).length) H.push(['Justificaciones', [['Fecha', 'Qué se justifica', 'Producto', 'Cantidad', 'En qué se usaron', 'Detalle', 'Autoriza', 'Registró']].concat(e.cierres_lista.map(function (x) { return [dma(x.fecha), x.tipo === 'PRODUCTO' ? 'Producto suelto' : unidad(2), x.producto || '', n(x.cantidad), x.destino || '', x.detalle || '', x.autoriza || '', x.usuario || '']; }))]);
+    return H;
+  }
+  async function exportarExcel(btn) {
+    var e = ev(); if (!e) return;
+    var t0 = btn ? btn.innerHTML : ''; if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Preparando...'; }
+    try {
+      var X = await cargarXlsx(), wb = X.utils.book_new();
+      hojasEvento(e).forEach(function (hj) {
+        var ws = X.utils.aoa_to_sheet(hj[1]);
+        ws['!cols'] = hj[1][0].map(function (_, i) { var m = 10; hj[1].forEach(function (r) { m = Math.max(m, String(r[i] == null ? '' : r[i]).length + 2); }); return { wch: Math.min(60, m) }; });
+        X.utils.book_append_sheet(wb, ws, hj[0]);
+      });
+      var nom = ('Inventario ' + e.titulo + ' ' + e.anio + (S.sede ? ' ' + SEDE_NOMBRE[S.sede] : '') + ' ' + hoy()).replace(/[^\p{L}\p{N}\s.-]/gu, '').replace(/\s+/g, ' ').trim();
+      X.writeFile(wb, nom + '.xlsx');
+      aviso('evAl-inicio', 'ok', '📥 Excel descargado con ' + hojasEvento(e).length + ' hojas.');
+    } catch (x) { aviso('evAl-inicio', 'err', 'No se pudo preparar el Excel. Revisa tu conexión e intenta de nuevo.'); }
+    finally { if (btn) { btn.disabled = false; btn.innerHTML = t0; } }
   }
 
   /* ───────────── pestaña Entrega del día ───────────── */
@@ -576,72 +692,88 @@
   }
 
 
-  /* ───────────── _INV_GRAFICOS_V1 (14-dic-2026, pedido de Joel): gráficos del Dashboard (SVG propio, sin librerías) ───────────── */
-  var GC = { azul: '#0a2463', verde: '#16a34a', ambar: '#f59e0b', rojo: '#dc2626', gris: '#94a3b8' };
+  /* ───────────── _INV_GRAFICOS_V2 (21-dic-2026, pedido de Joel: "los gráficos no se ven bien, modernizarlos") ─────────────
+     Barras horizontales con el nombre completo del producto, colores por significado (usado, dañado y merma, salidas, stock útil),
+     cifras al pasar el mouse o tocar, y tamaño calculado al ancho de la pantalla para que en el celular no se encoja la letra.
+     Se mantienen los mismos ids (grEntrega, grStock, grMerca, grArmEnt). Sin librerías. */
+  var GC = { azul: '#2563eb', verde: '#16a34a', ambar: '#f59e0b', rojo: '#dc2626', gris: '#94a3b8', tinta: '#0f172a', suave: '#64748b', linea: '#e2e8f0' };
   var corto = function (n) { n = Number(n) || 0; var a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M' : a >= 1e4 ? Math.round(n / 1e3) + 'k' : f(n); };
   var ddmmC = function (s) { var p = String(s || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : String(s || ''); };
+  var anchoG = function () { var w = 0; try { var c = document.getElementById('tab-ev-dashboard'); w = c && c.clientWidth ? c.clientWidth - 48 : (window.innerWidth || 800) - 64; } catch (e) { w = 700; } return Math.max(300, Math.min(1400, w)); };
+  var redondo = function (max) { if (max <= 5) return 5; var p = Math.pow(10, Math.floor(Math.log10(max))), m = max / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
   function leyenda(series) {
-    return '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:#334155;margin:4px 0 6px">' + series.map(function (s) {
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:#334155;margin:2px 0 10px">' + series.map(function (s) {
       return '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:3px;background:' + s.color + ';display:inline-block"></span>' + esc(s.nombre) + '</span>'; }).join('') + '</div>';
   }
-  /* barras agrupadas: grupos [{nombre, valores:[...]}], series [{nombre, color}] */
-  function svgBarras(id, grupos, series) {
-    if (!grupos.length) return '<div class="empty">Sin datos todavía.</div>';
-    var W = 640, H = 240, iz = 46, de = 10, ar = 16, ab = 42, aw = W - iz - de, ah = H - ar - ab;
-    var max = 0; grupos.forEach(function (g) { g.valores.forEach(function (v) { if ((Number(v) || 0) > max) max = Number(v) || 0; }); }); if (!max) max = 1;
-    var gw = aw / grupos.length, bw = Math.max(4, Math.min(48, (gw * 0.78) / series.length)), h = '';
-    for (var k = 0; k <= 4; k++) { var y = ar + ah - ah * k / 4; h += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" stroke="#e2e8f0"/><text x="' + (iz - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#64748b">' + corto(max * k / 4) + '</text>'; }
-    grupos.forEach(function (g, i) {
-      var x0 = iz + gw * i + (gw - bw * series.length) / 2;
-      g.valores.forEach(function (v, j) {
-        v = Number(v) || 0; var bh = Math.max(v > 0 ? 1 : 0, ah * v / max), x = x0 + bw * j, y = ar + ah - bh;
-        h += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (bw - 2).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + series[j].color + '"><title>' + esc(g.nombre + ' · ' + series[j].nombre + ': ' + f(v)) + '</title></rect>';
-        if (bw >= 22 && v > 0) h += '<text x="' + (x + (bw - 2) / 2).toFixed(1) + '" y="' + (y - 4).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#334155">' + corto(v) + '</text>';
+  /* filas de barras apiladas horizontales: filas [{nombre, partes:[valores], total, nota}], series [{nombre, color}] */
+  function svgFilas(id, filas, series) {
+    if (!filas.length) return '<div class="empty">Sin datos todavía.</div>';
+    var W = anchoG(), angosto = W < 560, fila = angosto ? 60 : 46, H = filas.length * fila + 6, max = 0, h = '';
+    filas.forEach(function (r) { var t = r.partes.reduce(function (s, v) { return s + Math.max(0, Number(v) || 0); }, 0); if (t > max) max = t; }); if (!max) max = 1;
+    filas.forEach(function (r, i) {
+      var y = i * fila, x = 0, bw = W, nom = String(r.nombre);
+      h += '<text x="0" y="' + (y + 15) + '" font-size="13" font-weight="600" fill="' + GC.tinta + '">' + esc(nom.length > (angosto ? 44 : 90) ? nom.slice(0, angosto ? 43 : 89) + '…' : nom) + '<title>' + esc(nom) + '</title></text>';
+      if (r.nota) h += angosto ? '<text x="0" y="' + (y + 52) + '" font-size="12" fill="' + GC.suave + '">' + esc(r.nota) + '</text>'   /* celular: la nota va debajo para no tapar el nombre */
+        : '<text x="' + W + '" y="' + (y + 15) + '" text-anchor="end" font-size="12" fill="' + GC.suave + '">' + esc(r.nota) + '</text>';
+      h += '<rect x="0" y="' + (y + 22) + '" width="' + W + '" height="14" rx="7" fill="#f1f5f9"/>';
+      r.partes.forEach(function (v, j) {
+        v = Math.max(0, Number(v) || 0); if (!v) return;
+        var w = bw * v / max;
+        h += '<rect x="' + x.toFixed(1) + '" y="' + (y + 22) + '" width="' + Math.max(2, w).toFixed(1) + '" height="14" fill="' + series[j].color + '"><title>' + esc(nom + ' · ' + series[j].nombre + ': ' + f(v)) + '</title></rect>';
+        x += w;
       });
-      var et = String(g.nombre); if (et.length > 18) et = et.slice(0, 17) + '…';
-      h += '<text x="' + (iz + gw * i + gw / 2).toFixed(1) + '" y="' + (H - ab + 16) + '" text-anchor="middle" font-size="11" fill="#334155">' + esc(et) + '<title>' + esc(g.nombre) + '</title></text>';
     });
-    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">' + h + '</svg>';
+    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="max-width:100%;height:auto;display:block;overflow:visible" role="img" aria-label="' + esc(series.map(function (s) { return s.nombre; }).join(', ')) + '">' + h + '</svg>';
   }
-  /* lineas por dia: fechas ['YYYY-MM-DD'], series [{nombre, color, valores:[]}] */
+  /* tendencia por dia: fechas ['YYYY-MM-DD'], series [{nombre, color, valores:[]}] */
   function svgLineas(id, fechas, series) {
     if (!fechas.length) return '<div class="empty">Sin datos todavía.</div>';
-    var W = 640, H = 240, iz = 46, de = 14, ar = 16, ab = 34, aw = W - iz - de, ah = H - ar - ab;
-    var max = 0; series.forEach(function (s) { s.valores.forEach(function (v) { if ((Number(v) || 0) > max) max = Number(v) || 0; }); }); if (!max) max = 1;
+    var W = anchoG(), H = W < 480 ? 220 : 260, iz = 44, de = 16, ar = 18, ab = 30, aw = W - iz - de, ah = H - ar - ab;
+    var max = 0; series.forEach(function (s) { s.valores.forEach(function (v) { if ((Number(v) || 0) > max) max = Number(v) || 0; }); }); max = redondo(max || 1);
     var n = fechas.length, X = function (i) { return n === 1 ? iz + aw / 2 : iz + aw * i / (n - 1); }, Y = function (v) { return ar + ah - ah * (Number(v) || 0) / max; }, h = '';
-    for (var k = 0; k <= 4; k++) { var y = ar + ah - ah * k / 4; h += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y + '" y2="' + y + '" stroke="#e2e8f0"/><text x="' + (iz - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#64748b">' + corto(max * k / 4) + '</text>'; }
-    var paso = Math.max(1, Math.ceil(n / 10));
-    fechas.forEach(function (d, i) { if (i % paso === 0 || i === n - 1) h += '<text x="' + X(i).toFixed(1) + '" y="' + (H - ab + 16) + '" text-anchor="middle" font-size="11" fill="#334155">' + esc(ddmmC(d)) + '</text>'; });
+    for (var k = 0; k <= 4; k++) { var y = ar + ah - ah * k / 4; h += '<line x1="' + iz + '" x2="' + (W - de) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="' + GC.linea + '"' + (k ? ' stroke-dasharray="3 4"' : '') + '/><text x="' + (iz - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="11.5" fill="' + GC.suave + '">' + corto(max * k / 4) + '</text>'; }
+    var paso = Math.max(1, Math.ceil(n / Math.max(3, Math.floor(aw / 64))));
+    fechas.forEach(function (d, i) { if (i % paso === 0 || i === n - 1) h += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="11.5" fill="#334155">' + esc(ddmmC(d)) + '</text>'; });
     series.forEach(function (s) {
-      var pts = s.valores.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ');
-      if (n > 1) h += '<polyline points="' + pts + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
-      s.valores.forEach(function (v, i) { h += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3.5" fill="' + s.color + '"><title>' + esc(ddmmC(fechas[i]) + ' · ' + s.nombre + ': ' + f(v)) + '</title></circle>'; });
+      var pts = s.valores.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); });
+      if (n > 1) {
+        h += '<polygon points="' + X(0).toFixed(1) + ',' + (ar + ah) + ' ' + pts.join(' ') + ' ' + X(n - 1).toFixed(1) + ',' + (ar + ah) + '" fill="' + s.color + '" fill-opacity="0.08" stroke="none"/>';
+        h += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+      }
+      s.valores.forEach(function (v, i) { h += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (n > 30 ? 2.5 : 4) + '" fill="#fff" stroke="' + s.color + '" stroke-width="2"><title>' + esc(ddmmC(fechas[i]) + ' · ' + s.nombre + ': ' + f(v)) + '</title></circle>'; });
     });
-    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">' + h + '</svg>';
+    return leyenda(series) + '<svg id="' + id + '" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="max-width:100%;height:auto;display:block" role="img" aria-label="' + esc(series.map(function (s) { return s.nombre; }).join(' y ')) + ' por día">' + h + '</svg>';
   }
   function graficosDash(e, D) {
-    var tarjeta = function (t, sub, cuerpo) { return '<div class="card" style="margin-bottom:14px"><div class="card-title">' + t + '</div>' + (sub ? '<div style="color:#64748b;font-size:12.5px;margin:-4px 0 6px">' + sub + '</div>' : '') + cuerpo + '</div>'; };
-    var h = '', U = unidad(2);
-    /* 1. entrega y stock */
-    var g1 = [{ nombre: U.charAt(0).toUpperCase() + U.slice(1), valores: [e.armadas, e.entregadas, Math.max(0, Number(e.saldo) || 0)] }];
-    var g1p = (e.productos || []).map(function (p) { return { nombre: p.producto, valores: [p.recibido, (Number(p.usado) || 0) + (Number(p.salidas) || 0), Math.max(0, Number(p.stock) || 0)] }; });
-    h += tarjeta('📊 Entrega y stock', esc(U) + ': armadas, entregadas y las que quedan en almacén. Productos: lo recibido, lo que salió y lo que queda.',
-      svgBarras('grEntrega', g1, [{ nombre: 'Armadas', color: GC.azul }, { nombre: 'Entregadas', color: GC.verde }, { nombre: 'En almacén', color: GC.ambar }]) +
-      (g1p.length ? '<div style="height:10px"></div>' + svgBarras('grStock', g1p, [{ nombre: 'Recibido', color: GC.azul }, { nombre: 'Salió (armado y salidas)', color: GC.rojo }, { nombre: 'En almacén', color: GC.ambar }]) : ''));
-    /* 2. tendencia diaria de mercaderia: ingresos y salidas */
+    var tarjeta = function (t, sub, cuerpo) { return '<div class="card" style="margin-bottom:14px"><div class="card-title">' + t + '</div>' + (sub ? '<div style="color:#64748b;font-size:12.5px;margin:-4px 0 8px">' + sub + '</div>' : '') + cuerpo + '</div>'; };
+    var h = '', U = unidad(2), PR = e.productos || [];
+    var dan = PR.reduce(function (s, p) { return s + (Number(p.danado) || 0); }, 0), mer = PR.reduce(function (s, p) { return s + (Number(p.merma) || 0); }, 0);
+    var chip = function (t, v, c) { return '<div style="flex:1;min-width:120px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px"><div style="font-size:12px;color:#64748b">' + t + '</div><div style="font-size:22px;font-weight:800;color:' + (c || GC.tinta) + '">' + f(v) + '</div></div>'; };
+    /* 1. canastas: armadas = entregadas + justificadas + en almacen */
+    var U1 = U.charAt(0).toUpperCase() + U.slice(1);
+    h += tarjeta('📊 ' + esc(U1) + ': entrega y almacén', 'De lo armado, cuánto ya se entregó, cuánto se justificó al cierre y cuánto queda en almacén.',
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' + chip('Armadas', e.armadas) + chip('Entregadas', e.entregadas, GC.verde) + chip('En almacén', Math.max(0, Number(e.saldo) || 0), '#b45309') + chip('Dañado y merma (unid.)', dan + mer, GC.rojo) + '</div>' +
+      svgFilas('grEntrega', [{ nombre: U1 + (e.previstas ? ' (previstas ' + f(e.previstas) + ')' : ''), partes: [e.entregadas, e.cierres, Math.max(0, Number(e.saldo) || 0)], nota: f(e.armadas) + ' armadas' }],
+        [{ nombre: 'Entregadas', color: GC.verde }, { nombre: 'Justificadas al cierre', color: GC.gris }, { nombre: 'En almacén', color: GC.ambar }]));
+    /* 2. productos: recibido = usado + danado y merma + salidas + stock util */
+    h += tarjeta('📦 Productos: en qué se fue lo recibido', 'Cada barra es lo recibido del producto: lo usado en el armado, lo dañado (al llegar o merma), las salidas justificadas y el stock útil que queda.',
+      svgFilas('grStock', PR.map(function (p) {
+        return { nombre: p.producto, partes: [p.usado, (Number(p.danado) || 0) + (Number(p.merma) || 0), p.salidas, Math.max(0, Number(p.stock) || 0)], nota: 'stock útil ' + f(Math.max(0, Number(p.stock) || 0)) + ' de ' + f(p.recibido) };
+      }), [{ nombre: 'Usado en armado', color: GC.azul }, { nombre: 'Dañado y merma', color: GC.rojo }, { nombre: 'Salidas justificadas', color: GC.gris }, { nombre: 'Stock útil', color: GC.verde }]));
+    /* 3. tendencia diaria de mercaderia: ingresos y salidas (armado, salidas y merma) */
     var PD = (D && D.porDia) || [];
-    h += tarjeta('📈 Tendencia diaria de mercadería', 'Unidades que ingresaron (recepciones) y que salieron (consumo del armado y salidas justificadas), por día.',
+    h += tarjeta('📈 Tendencia diaria de mercadería', 'Unidades que ingresaron (recepciones, sin lo dañado) y que salieron (consumo del armado, salidas justificadas y merma), por día.',
       !D ? '<div class="empty">⏳ Cargando...</div>' : svgLineas('grMerca', PD.map(function (x) { return x.fecha; }), [{ nombre: 'Ingresos', color: GC.verde, valores: PD.map(function (x) { return x.ingresos; }) }, { nombre: 'Salidas', color: GC.rojo, valores: PD.map(function (x) { return x.salidas; }) }]));
-    /* 3. tendencia diaria de armado y entrega */
+    /* 4. tendencia diaria de armado y entrega */
     var DI = e.dias || [];
-    h += tarjeta('📉 Tendencia diaria de armado y entrega', esc(U) + ' armadas y entregadas (lista + tickets + donaciones) cada día.',
+    h += tarjeta('📉 Tendencia diaria de armado y entrega', esc(U1) + ' armadas y entregadas (lista + tickets + donaciones) cada día.',
       svgLineas('grArmEnt', DI.map(function (x) { return x.fecha; }), [{ nombre: 'Armadas', color: GC.azul, valores: DI.map(function (x) { return x.armadas; }) }, { nombre: 'Entregadas', color: GC.verde, valores: DI.map(function (x) { return x.entregadas; }) }]));
     return h;
   }
 
   /* ───────────── pestaña Actividad (_INV_ACTIVIDAD_V1): quién registró qué y a qué hora ───────────── */
   var ACT = { datos: null, ev: null, t: 0, reloj: null, cargando: false, error: '', nuevoDesde: '', quien: '' };
-  var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'], EDICION: ['✏️', 'Corrección'] };
+  var TIPO_ACT = { RECEPCION: ['📦', 'Recepción'], ARMADO: ['🧺', 'Armado'], MERMA: ['🧯', 'Merma'], ENTREGA: ['🚚', 'Entrega del día'], CIERRE_DIA: ['🔒', 'Cierre del día'], DONACION: ['🤝', 'Donación'], JUSTIFICACION: ['📝', 'Justificación'], ANULACION: ['✕', 'Anulación'], EDICION: ['✏️', 'Corrección'] };
   var horaL = function (iso, soloHora) { try { var o = { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }; if (!soloHora) { o.day = '2-digit'; o.month = '2-digit'; } return new Date(iso).toLocaleString('es-PE', o); } catch (e) { return String(iso || ''); } };
   async function actCargar() {
     var e = ev(); if (!e || !P('actividad') || ACT.cargando) return;
@@ -737,7 +869,7 @@
     var sec = doc.splitTextToSize(j.sectores || '—', W - 2 * M - 42); doc.text(sec, M + 42, y); y += 5 * sec.length + 4;
     if (dons.length) tabla(['Donación: quién recibe', 'Cantidad', 'Autoriza', 'Sustento'], dons.map(function (x) { return [x.recibe, f(x.cantidad), x.autoriza, x.sustento || '']; }), { columnStyles: { 1: { halign: 'right' } } });
     var rec = e.productos.filter(function (p) { return p.en_receta || p.stock; });
-    if (rec.length) tabla(['Stock de productos (al momento del reporte)', 'Recibido', 'Dañado', 'Usado', 'Stock'], rec.map(function (p) { return [p.producto, f(p.recibido), f(Number(p.danado) || 0), f(p.usado + p.salidas), f(p.stock)]; }), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } } });   /* _INV_DANADO_V1 */
+    if (rec.length) tabla(['Stock de productos (al momento del reporte)', 'Recibido', 'Dañado', 'Merma', 'Usado', 'Stock'], rec.map(function (p) { return [p.producto, f(p.recibido), f(Number(p.danado) || 0), f(Number(p.merma) || 0), f(p.usado + p.salidas), f(p.stock)]; }), { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });   /* _INV_MERMA_V1 */   /* _INV_DANADO_V1 */
     if (y > 235) { doc.addPage(); y = 30; }
     y = Math.max(y + 18, 240); var cw = (W - 2 * M - 16) / 3;
     [[j.responsable, 'Responsable de la entrega'], [j.subresponsable, 'Subresponsable'], [j.autoriza, 'Autoriza las donaciones']].forEach(function (p, i) {
@@ -843,6 +975,38 @@
     on('enReabrir', 'click', function () { enviar('jornadaReabrir', { fecha: S.fecha }, 'evAl-ent', 'Día reabierto.', $('enReabrir')); });
     on('doBtn', 'click', function () { enviar('donacionGuardar', { fecha: S.fecha, cantidad: val('doCant'), recibe: val('doRec'), autoriza: val('doAut'), sustento: val('doSus') }, 'evAl-ent', 'Donación registrada.', $('doBtn')); });
     on('enPdf', 'click', reportePdf);
+    /* _INV_MERMA_V1: merma y corregir armados */
+    on('meProd', 'change', mermaVivo); on('meCant', 'input', mermaVivo); mermaVivo();
+    on('meBtn', 'click', async function () {
+      var d = mermaDatos(), er = mermaError(d); if (er) { aviso('evAl-mer', 'err', er); return; }
+      var j = await enviar('mermaGuardar', d, 'evAl-mer', null, $('meBtn'));
+      if (j) aviso('evAl-mer', 'ok', '🧯 Merma registrada: ' + f(j.cantidad) + ' de ' + j.producto + '. El stock útil ya se descontó.');
+    });
+    Array.prototype.forEach.call(c.querySelectorAll('.me-editar'), function (b) { b.addEventListener('click', function () {
+      var e = ev(), m = e && (e.mermas || []).find(function (x) { return String(x.id) === String(b.dataset.id); }); if (!m) return;
+      S.merEd = { evento: e.id, r: m }; pMerma(); var k = $('meCard'); if (k) window.scrollTo({ top: Math.max(0, k.getBoundingClientRect().top + window.scrollY - 150), behavior: 'smooth' });
+    }); });
+    on('meEdNo', 'click', function () { S.merEd = null; pMerma(); });
+    on('meEdBtn', 'click', async function () {
+      if (!S.merEd) return;
+      var d = mermaDatos(), er = mermaError(d); if (er) { aviso('evAl-mer', 'err', er); return; }
+      if (val('meMotivo').length < 3) { aviso('evAl-mer', 'err', 'Indica el motivo de la corrección.'); return; }
+      var j = await enviar('mermaEditar', Object.assign({ id: S.merEd.r.id, motivo: val('meMotivo') }, d), 'evAl-mer', null, $('meEdBtn'));
+      if (j) { S.merEd = null; pMerma(); aviso('evAl-mer', 'ok', 'Merma corregida. Las cuentas ya se recalcularon.'); }
+    });
+    Array.prototype.forEach.call(c.querySelectorAll('.ar-editar'), function (b) { b.addEventListener('click', function () {
+      var e = ev(), a = e && (e.armados || []).find(function (x) { return String(x.id) === String(b.dataset.id); }); if (!a) return;
+      S.armEd = { evento: e.id, r: a }; pArmar(); var k = $('aeCard'); if (k) window.scrollTo({ top: Math.max(0, k.getBoundingClientRect().top + window.scrollY - 150), behavior: 'smooth' });
+    }); });
+    on('aeNo', 'click', function () { S.armEd = null; pArmar(); });
+    on('aeBtn', 'click', async function () {
+      if (!S.armEd) return;
+      var n = parseInt(val('aeCant'), 10) || 0; if (!n) { aviso('evAl-arm', 'err', 'Indica cuántas se armaron.'); return; }
+      if (val('aeMotivo').length < 3) { aviso('evAl-arm', 'err', 'Indica el motivo de la corrección.'); return; }
+      var j = await enviar('armadoEditar', { id: S.armEd.r.id, fecha: val('aeFecha'), cantidad: n, responsable: val('aeResp'), obs: S.armEd.r.obs || '', motivo: val('aeMotivo') }, 'evAl-arm', null, $('aeBtn'));
+      if (j) { S.armEd = null; pArmar(); aviso('evAl-arm', 'ok', 'Armado corregido a ' + f(n) + '. El stock de productos ya se recalculó.'); }
+    });
+    on('evXls', 'click', function () { exportarExcel($('evXls')); });   /* _INV_EXPORTAR_V1 */
     /* configuracion */
     on('cfNuevo', 'click', function () { S.nuevo = true; pConfig(); }); on('cfCancelar', 'click', function () { S.nuevo = false; pConfig(); });
     on('cfGuardar', 'click', async function () {
@@ -865,7 +1029,7 @@
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
     dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
     if (S.est && S.est.elegirSede) { var cs = $('tab-ev-' + S.tab); if (cs) pSede(cs); return; }   /* _INV_SEDE_V1: primero la sede */
-    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, entrega: pEntrega, actividad: pActividad, dashboard: pDashboard, config: pConfig })[S.tab]();
+    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, merma: pMerma, entrega: pEntrega, actividad: pActividad, dashboard: pDashboard, config: pConfig })[S.tab]();
   }
 
   async function iniciar() {

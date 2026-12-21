@@ -2379,7 +2379,7 @@ with sync_playwright() as pw:
           sessionStorage.setItem('user', JSON.stringify(Object.assign({}, U, { usuario: 'jsiancas', nombre: 'JOSE', rol: 'supervisor' })));
           window._invEv.ir('dashboard'); await espera(100); const supDirecto = txt();
           window._invEv.ir('inicio'); window._invEv.S.dashMs = 0;
-          return { supNoVe, adminSinCasillaNoVe, adminVe, t1: t1.slice(0, 1500), filas1, nuevos1, xss, t2: t2.slice(0, 600), filas2, nuevos2, solo, paro, supDirecto: supDirecto.slice(0, 300) };
+          return { supNoVe, adminSinCasillaNoVe, adminVe, t1: t1.slice(0, 4000),   /* _INV_GRAFICOS_V2: los gráficos nuevos tienen más texto */ filas1, nuevos1, xss, t2: t2.slice(0, 600), filas2, nuevos2, solo, paro, supDirecto: supDirecto.slice(0, 300) };
         } finally { window.fetch = f0; if (u0 !== null) sessionStorage.setItem('user', u0); } }""")
     ok('Inventario Dashboard: solo lo ven administradores con la casilla Actividad (un supervisor no, un administrador sin la casilla no); si un supervisor llega a la pestaña, ve el aviso de restringido',
        r.get('sin') is not True and r.get('supNoVe') and r.get('adminSinCasillaNoVe') and r.get('adminVe') and 'restringid' in r.get('supDirecto', '').lower() and 'Joel Timoteo' in r['supDirecto'], json.dumps(r, ensure_ascii=False)[:900])
@@ -2419,13 +2419,91 @@ with sync_playwright() as pw:
           window._invEv.ir('inicio');
           return r;
         } finally { window.fetch = f0; if (u0 !== null) sessionStorage.setItem('user', u0); } }""")
-    ok('Inventario Dashboard, gráfico de barras "Entrega y stock": canastas armadas / entregadas / en almacén y por producto recibido / salió / en almacén',
-       r.get('sin') is not True and r.get('barras1') == 3 and r.get('barras2') == 6 and 'Armadas: 300' in r.get('t1', '') and 'Entregadas: 120' in r['t1'] and 'En almacén: 180' in r['t1']
-       and 'PANETÓN <b>X</b> · Salió (armado y salidas): 307' in r.get('t2', '') and 'PEPSI · En almacén: 2,982' in r['t2'] and not r.get('xss'), json.dumps(r, ensure_ascii=False)[:1500])
+    # _INV_GRAFICOS_V2 (21-dic): barras horizontales apiladas (fondo + un tramo por parte con valor)
+    ok('Inventario Dashboard, gráficos de barras: canastas entregadas / en almacén (de lo armado) y cada producto: usado, salidas y stock útil, con nombre completo',
+       r.get('sin') is not True and r.get('barras1') == 3 and r.get('barras2') == 7 and 'Canastas · Entregadas: 120' in r.get('t1', '') and 'Canastas · En almacén: 180' in r['t1']
+       and 'Armadas 300' in r.get('titulos', '') and 'stock útil 7,895 de 8,202' in r['titulos']
+       and 'PANETÓN <b>X</b> · Usado en armado: 300' in r.get('t2', '') and 'PANETÓN <b>X</b> · Salidas justificadas: 7' in r['t2'] and 'PEPSI · Stock útil: 2,982' in r['t2'] and not r.get('xss'), json.dumps(r, ensure_ascii=False)[:1500])
     ok('Inventario Dashboard, tendencias diarias: mercadería (ingresos y salidas por día) y armado / entrega por día, con sus fechas',
        r.get('lineasM') == 2 and r.get('puntosM') == 6 and '04/12 · Ingresos: 5,382' in r.get('tM', '') and '16/12 · Salidas: 407' in r['tM']
        and r.get('lineasA') == 2 and r.get('puntosA') == 4 and '16/12 · Armadas: 200' in r.get('tA', '') and '17/12 · Entregadas: 40' in r['tA']
        and 'Tendencia diaria de mercadería'.lower() in r.get('titulos', '').lower() and 'Tendencia diaria de armado y entrega'.lower() in r['titulos'].lower(), json.dumps(r, ensure_ascii=False)[:1500])
+    # ── _INV_MERMA_V1 / _INV_EXPORTAR_V1 (21-dic): pestaña Merma, corregir armados, columna Merma y Exportar a Excel ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv) return { sin: true };
+        const f0 = window.fetch, u0 = sessionStorage.getItem('user'), X0 = window.XLSX, env = [], hojas = []; let archivo = '';
+        window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: (a) => ({ a }), book_append_sheet: (wb, ws, n) => hojas.push([n, ws.a.length - 1, ws.a[0].join('|'), JSON.stringify(ws.a[1] || [])]) }, writeFile: (wb, n) => { archivo = n; } };
+        const E1 = { id: 1, titulo: 'ENTREGA DE CANASTAS NAVIDEÑAS 2026', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', armadas: 50, entregadas: 0, cierres: 0, saldo: 50 };
+        let perm = { merma: true, armar: true, recepcion: true }, activo = true;
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: perm, mermaActivo: activo, armEditActivo: activo,
+          mermaTipos: ['Se dañó al abrir la caja o paquete', 'Envase roto o derramado', 'Abollado o aplastado', 'Vencido o en mal estado', 'Húmedo o contaminado', 'Otro'], eventos: [E1], sectores: [], responsables: [],
+          evento: Object.assign({}, E1, { dias: [], max_armables: 56, receta: [], jornadas: [], donaciones: [], cierres_lista: [],
+            recepciones: [{ id: 3, fecha: '2026-12-10', producto: 'GASEOSA', empaques: 10, und_empaque: 12, unidades: 120, danado: 2, usuario: 'ana' }],
+            armados: [{ id: 7, fecha: '2026-12-11', cantidad: 50, responsable: 'Ana', obs: '', usuario: 'ana' }],
+            mermas: [{ id: 9, fecha: '2026-12-12', producto: 'GASEOSA', cantidad: 12, tipo: 'Se dañó al abrir la caja o paquete', obs: 'caja <b>14</b>', usuario: 'ana', editado_por: null }],
+            productos: [{ producto: 'GASEOSA', por_canasta: 1, pedido: 120, recibido: 120, danado: 2, danado_obs: 'Envase roto: llegaron rotas', merma: 12, merma_obs: 'Se dañó al abrir la caja o paquete: caja 14', usado: 50, salidas: 0, stock: 56, falta: 2, alcanza: 56, en_receta: true }] }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0], b = JSON.parse((o && o.body) || '{}'); if (acc !== 'estado' && acc !== 'actividad') env.push([acc, b]);
+          return new Response(JSON.stringify(acc === 'estado' ? est() : acc === 'mermaGuardar' ? { success: true, id: 10, cantidad: Number(b.cantidad), producto: b.producto } : { success: true, id: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms)), pon = (id, v) => { const el = g(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+        const res = {};
+        try {
+          sessionStorage.setItem('rl_inv_bienvenida', '1');
+          sessionStorage.setItem('user', JSON.stringify(Object.assign({}, JSON.parse(u0 || '{}'), { usuario: 'ana', nombre: 'ANA', rol: 'supervisor' })));
+          window.appConfirm = async () => true;
+          await window._invEv.cargar(1); window._invEv.ir('inicio'); await espera(200);
+          const th = [...document.querySelectorAll('#tab-ev-inicio table.tbl thead th')].map(x => x.textContent);
+          const fila = [...document.querySelectorAll('#tab-ev-inicio table.tbl tbody tr')][0];
+          res.colMerma = th.indexOf('Merma') === th.indexOf('Dañado') + 1 && fila && fila.children[th.indexOf('Merma')].textContent === '12';
+          res.obs = fila ? fila.lastElementChild.textContent : '';
+          res.tabMerma = !!g('evBtn-merma') && g('evBtn-merma').style.display !== 'none';
+          window._invEv.ir('merma'); await espera(150);
+          res.tMerma = (g('tab-ev-merma').innerText || '').replace(/\\s+/g, ' ');
+          res.xss = !!document.querySelector('#meTabla td b b');
+          g('meBtn').click(); await espera(100); res.vacio = (g('evAl-mer').innerText || '').trim();
+          pon('meProd', 'GASEOSA'); pon('meCant', '60'); res.vivo = g('meRes').textContent;
+          pon('meTipo', 'Abollado o aplastado'); pon('meObs', 'cajas aplastadas');
+          g('meBtn').click(); await espera(100); res.excede = (g('evAl-mer').innerText || '').trim(); res.envExcede = env.length;
+          pon('meCant', '5'); g('meBtn').click(); await espera(400);
+          res.guardo = JSON.stringify(env.filter(x => x[0] === 'mermaGuardar')[0] || null); res.okMsg = (g('evAl-mer').innerText || '').trim();
+          document.querySelector('.me-editar').click(); await espera(150);
+          res.edTitulo = (g('meCard').innerText || '').split('\\n')[0]; res.edCant = g('meCant').value;
+          pon('meCant', '10'); g('meEdBtn').click(); await espera(100); res.sinMotivo = (g('evAl-mer').innerText || '').trim();
+          pon('meMotivo', 'se recontó'); g('meEdBtn').click(); await espera(400);
+          res.edito = JSON.stringify(env.filter(x => x[0] === 'mermaEditar')[0] || null);
+          window._invEv.ir('armar'); await espera(150);
+          document.querySelector('.ar-editar').click(); await espera(150);
+          pon('aeCant', '40'); pon('aeMotivo', 'eran 40'); g('aeBtn').click(); await espera(400);
+          res.armo = JSON.stringify(env.filter(x => x[0] === 'armadoEditar')[0] || null);
+          window._invEv.ir('inicio'); await espera(150);
+          g('evXls').click(); await espera(400);
+          res.archivo = archivo; res.hojas = hojas;
+          perm = { recepcion: true }; await window._invEv.cargar(1); await espera(100);
+          res.sinCasillaTab = g('evBtn-merma').style.display === 'none';
+          perm = { merma: true }; activo = false; await window._invEv.cargar(1); window._invEv.ir('merma'); await espera(150);
+          res.inactivo = (g('tab-ev-merma').innerText || '').replace(/\\s+/g, ' ');
+          window._invEv.ir('inicio');
+          return res;
+        } finally { window.fetch = f0; window.XLSX = X0; if (u0 !== null) sessionStorage.setItem('user', u0); } }""")
+    ok('Inventario Merma: columna Merma junto a Dañado en Productos del evento y la observación junta lo dañado al llegar y la merma',
+       r.get('sin') is not True and r.get('colMerma') and 'Envase roto: llegaron rotas' in r.get('obs', '') and 'caja 14' in r['obs'] and r.get('tabMerma'), json.dumps(r, ensure_ascii=False)[:1500])
+    ok('Inventario Merma: pestaña con formulario y lista (texto sin interpretar HTML); valida antes de enviar (vacío, más que el stock útil) y muestra cómo queda el stock',
+       'registrar merma' in r.get('tMerma', '').lower() and 'mermas del evento · 12 unidades' in r['tMerma'].lower() and 'caja <b>14</b>' in r['tMerma'] and not r.get('xss')
+       and 'Elige el producto' in r.get('vacio', '') and 'No puede ser más que el stock útil de GASEOSA (56)' in r.get('excede', '') and r.get('envExcede') == 0 and '56 → -4' in r.get('vivo', ''), json.dumps(r, ensure_ascii=False)[:1500])
+    ok('Inventario Merma: registrar envía producto, unidades, fecha, tipo y observación; corregir pide motivo y envía el id; corregir armado envía cantidad nueva y motivo',
+       '"producto":"GASEOSA","cantidad":"5"' in r.get('guardo', '') and '"tipo":"Abollado o aplastado","obs":"cajas aplastadas"' in r['guardo'] and 'Merma registrada: 5 de GASEOSA' in r.get('okMsg', '')
+       and 'corregir la merma' in r.get('edTitulo', '').lower() and r.get('edCant') == '12' and 'motivo' in r.get('sinMotivo', '').lower()
+       and '"id":9' in r.get('edito', '') and '"motivo":"se recontó"' in r['edito'] and '"cantidad":"10"' in r['edito']
+       and '"id":7' in r.get('armo', '') and '"cantidad":40' in r['armo'] and '"motivo":"eran 40"' in r['armo'], json.dumps(r, ensure_ascii=False)[:1500])
+    hj = {h[0]: h for h in r.get('hojas', [])}
+    ok('Inventario Exportar a Excel: un archivo con hojas Productos (con Merma), Cuenta por día, Recepciones, Merma y Armados, con nombre del evento y la sede',
+       r.get('archivo', '').startswith('Inventario ENTREGA DE CANASTAS NAVIDEÑAS 2026 2026 Piura') and r['archivo'].endswith('.xlsx')
+       and set(['Productos', 'Cuenta por día', 'Recepciones', 'Merma', 'Armados']) <= set(hj) and 'Merma' in hj['Productos'][2] and '"GASEOSA",1,120,120,2,12,50,0,56' in hj['Productos'][3]
+       and hj['Merma'][1] == 1 and 'Entregas' not in hj, json.dumps(r.get('hojas'), ensure_ascii=False)[:1500])
+    ok('Inventario Merma: sin la casilla no se ve la pestaña; sin la migración avisa que no está activada',
+       r.get('sinCasillaTab') and 'aún no está activado' in r.get('inactivo', ''), json.dumps(r, ensure_ascii=False)[:800])
     # ── _INV_REP_INGRESOS_V1 (15-dic): el Reporte del dia (PDF) trae tambien los ingresos de productos de esa fecha ──
     r = pag.evaluate("""async () => {
         if (!window._invEv) return { sin: true };
