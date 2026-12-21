@@ -229,7 +229,8 @@
         try { sessionStorage.removeItem('rl_token'); sessionStorage.setItem('rl_sin', 'borrada-401'); } catch (e) {}   /* _SEG_FASE1_V1 */
         try { localStorage.removeItem('rl_session'); } catch (e) {}
         try { var bA = JSON.parse(localStorage.getItem('bienestarSocialAuth') || 'null'); if (bA && bA.rl_token) { delete bA.rl_token; localStorage.setItem('bienestarSocialAuth', JSON.stringify(bA)); } } catch (e) {}
-        if (window.rlSesion && typeof window.rlSesion.vencida === 'function') { try { window.rlSesion.vencida('Por seguridad, las sesiones se renuevan cada día. Vuelve a ingresar y regresarás a esta misma página.'); } catch (e) {} }
+        var ausTxt = ''; try { ausTxt = r.headers.get('x-rl-ausente') ? decodeURIComponent(r.headers.get('x-rl-ausente')) : ''; } catch (e) { ausTxt = ''; }   /* _AUSENCIA_BLOQUEO_V1 */
+        if (window.rlSesion && typeof window.rlSesion.vencida === 'function') { try { window.rlSesion.vencida(ausTxt ? '🏖️ ' + ausTxt : 'Por seguridad, las sesiones se renuevan cada día. Vuelve a ingresar y regresarás a esta misma página.'); } catch (e) {} }
       }
       edgeFallas = 0; return r;
     }, function (e) {

@@ -66939,6 +66939,15 @@ var require_auth_login = __commonJS({
           } catch (e) {
           }
         }
+        try {   /* _AUSENCIA_BLOQUEO_V1: clave correcta pero con una ausencia vigente: no entra (rechazado = no se prueba otro camino) */
+          const au = await require_ausencia_bloqueo().ausente(u.usuario);
+          if (au) {
+            context.log("Login rechazado: ausencia vigente \u2192", usuario, au.tipo, au.desde, au.hasta);
+            AUD.registrar(pool, req, { usuario: u.usuario, rol: u.rol, empresa: u.empresa, sistema: "RRLL", resultado: "ausente" });
+            context.res = { status: 403, body: { success: false, rechazado: true, ausente: true, error: au.mensaje, ausencia: au } };
+            return;
+          }
+        } catch (eAu) { context.log.warn("[_AUSENCIA_BLOQUEO_V1] " + (eAu && eAu.message)); }
         const pol = POL.evaluar(password, usuario);
         let claveTemporal = false;
         try {
@@ -88019,6 +88028,59 @@ var require_rutas_edge = __commonJS({
   }
 });
 
+// _ausencia_bloqueo.js
+var require_ausencia_bloqueo = __commonJS({
+  "_ausencia_bloqueo.js"(exports, module) {
+    /* _AUSENCIA_BLOQUEO_V1 (21-dic-2026, decision de Joel): quien tiene una AUSENCIA VIGENTE registrada en Usuarios -> Ausencia
+       (vacaciones, descanso medico, accidente, licencia u otra: todas) no puede ingresar al Sistema RR.LL. ni a sus modulos
+       mientras dure. El ingreso se rechaza con el aviso de sus fechas y las sesiones que ya estaban abiertas dejan de funcionar
+       (401 ausente, la pantalla lo avisa y pide volver a ingresar). El dia siguiente al "hasta" vuelve a entrar sola.
+       jtimoteo nunca se bloquea. Lee las mismas ausencias que usa Cumplimiento (CUMPL_Datos + cumpl_config), en memoria 60 s.
+       Si no se pueden leer, NO bloquea (nadie queda fuera por una falla). Apagar: secreto RL_AUSENCIA_BLOQUEO=off. */
+    var cache = { t: 0, A: null };
+    var EXENTOS = ["jtimoteo"];
+    var dmy = (s) => { const x = String(s || ""); return x.length >= 10 ? x.slice(8, 10) + "/" + x.slice(5, 7) + "/" + x.slice(0, 4) : x; };
+    var QUE = { VACACIONES: "de vacaciones", "DESCANSO MEDICO": "con descanso médico", ACCIDENTE: "con descanso por accidente", LICENCIA: "con licencia" };
+    async function cargar() {
+      if (cache.A && Date.now() - cache.t < 6e4) return cache.A;
+      const pool = await require_db().getPool();
+      let raw = {}, usuarios = [];
+      const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('usuarios', 'config')");
+      r.recordset.forEach((f) => { const d = JSON.parse(f.datos); if (f.clave === "usuarios") usuarios = d; else raw = d && d.raw || {}; });
+      const T = await require_tablas_hoja().leer(pool, "cumpl_config");
+      if (T) raw = require_cumpl_guardar().configDe(T).raw;
+      cache.A = require_cumpl_motor().crearAus(raw, Array.isArray(usuarios) ? usuarios : [], () => false, () => true); cache.t = Date.now();
+      return cache.A;
+    }
+    async function ausente(usuario) {
+      if (String(typeof process !== "undefined" && process.env.RL_AUSENCIA_BLOQUEO || "").toLowerCase() === "off") return null;
+      const u = String(usuario == null ? "" : usuario).trim().toLowerCase();
+      if (!u || EXENTOS.indexOf(u) >= 0) return null;
+      let A = null;
+      try { A = await cargar(); } catch (e) { console.warn("[_AUSENCIA_BLOQUEO_V1] no se pudieron leer las ausencias: " + (e && e.message)); return null; }
+      const M = require_cumpl_motor(), hoy = M._t.ymd(M._t.hoyLima());
+      const a = A && A.ausencia({ usuario: u }, hoy);
+      if (!a) return null;
+      const tipo = String(a.tipo || "").toUpperCase();
+      const mensaje = "Estás " + (QUE[tipo] || "con una ausencia registrada") + " del " + dmy(a.desde) + (a.hasta ? " al " + dmy(a.hasta) : " en adelante") +
+        ". Mientras dure no puedes ingresar al Sistema RR.LL. Si necesitas ingresar, comunícate con Joel Timoteo.";
+      return { tipo, desde: String(a.desde || ""), hasta: String(a.hasta || ""), mensaje };
+    }
+    /* usuario del token (sin verificar la firma: solo se usa para NEGAR; el acceso lo sigue decidiendo cada ruta) */
+    function usuarioDelToken(headers) {
+      try {
+        const h = String(headers && (headers.authorization || headers.Authorization) || "");
+        if (!/^Bearer\s+/i.test(h)) return "";
+        const p = h.replace(/^Bearer\s+/i, "").trim().split(".");
+        if (p.length !== 3) return "";
+        const d = JSON.parse(Buffer.from(p[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+        return d && d.usuario ? String(d.usuario).trim().toLowerCase() : "";
+      } catch (e) { return ""; }
+    }
+    module.exports = { ausente, usuarioDelToken, _cache: cache, _fijar: (A) => { cache.t = Date.now(); cache.A = A; } };
+  }
+});
+
 // _adaptador_edge.js
 var require_adaptador_edge = __commonJS({
   "_adaptador_edge.js"(exports, module) {
@@ -88045,7 +88107,7 @@ var require_adaptador_edge = __commonJS({
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": request.headers.get("access-control-request-headers") || "authorization, content-type, x-client-info, apikey, x-functions-key",
         "Access-Control-Max-Age": "86400",
-        "Access-Control-Expose-Headers": "x-rl-edge"
+        "Access-Control-Expose-Headers": "x-rl-edge, x-rl-ausente"
       };
     }
     function registro(prefijo) {
@@ -88127,6 +88189,11 @@ var require_adaptador_edge = __commonJS({
             g = await require_modulos_guard().revisar(r.fn, req, context.bindingData);
           } catch (eG) {
             g = null;
+          }
+          if (r.fn !== "auth-login") {   /* _AUSENCIA_BLOQUEO_V1: con una ausencia vigente, la sesion abierta deja de servir */
+            let au = null;
+            try { const AB = require_ausencia_bloqueo(), uT = AB.usuarioDelToken(headers); if (uT) au = await AB.ausente(uT); } catch (eA) { au = null; }
+            if (au) return new Response(JSON.stringify({ success: false, ausente: true, rechazado: true, error: au.mensaje, ausencia: au }), { status: 401, headers: Object.assign({ "Content-Type": "application/json", "X-RL-Ausente": encodeURIComponent(au.mensaje) }, C) });
           }
           if (g && g.bloquear) return new Response(JSON.stringify({ success: false, error: "No tienes asignado este m\xF3dulo. Solic\xEDtalo al administrador del sistema.", modulo_no_asignado: g.modulo }), { status: 403, headers: Object.assign({ "Content-Type": "application/json" }, C) });
         }

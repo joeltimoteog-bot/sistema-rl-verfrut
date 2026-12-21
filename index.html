@@ -1007,6 +1007,7 @@ async function doLogin(){
       }
     }else{
       /* _LOGIN_INTENTOS_V1: el contador real lo lleva el servidor (Azure); aqui solo se refleja */
+      if(d && d.ausente){ setAlert('🏖️ ' + (d.error || 'Tienes una ausencia registrada: no puedes ingresar hasta tu regreso.')); setLoading(false); return; }   /* _AUSENCIA_BLOQUEO_V1 */
       if(d && d.bloqueado){ intentos=MAX; updateDots(); if(typeof window.rlLoginBloqueado==='function') window.rlLoginBloqueado(u, d.minutos||15); else setAlert(d.error); document.getElementById('btnLogin').disabled=true; setLoading(false); return; }
       if(d && typeof d.intentosRestantes==='number') intentos=Math.max(0,MAX-d.intentosRestantes); else intentos++;
       updateDots();
