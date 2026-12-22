@@ -299,7 +299,8 @@
         var user = JSON.parse(raw), usr = String((user && user.usuario) || '').toLowerCase().trim();
         if (USUARIOS_SIN_HORARIO.indexOf(usr) >= 0 || user.sin_restriccion) { quitarUI(); return; }
         /* _SESION_HORARIO_V3: una consulta por minuto SIEMPRE (antes solo cerca del cierre: un cambio del administrador no se veia) */
-        try { var tA = JSON.parse(sessionStorage.getItem('accesoTemporal') || 'null'); if (!tA || tA.fuente === 'horario_propio' || !tA.fuente) await horarioPropio(usr); } catch (eS) {}
+        /* _COLA_RAPIDA_V1 (B): con la pestana oculta no se consulta (al volver a ella, tick() consulta enseguida); cerca del cierre se consulta igual (mas abajo) */
+        try { var tA = JSON.parse(sessionStorage.getItem('accesoTemporal') || 'null'); if (!document.hidden && (!tA || tA.fuente === 'horario_propio' || !tA.fuente)) await horarioPropio(usr); } catch (eS) {}
         if (window.__rlHorarioCambio) {
           var cmb = window.__rlHorarioCambio; window.__rlHorarioCambio = null;
           try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf(K2) === 0) sessionStorage.removeItem(k); }); } catch (eK) {}   /* los avisos de la hora vieja no valen */
@@ -1174,6 +1175,7 @@
   }
   function _chatPoll() {
     if (!CHAT_SB) return;
+    if (document.hidden) return;   /* _COLA_RAPIDA_V1 (B): pestana oculta = no pregunta; al volver a ella pregunta enseguida */
     _chatSb('chatMios', {}).then(function (j) {
       _chatFallos = 0;
       var val = {};
@@ -1186,7 +1188,7 @@
     }).catch(function () { _chatFallos++; if (_chatFallos >= 3) _chatAFirebase(); });
   }
   try {
-    if (CHAT_SB) { setTimeout(_chatPoll, 3000); setInterval(_chatPoll, 15000); }
+    if (CHAT_SB) { setTimeout(_chatPoll, 3000); setInterval(_chatPoll, 20000); document.addEventListener('visibilitychange', function () { if (!document.hidden) _chatPoll(); }); }   /* _COLA_RAPIDA_V1 (B): cada 20 s (antes 15) y solo con la pestana a la vista */
   } catch (eP) {}
 
   // ── 5) MODO RESPALDO (REST) ────────────────────────────────────────────

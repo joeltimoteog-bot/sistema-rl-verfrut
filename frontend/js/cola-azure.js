@@ -26,7 +26,14 @@
   if (window._COLA_AZURE_V1 || typeof window.fetch !== 'function' || typeof Promise === 'undefined') return;
   window._COLA_AZURE_V1 = true;
 
-  var TTL_MS = 25000, MAX_PARALELO = 4, MAX_MEMORIA = 60;
+  /* _COLA_RAPIDA_V1 (22-dic-2026, pedido de Joel "pq demora el sistema rl"): el servidor ahora es Supabase y aguanta mas.
+     (A) 8 consultas a la vez por pestana (antes 4: el resto esperaba en fila y el panel tardaba en llenarse).
+     (C) La misma regla (una sola consulta en camino, memoria de 25 s de las lecturas, tope en paralelo) tambien para las
+         llamadas que van DIRECTO a Supabase (/functions/v1/api/), que antes pasaban sin control: al abrir el panel, por
+         ejemplo, la lista de usuarios se pedia 4 veces. La memoria distingue la sede elegida (x-rl-sede).
+     Volver a lo anterior: localStorage.rl_cola_rapida = 'off'. */
+  var RAPIDA = true; try { RAPIDA = localStorage.getItem('rl_cola_rapida') !== 'off'; } catch (e) {}
+  var TTL_MS = 25000, MAX_PARALELO = RAPIDA ? 8 : 4, MAX_MEMORIA = 60;
   /* En la prueba automatica (navegador controlado por Playwright: navigator.webdriver) NO se usa memoria
      ni se comparten consultas: cada prueba simula caidas de Azure y espera ver cada llamada por separado. */
   var AUTOMATIZADO = false; try { AUTOMATIZADO = !!(navigator && navigator.webdriver); } catch (e) {}
@@ -40,6 +47,25 @@
   var previo = window.fetch;
 
   function urlDe(r) { try { return typeof r === 'string' ? r : (r && r.url) || ''; } catch (e) { return ''; } }
+  function sedeDe(op) {   /* _COLA_RAPIDA_V1: la sede elegida cambia la respuesta: va en la clave de la memoria */
+    var v = '';
+    try {
+      var h = op && op.headers;
+      if (h && typeof Headers !== 'undefined' && h instanceof Headers) v = h.get('x-rl-sede') || '';
+      else if (Array.isArray(h)) h.forEach(function (x) { if (x && String(x[0]).toLowerCase() === 'x-rl-sede') v = x[1]; });
+      else if (h) Object.keys(h).forEach(function (k) { if (k.toLowerCase() === 'x-rl-sede') v = h[k]; });
+      if (!v) v = sessionStorage.getItem('rl_sede_vista') || '';
+    } catch (e) {}
+    return String(v || '');
+  }
+  /* _COLA_RAPIDA_V1: consultas de fondo (pulso, chat, avisos, estado) que van por POST pero NO cambian los datos que se
+     guardan en memoria: no borran la memoria (si no, el pulso cada 20-30 s la vaciaba y nunca servia). Toda otra
+     escritura la sigue borrando, como siempre. */
+  var FONDO = /\/api\/(actividad\/(latido|trafico|ingreso|chatMios|chatLeido|asistente|exportacion)|compromiso\/estado|at-bloqueo\/estado|vigia\/marcas|padron\/estado|auth\/sso|eti\/doc|e360\/guardar\/(e360Pendientes|e360Banco|e360Programa|getEvaluaciones360|e360Reporte))(\?|$)/i;
+  /* _COLA_RAPIDA_V1: lecturas por POST que antes no se conocian (lista de supervisores, equipo del padron, ausencias de
+     Cumplimiento): se comparten y no borran la memoria. */
+  var LECTURA2 = /\/api\/(sup\/(getSupervisores|getMotivosCasos)|personas\/equipo|cumpl\/cumplAusencias)(\?|$)/i;
+  function esServidor(url) { return url.indexOf('azurewebsites.net') >= 0 || (RAPIDA && url.indexOf('.supabase.co/functions/v1/api/') >= 0); }
   function cuerpoDe(op) { try { var b = op && op.body; return typeof b === 'string' ? b : (b ? '[bin]' : ''); } catch (e) { return ''; } }
   function limpiar() { memoria = {}; }
   window.RLColaAzure = { limpiar: limpiar, estado: function () { return { activas: activas, enEspera: espera.length, enMemoria: Object.keys(memoria).length }; } };
@@ -71,19 +97,19 @@
     var args = arguments;
     try {
       var url = urlDe(recurso);
-      if (url.indexOf('azurewebsites.net') < 0) {
+      if (!esServidor(url)) {
         /* escritura por Google (Apps Script): borra la memoria para que la siguiente lectura sea fresca */
         if (url.indexOf('script.google.com') >= 0 && ESCRITURA_GAS.test(cuerpoDe(opciones) + ' ' + url.replace(/action=/, '"action":"'))) limpiar();
         return previo.apply(this, args);
       }
       var metodo = String((opciones && opciones.method) || 'GET').toUpperCase();
-      var esLectura = (metodo === 'GET' || metodo === 'POST') && LECTURA.test(url) && !ESCRITURA_AZ.test(url);
+      var esLectura = (metodo === 'GET' || metodo === 'POST') && (LECTURA.test(url) || (RAPIDA && LECTURA2.test(url))) && !ESCRITURA_AZ.test(url);
       if (!esLectura) {
-        if (metodo !== 'GET') limpiar();   /* cualquier escritura a Azure invalida la memoria */
+        if (metodo !== 'GET' && !(RAPIDA && FONDO.test(url))) limpiar();   /* cualquier escritura a Azure invalida la memoria (_COLA_RAPIDA_V1: menos las consultas de fondo) */
         return conTurno(args, opciones && opciones.signal);
       }
       /* el "rompe-cache" ?_=123 de algunas llamadas no cambia la respuesta: se ignora en la clave */
-      var clave = metodo + ' ' + url.replace(/([?&])_=\d+(&|$)/, '$1').replace(/[?&]$/, '') + ' ' + cuerpoDe(opciones);
+      var clave = metodo + ' ' + url.replace(/([?&])_=\d+(&|$)/, '$1').replace(/[?&]$/, '') + ' ' + cuerpoDe(opciones) + ' @' + sedeDe(opciones);
       var ahora = Date.now();
       var m = memoria[clave];
       if (m && (ahora - m.ts) < TTL_MS) {
