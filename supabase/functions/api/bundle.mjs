@@ -79733,6 +79733,13 @@ var require_eti_sync = __commonJS({
     var envS = function(k) {
       return typeof process !== "undefined" && process.env && process.env[k] || "";
     };
+    /* _ETI_SYNC_FUERA_V1 (22-dic-2026, paso 1 del retiro de Firestore, aprobado por Joel): las 12 colecciones ya se leen y
+       escriben en Supabase (Capacitaciones con eti-fs-shim desde el 7-dic; Evaluacion ETI con _EV_FS_SB_V1 desde el 20-dic).
+       La copia AUTOMATICA (pg_cron cada 10 min y "todas") ya no las trae de Firestore: asi no puede pisar un dato nuevo de
+       Supabase con uno viejo de Firestore, y Firestore deja de leerse (~2.600 lecturas al dia).
+       Sigue disponible a mano, para recuperar algo que haya quedado solo en Firestore: POST con llave {"cols": ["..."]}.
+       Volver a lo anterior sin publicar: secreto ETI_SYNC_MIGRADAS=on. */
+    var MIGRADAS = PERMITIDAS.slice();
     var SIN_CLAVE = { usuarios_eti: ["password_hash", "password"] };
     function valor(v) {
       if (!v || typeof v !== "object") return null;
@@ -79791,6 +79798,11 @@ var require_eti_sync = __commonJS({
           pedir = tramo % cadaMin === 0 ? POR_DEFECTO.slice() : [];
           if (envS("ETI_SYNC_TODO") !== "0" && tramo === 0 && ah.getUTCHours() % cadaH === 0) pedir = pedir.concat(RESTO);
         }
+        let omitidas = [];
+        if (!(Array.isArray(b.cols) && b.cols.length) && envS("ETI_SYNC_MIGRADAS") !== "on") {   /* _ETI_SYNC_FUERA_V1 */
+          omitidas = pedir.filter(function(c) { return MIGRADAS.indexOf(c) >= 0; });
+          pedir = pedir.filter(function(c) { return MIGRADAS.indexOf(c) < 0; });
+        }
         const cols = pedir.filter(function(c) {
           return PERMITIDAS.indexOf(c) >= 0;
         });
@@ -79844,7 +79856,7 @@ var require_eti_sync = __commonJS({
             context.log.error("[eti-sync] " + c + ": " + e.message);
           }
         }
-        context.res = { status: fallas && fallas === cols.length ? 500 : 200, body: { success: !(fallas && fallas === cols.length), colecciones: res, fallas, ms: Date.now() - t0 } };
+        context.res = { status: fallas && fallas === cols.length ? 500 : 200, body: { success: !(fallas && fallas === cols.length), colecciones: res, fallas, omitidas, ms: Date.now() - t0 } };
       } catch (e) {
         context.log.error("[eti-sync] " + e.message);
         context.res = { status: 500, body: { success: false, error: e.message } };
