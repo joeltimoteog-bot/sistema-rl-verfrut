@@ -377,6 +377,7 @@
     } catch (e) {}
   }
   function envolver() {
+    if (window.__rlLibsDiferidas && window.__rlLibsDiferidas.XLSX !== 'lista') return false;   /* _LIBS_DEMANDA_V1: no forzar la carga de Excel solo para envolverlo */
     var X = window.XLSX; if (!X || X._rlAudit) return !!(X && X._rlAudit);
     ['writeFile', 'writeFileXLSX', 'writeFileAsync'].forEach(function (k) {
       if (typeof X[k] !== 'function') return;
@@ -386,6 +387,7 @@
     X._rlAudit = true; return true;
   }
   var n = 0, it = setInterval(function () { if (envolver() || ++n > 120) clearInterval(it); }, 500);   /* XLSX se carga despues de este archivo */
+  window.addEventListener('rl-lib-cargada', function (ev) { if (ev && ev.detail === 'XLSX') envolver(); });   /* _LIBS_DEMANDA_V1: Excel cargado al exportar */
 })();
 
 /* ═════════════════════════════════════════════════════════════════════════

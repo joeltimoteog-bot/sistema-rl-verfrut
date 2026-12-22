@@ -512,6 +512,9 @@ with sync_playwright() as pw:
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
     pag.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load')
     pag.wait_for_timeout(5000)
+    # _LIBS_DEMANDA_V1 (22-dic-2026): Excel y PDF no se cargan al abrir el panel; se cargan al usarlos y el codigo sigue igual
+    r = pag.evaluate("() => { const a = JSON.stringify(window.__rlLibsDiferidas); const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, XLSX.utils.aoa_to_sheet([['a'],[1]]), 'H'); return a + '|' + w.SheetNames.join() + '|' + !!XLSX._rlAudit + '|' + window.__rlLibsDiferidas.XLSX + '|' + typeof html2pdf; }")
+    ok('Dashboard: Excel y PDF no se cargan al abrir; al exportar se cargan en el momento, con el registro de exportaciones', r == '{"XLSX":"pendiente","html2pdf":"pendiente"}|H|true|lista|function', r)
     for acc in ['saveAtencion', 'updateAtencion', 'deleteAtencion', 'saveVisita', 'updateVisita', 'saveCaso', 'updateCaso',
                 'saveFusion', 'updateFusion', 'saveSupervisor', 'permisosGuardar', 'accesoHorarioGuardar', 'saveUsuario']:
         RED['google'].clear()

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=21"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 (23-nov-2026): selector de sede para quien ve las dos; sin eleccion no toca nada -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
@@ -22,8 +22,7 @@
 <meta name="apple-mobile-web-app-title" content="Sistema RL">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&amp;family=Barlow+Condensed:wght@700;800;900&amp;display=swap" rel="stylesheet">
 <script src="../lib/chart.umd.js"></script>
-<script src="../lib/xlsx.full.min.js"></script>
-<script src="../lib/html2pdf.bundle.min.js"></script>
+<script src="../js/libs-bajo-demanda.js?v=1"></script>  <!-- _LIBS_DEMANDA_V1 (22-dic-2026): Excel (xlsx) y PDF (html2pdf) se cargan recien al exportar, no al abrir el panel. Volver: localStorage.rl_libs_demanda="off" -->
 <script src="../js/modal-system.js"></script>
 <script src="../js/salud.js"></script>  <!-- _SALUD_V1 (23-set): registro de errores, mensajes en espanol, aviso de version nueva -->
 <script src="../js/cola-azure.js?v=1"></script>  <!-- _COLA_AZURE_V1 (15-oct): reparte las consultas a Azure (memoria 25 s, 1 sola en camino, max 4 a la vez) -->
@@ -216,7 +215,7 @@ h3{font-size:16px !important}
 })();
 </script>
 <!-- azure-blob-upload.js eliminado: subida ahora va por backend Apps Script (action subirArchivoAzure) -->
-<script src="/sistema-rl-verfrut/frontend/js/progreso.js?v=6"></script>  <!-- _PROGRESO_V1 (27-set): "Guardando… / Eliminando…" y ✓ en todos los modulos -->
+<script src="/sistema-rl-verfrut/frontend/js/progreso.js?v=7"></script>  <!-- _PROGRESO_V1 (27-set): "Guardando… / Eliminando…" y ✓ en todos los modulos -->
 </head>
 <body>
 

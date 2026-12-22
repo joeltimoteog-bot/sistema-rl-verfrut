@@ -229,18 +229,20 @@
   }
   function enganchar() {
     try {
-      if (window.XLSX) { envolver(window.XLSX, 'writeFile', T_XLS); envolver(window.XLSX, 'writeFileXLSX', T_XLS); }
+      var D = window.__rlLibsDiferidas;   /* _LIBS_DEMANDA_V1: lo que aun no se cargo no se toca (se engancha al cargarse) */
+      if ((!D || D.XLSX === 'lista') && window.XLSX) { envolver(window.XLSX, 'writeFile', T_XLS); envolver(window.XLSX, 'writeFileXLSX', T_XLS); }
       var J = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
       if (J && J.API && Array.isArray(J.API.events) && !J._rlProg) {   /* jsPDF crea .save en cada documento */
         J._rlProg = 1;
         J.API.events.push(['initialized', function () { try { envolver(this, 'save', T_PDF); } catch (e) {} }]);
       }
-      if (window.html2pdf && window.html2pdf.Worker && window.html2pdf.Worker.prototype) envolver(window.html2pdf.Worker.prototype, 'save', T_PDF);
+      if ((!D || D.html2pdf === 'lista') && window.html2pdf && window.html2pdf.Worker && window.html2pdf.Worker.prototype) envolver(window.html2pdf.Worker.prototype, 'save', T_PDF);
     } catch (e) {}
   }
   enganchar();
   document.addEventListener('DOMContentLoaded', enganchar);
   window.addEventListener('load', enganchar);
+  window.addEventListener('rl-lib-cargada', enganchar);   /* _LIBS_DEMANDA_V1 */
 
   var fetchOriginal = window.fetch;
   window.fetch = function (url, init) {
