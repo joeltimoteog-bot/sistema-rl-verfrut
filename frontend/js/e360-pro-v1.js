@@ -80,6 +80,7 @@
   function marcarPreguntas() {
     (typeof COMPETENCIAS !== 'undefined' ? COMPETENCIAS : []).forEach(function (comp, ci) {
       (comp.kpi || []).forEach(function (k, pi) {
+        if (!k) return;   /* _E360_BANCO_V1: con el banco editable, las preguntas sin indicador vienen con kpi vacio */
         var r = document.querySelector('input[name="q_' + ci + '_' + pi + '"]'); if (!r) return;
         var fila = r.closest('.pregunta-row'); if (!fila || fila.querySelector('.e3p-chip')) return;
         var t = fila.querySelector('.pregunta-txt'); if (t) t.insertAdjacentHTML('beforeend', '<span class="e3p-chip">📊 ' + (k === 'CUMPL' ? 'Cumplimiento' : k === 'VENC' ? 'Atrasos' : k) + '</span>');
@@ -97,7 +98,7 @@
     if (!EVID || typeof COMPETENCIAS === 'undefined') return;
     COMPETENCIAS.forEach(function (comp, ci) {
       (comp.kpi || []).forEach(function (k, pi) {
-        var n = notaSugerida(pctDe(k)); if (!n) return;
+        if (!k) return; var n = notaSugerida(pctDe(k)); if (!n) return;
         var r = document.querySelector('input[name="q_' + ci + '_' + pi + '"]'); var fila = r && r.closest('.pregunta-row'); var t = fila && fila.querySelector('.pregunta-txt');
         if (t) t.insertAdjacentHTML('beforeend', '<span class="e3p-sug" title="Según el resultado del mes">sugerido: ' + n + '</span>');
       });
@@ -108,7 +109,7 @@
     var n0 = 0;
     COMPETENCIAS.forEach(function (comp, ci) {
       (comp.kpi || []).forEach(function (k, pi) {
-        var n = notaSugerida(pctDe(k)); if (!n) return;
+        if (!k) return; var n = notaSugerida(pctDe(k)); if (!n) return;
         var r = document.querySelector('input[name="q_' + ci + '_' + pi + '"][value="' + n + '"]'); if (r) { r.checked = true; n0++; }
       });
     });

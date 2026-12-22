@@ -76093,8 +76093,12 @@ var require_e360_guardar = __commonJS({
       f = e360Fecha(f);
       return f.length >= 7 ? f.substring(0, 7) : "";
     };
-    function promComp(comps, nombre) {
+    function promComp(comps, nombre, id) {
       if (!Array.isArray(comps)) return 0;
+      if (id) for (let i = 0; i < comps.length; i++) {   /* _E360_BANCO_V1: la competencia se reconoce por su id aunque se le cambie el nombre */
+        const c = comps[i];
+        if (c && c.id === id) return Math.round((Number(c.promedio) || 0) * 100) / 100;
+      }
       for (let i = 0; i < comps.length; i++) {
         const c = comps[i];
         if (String(c.nombre || "").toLowerCase().indexOf(nombre) === 0) return Math.round((Number(c.promedio) || 0) * 100) / 100;
@@ -76186,12 +76190,12 @@ var require_e360_guardar = __commonJS({
           fila[3] = String(d.supervisor).trim();
           fila[4] = d.empresa || "";
           fila[5] = d.sector || "";
-          fila[6] = promComp(comps, "liderazgo");
-          fila[7] = promComp(comps, "comunicaci");
-          fila[8] = promComp(comps, "cumplimiento");
-          fila[9] = promComp(comps, "gesti");
-          fila[10] = promComp(comps, "resoluci");
-          fila[11] = promComp(comps, "planificaci");
+          fila[6] = promComp(comps, "liderazgo", "liderazgo");
+          fila[7] = promComp(comps, "comunicaci", "comunicacion");
+          fila[8] = promComp(comps, "cumplimiento", "cumplimiento");
+          fila[9] = promComp(comps, "gesti", "gestion");
+          fila[10] = promComp(comps, "resoluci", "resolucion");
+          fila[11] = promComp(comps, "planificaci", "planificacion");
           fila[12] = total;
           fila[13] = Number(d.porcentaje) || 0;
           fila[14] = d.clasificacion || d.nivel || "";
@@ -78450,6 +78454,163 @@ var require_e360_asistente = __commonJS({
   }
 });
 
+// shared/e360-banco.js
+var require_e360_banco = __commonJS({
+  "shared/e360-banco.js"(exports, module) {
+    "use strict";
+    /* _E360_BANCO_V1 (22-dic-2026, pedido de Joel): BANCO DE PREGUNTAS de la Evaluacion 360 editable desde la pantalla.
+       - Se guarda en rl.e360_banco: cada guardado es una VERSION nueva (quien, cuando); nunca se borra una version.
+       - Solo jtimoteo modifica (decision de Joel). Todos los que entran al modulo lo leen.
+       - Sin la tabla (migracion e360-banco.sql) o sin versiones guardadas se usa el banco base de abajo.
+       - Las evaluaciones guardan el texto de cada pregunta, asi que cambiar el banco no altera las ya hechas.
+       - Decisiones de Joel: 3 competencias nuevas (SST, Control en Campo, Trato y Bienestar), "No aplica" y todas pesan igual. */
+    var EDITOR = "jtimoteo";
+    var KPIS = ["", "K1", "K2", "K3", "CUMPL", "VENC"];
+    function C(id, nombre, preguntas, kpi) {
+      return { id, nombre, activa: true, preguntas: preguntas.map((t, i) => ({ id: id + "_" + (i + 1), texto: t, activa: true, kpi: (kpi && kpi[i]) || "" })) };
+    }
+    var BASE = [
+      C("cumplimiento", "Cumplimiento de Metas y Reportes", [
+        "Env\xEDa el informe de cada caso de conflicto dentro de los 5 d\xEDas h\xE1biles",
+        "Entrega y registra la documentaci\xF3n laboral a tiempo y completa",
+        "Ejecuta las capacitaciones y evaluaciones ETI programadas en su sector",
+        "Realiza sus visitas de campo y env\xEDa el informe dentro del plazo",
+        "Mantiene sus casos al d\xEDa: sin casos vencidos ni sin seguimiento"
+      ], ["K1", "K2", "K3", "CUMPL", "VENC"]),
+      C("comunicacion", "Comunicaci\xF3n y Coordinaci\xF3n", [
+        "Informa a la Coordinaci\xF3n, el mismo d\xEDa, los acuerdos y decisiones tomadas con jefaturas",
+        "Reporta de inmediato los casos sensibles (accidentes, hostigamiento, conflictos colectivos)",
+        "Se comunica de forma clara y respetuosa con trabajadores, jefaturas y Coordinaci\xF3n"
+      ]),
+      C("liderazgo", "Liderazgo y Conducta", [
+        "Cumple el horario y los compromisos asumidos (reuniones, visitas, entregas)",
+        "Maneja con confidencialidad los casos y los datos personales de los trabajadores",
+        "Es referente de conducta y de trato justo en su sector",
+        "Acepta la retroalimentaci\xF3n y la convierte en acciones de mejora"
+      ]),
+      C("gestion", "Gesti\xF3n de Equipo", [
+        "Conoce la situaci\xF3n laboral de su sector (dotaci\xF3n, ausentismo, casos abiertos)",
+        "Promueve un buen clima laboral y previene conflictos",
+        "Coordina con las jefaturas de campo el cumplimiento de las normas laborales"
+      ]),
+      C("resolucion", "Resoluci\xF3n de Problemas", [
+        "Atiende los casos con criterio, conforme al Reglamento Interno y la normativa laboral",
+        "Propone soluciones concretas y hace seguimiento hasta el cierre del caso",
+        "Mantiene la calma y el buen juicio en situaciones de presi\xF3n"
+      ]),
+      C("planificacion", "Planificaci\xF3n e Iniciativa", [
+        "Planifica su semana (visitas, capacitaciones, seguimientos) y la cumple",
+        "Anticipa los vencimientos y evita que sus casos se atrasen",
+        "Propone mejoras para su sector o para el sistema"
+      ]),
+      C("sst", "Seguridad y Salud en el Trabajo", [
+        "Reporta de inmediato a Seguridad y a la Coordinaci\xF3n todo accidente o incidente de su sector",
+        "Verifica en campo el uso de EPP y las condiciones de trabajo (agua, sombra, servicios higi\xE9nicos) y reporta las fallas",
+        "Hace seguimiento a los trabajadores accidentados o con descanso m\xE9dico hasta su reincorporaci\xF3n",
+        "Coordina con Seguridad las capacitaciones y observaciones de SST de su sector"
+      ]),
+      C("campo", "Control en Campo", [
+        "Recorre sus fundos y sectores con la frecuencia programada y deja constancia de la visita",
+        "Verifica la asistencia y el tareo del personal y reporta las diferencias a tiempo",
+        "Controla el transporte de personal (horarios, capacidad y condiciones) y reporta las incidencias",
+        "Verifica el servicio de comedor y almuerzos (horario, calidad y cantidad programada)"
+      ]),
+      C("bienestar", "Trato y Bienestar del Trabajador", [
+        "Registra en el sistema las atenciones a trabajadores el mismo d\xEDa",
+        "Atiende con respeto y sin discriminaci\xF3n a todos los trabajadores",
+        "Identifica y deriva a Bienestar Social los casos sociales (salud, familia, vivienda)",
+        "Act\xFAa de inmediato ante una denuncia de hostigamiento sexual (Ley 27942) y guarda reserva de la identidad"
+      ])
+    ];
+    var _tab = 0;
+    async function tabla(pg) {
+      if (_tab) return true;
+      const r = await pg.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'rl' AND table_name = 'e360_banco'");
+      if (r.rows.length) { _tab = 1; return true; }
+      return false;
+    }
+    var txt = (v, max) => String(v == null ? "" : v).replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+    var ID = /^[a-z0-9_-]{1,40}$/;
+    /* Revisa y normaliza el banco que llega de la pantalla. Devuelve { ok, competencias } o { ok: false, error }. */
+    function limpiar(comps) {
+      if (!Array.isArray(comps) || !comps.length) return { ok: false, error: "El banco no tiene competencias." };
+      if (comps.length > 20) return { ok: false, error: "M\xE1ximo 20 competencias." };
+      const idsC = {}, idsP = {}, out = [];
+      let activas = 0;
+      for (const c of comps) {
+        const id = String(c && c.id || "").trim().toLowerCase(), nombre = txt(c && c.nombre, 80);
+        if (!ID.test(id)) return { ok: false, error: "Identificador de competencia no v\xE1lido: " + id };
+        if (idsC[id]) return { ok: false, error: "Competencia repetida: " + id };
+        idsC[id] = 1;
+        if (nombre.length < 3) return { ok: false, error: "Falta el nombre de una competencia." };
+        if (out.some((o) => o.nombre.toLowerCase() === nombre.toLowerCase())) return { ok: false, error: "Hay dos competencias con el nombre \"" + nombre + "\"." };
+        const ps = Array.isArray(c.preguntas) ? c.preguntas : [];
+        if (!ps.length) return { ok: false, error: "La competencia \"" + nombre + "\" no tiene preguntas." };
+        if (ps.length > 15) return { ok: false, error: "M\xE1ximo 15 preguntas por competencia (\"" + nombre + "\")." };
+        const P = [];
+        for (const p of ps) {
+          const pid = String(p && p.id || "").trim().toLowerCase(), texto = txt(p && p.texto, 250), kpi = String(p && p.kpi || "").trim().toUpperCase();
+          if (!ID.test(pid)) return { ok: false, error: "Identificador de pregunta no v\xE1lido: " + pid };
+          if (idsP[pid]) return { ok: false, error: "Pregunta repetida: " + pid };
+          idsP[pid] = 1;
+          if (texto.length < 5) return { ok: false, error: "Hay una pregunta vac\xEDa o muy corta en \"" + nombre + "\"." };
+          if (KPIS.indexOf(kpi) < 0) return { ok: false, error: "Indicador no v\xE1lido: " + kpi };
+          P.push({ id: pid, texto, activa: p.activa !== false, kpi });
+        }
+        const act = c.activa !== false;
+        if (act && P.some((p) => p.activa)) activas++;
+        if (act && !P.some((p) => p.activa)) return { ok: false, error: "La competencia \"" + nombre + "\" est\xE1 activa pero no tiene ninguna pregunta activa." };
+        out.push({ id, nombre, activa: act, preguntas: P });
+      }
+      if (!activas) return { ok: false, error: "Debe quedar al menos una competencia activa." };
+      return { ok: true, competencias: out };
+    }
+    /* jsonb reordena las claves: se compara con las claves ordenadas */
+    function canon(v) { return Array.isArray(v) ? "[" + v.map(canon).join(",") + "]" : v && typeof v === "object" ? "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}" : JSON.stringify(v); }
+    async function leer(pg) {
+      const base = { success: true, version: 0, competencias: BASE, base: true, activo: false };
+      if (!await tabla(pg)) return base;
+      const r = await pg.query("SELECT version, banco, usuario, to_char(creado AT TIME ZONE 'America/Lima', 'YYYY-MM-DD HH24:MI') AS creado FROM rl.e360_banco ORDER BY version DESC LIMIT 1");
+      if (!r.rows.length) return Object.assign(base, { activo: true });
+      const f = r.rows[0], b = typeof f.banco === "string" ? JSON.parse(f.banco) : f.banco;
+      return { success: true, version: Number(f.version), competencias: b, base: false, activo: true, usuario: f.usuario, creado: f.creado };
+    }
+    async function guardar(pg, usuario, body) {
+      if (String(usuario || "").toLowerCase().trim() !== EDITOR) return { status: 403, body: { success: false, error: "Solo Joel Timoteo puede modificar el banco de preguntas." } };
+      if (!await tabla(pg)) return { status: 200, body: { success: false, error: "El banco de preguntas a\xFAn no est\xE1 activado (falta la migraci\xF3n e360-banco.sql)." } };
+      const L = limpiar(body && body.competencias);
+      if (!L.ok) return { status: 200, body: { success: false, error: L.error } };
+      const baseV = parseInt(body && body.base_version, 10);
+      const c = await pg.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT pg_advisory_xact_lock(820413)");
+        const a = await c.query("SELECT version, banco FROM rl.e360_banco ORDER BY version DESC LIMIT 1");
+        const actual = a.rows.length ? Number(a.rows[0].version) : 0;
+        if (!(baseV === actual)) {
+          await c.query("ROLLBACK");
+          return { status: 200, body: { success: false, conflicto: true, error: "El banco cambi\xF3 mientras lo editabas (versi\xF3n " + actual + "). Cierra y vuelve a abrir el banco." } };
+        }
+        const previo = a.rows.length ? (typeof a.rows[0].banco === "string" ? a.rows[0].banco : JSON.stringify(a.rows[0].banco)) : JSON.stringify(BASE);
+        if (canon(JSON.parse(previo)) === canon(L.competencias)) {
+          await c.query("ROLLBACK");
+          return { status: 200, body: { success: true, sinCambios: true, version: actual } };
+        }
+        const nota = txt(body && body.nota, 300) || null;
+        await c.query("INSERT INTO rl.e360_banco (version, banco, usuario, nota) VALUES ($1, $2::jsonb, $3, $4)", [actual + 1, JSON.stringify(L.competencias), String(usuario).toLowerCase(), nota]);
+        await c.query("COMMIT");
+        return { status: 200, body: { success: true, version: actual + 1, competencias: L.competencias } };
+      } catch (e) {
+        try { await c.query("ROLLBACK"); } catch (e2) {}
+        throw e;
+      } finally {
+        c.release();
+      }
+    }
+    module.exports = { BASE, KPIS, EDITOR, leer, guardar, limpiar };
+  }
+});
+
 // e360-guardar/index.js
 var require_e360_guardar2 = __commonJS({
   "e360-guardar/index.js"(exports, module) {
@@ -78590,13 +78751,19 @@ var require_e360_guardar2 = __commonJS({
       const accion = context.bindingData.accion;
       try {
         const AS = require_e360_asistente();
-        if (["getEvaluaciones360", "e360Pendientes", "e360Programa", "e360Reporte"].indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0) {
+        if (["getEvaluaciones360", "e360Pendientes", "e360Programa", "e360Reporte", "e360Banco", "e360BancoGuardar"].indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0) {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
         }
         const t = token(req);
         if (!t || !t.usuario) {
           context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
+          return;
+        }
+        if (accion === "e360Banco" || accion === "e360BancoGuardar") {   /* _E360_BANCO_V1: banco de preguntas (leer: todos; modificar: solo jtimoteo) */
+          const BK = require_e360_banco(), pgB = require_db().pgDirecto();
+          if (accion === "e360Banco") context.res = { status: 200, body: Object.assign(await BK.leer(pgB), { editable: String(t.usuario).toLowerCase().trim() === BK.EDITOR }) };
+          else context.res = await BK.guardar(pgB, String(t.usuario), req.body || {});
           return;
         }
         const pool = await getPool();

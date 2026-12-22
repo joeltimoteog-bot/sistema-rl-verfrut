@@ -92,6 +92,7 @@ tr:hover td{background:#f8fafc} tr:last-child td{border-bottom:none}
 .escala-radios label:nth-child(3){color:#f59e0b}
 .escala-radios label:nth-child(4){color:#3b82f6}
 .escala-radios label:nth-child(5){color:#16a34a}
+.escala-radios label.na{color:#64748b;margin-left:6px;padding-left:8px;border-left:1px dashed #cbd5e1}   /* _E360_BANCO_V1: No aplica */
 /* PANEL RESULTADO */
 .resultado-panel{background:#fff;border-radius:11px;border:2px solid var(--bd);padding:20px;margin-bottom:16px;transition:border-color .3s}
 .resultado-panel.excelente{border-color:#16a34a;background:#f0fdf4}
@@ -488,6 +489,7 @@ h3{font-size:16px !important}
                 <th>#</th><th>Fecha</th><th>% Global</th>
                 <th>Liderazgo</th><th>Comunicación</th><th>Cumplimiento</th>
                 <th>Gest. Equipo</th><th>Resolución</th><th>Planificación</th>
+                <th>SST</th><th>Campo</th><th>Trato</th>
                 <th>Clasificación</th><th>Cambio</th><th>Acción</th>
               </tr>
             </thead>
@@ -636,8 +638,12 @@ const SUPERVISORES_BASE = [
 /* _E360_PRO_V1 (27-oct-2026): preguntas reformuladas como CONDUCTAS OBSERVABLES y ancladas a los KPIs.
    Se mantienen las 6 competencias (mismos nombres clave, asi el guardado por competencia no cambia) y 21 preguntas.
    'kpi' = de donde sale la evidencia objetiva que se muestra al evaluar (ver js/e360-pro-v1.js). */
-const COMPETENCIAS = [
+/* _E360_BANCO_V1 (22-dic-2026): este es el BANCO BASE (igual al del servidor). Al abrir la pagina se reemplaza por el banco
+   guardado en Supabase (boton 🗂️ Banco de preguntas, solo jtimoteo). 'id' = clave fija de la competencia aunque cambie su nombre.
+   Decision de Joel: 3 competencias nuevas (SST, Control en Campo, Trato y Bienestar), opcion 'No aplica' y todas pesan igual. */
+let COMPETENCIAS = [
   {
+    id: 'cumplimiento',
     nombre: 'Cumplimiento de Metas y Reportes',
     preguntas: [
       'Envía el informe de cada caso de conflicto dentro de los 5 días hábiles',
@@ -649,6 +655,7 @@ const COMPETENCIAS = [
     kpi: ['K1', 'K2', 'K3', 'CUMPL', 'VENC']
   },
   {
+    id: 'comunicacion',
     nombre: 'Comunicación y Coordinación',
     preguntas: [
       'Informa a la Coordinación, el mismo día, los acuerdos y decisiones tomadas con jefaturas',
@@ -657,6 +664,7 @@ const COMPETENCIAS = [
     ]
   },
   {
+    id: 'liderazgo',
     nombre: 'Liderazgo y Conducta',
     preguntas: [
       'Cumple el horario y los compromisos asumidos (reuniones, visitas, entregas)',
@@ -666,6 +674,7 @@ const COMPETENCIAS = [
     ]
   },
   {
+    id: 'gestion',
     nombre: 'Gestión de Equipo',
     preguntas: [
       'Conoce la situación laboral de su sector (dotación, ausentismo, casos abiertos)',
@@ -674,6 +683,7 @@ const COMPETENCIAS = [
     ]
   },
   {
+    id: 'resolucion',
     nombre: 'Resolución de Problemas',
     preguntas: [
       'Atiende los casos con criterio, conforme al Reglamento Interno y la normativa laboral',
@@ -682,17 +692,80 @@ const COMPETENCIAS = [
     ]
   },
   {
+    id: 'planificacion',
     nombre: 'Planificación e Iniciativa',
     preguntas: [
       'Planifica su semana (visitas, capacitaciones, seguimientos) y la cumple',
       'Anticipa los vencimientos y evita que sus casos se atrasen',
       'Propone mejoras para su sector o para el sistema'
     ]
+  },
+  {
+    id: 'sst',
+    nombre: 'Seguridad y Salud en el Trabajo',
+    preguntas: [
+      'Reporta de inmediato a Seguridad y a la Coordinación todo accidente o incidente de su sector',
+      'Verifica en campo el uso de EPP y las condiciones de trabajo (agua, sombra, servicios higiénicos) y reporta las fallas',
+      'Hace seguimiento a los trabajadores accidentados o con descanso médico hasta su reincorporación',
+      'Coordina con Seguridad las capacitaciones y observaciones de SST de su sector'
+    ]
+  },
+  {
+    id: 'campo',
+    nombre: 'Control en Campo',
+    preguntas: [
+      'Recorre sus fundos y sectores con la frecuencia programada y deja constancia de la visita',
+      'Verifica la asistencia y el tareo del personal y reporta las diferencias a tiempo',
+      'Controla el transporte de personal (horarios, capacidad y condiciones) y reporta las incidencias',
+      'Verifica el servicio de comedor y almuerzos (horario, calidad y cantidad programada)'
+    ]
+  },
+  {
+    id: 'bienestar',
+    nombre: 'Trato y Bienestar del Trabajador',
+    preguntas: [
+      'Registra en el sistema las atenciones a trabajadores el mismo día',
+      'Atiende con respeto y sin discriminación a todos los trabajadores',
+      'Identifica y deriva a Bienestar Social los casos sociales (salud, familia, vivienda)',
+      'Actúa de inmediato ante una denuncia de hostigamiento sexual (Ley 27942) y guarda reserva de la identidad'
+    ]
   }
 ];
 
 const ESCALA = ['Deficiente','Regular','Bueno','Muy Bueno','Excelente'];
-const TOTAL_PREGUNTAS = COMPETENCIAS.reduce((s,c) => s + c.preguntas.length, 0); // 21
+let TOTAL_PREGUNTAS = COMPETENCIAS.reduce((s,c) => s + c.preguntas.length, 0); // 33
+
+/* _E360_BANCO_V1: banco guardado en Supabase -> COMPETENCIAS (solo lo activo). kpi[] queda alineado con preguntas[] para la
+   evidencia objetiva (e360-pro-v1.js). Si el servidor no responde, queda el banco base de arriba. */
+let E360_BANCO = null;
+function aplicarBancoE360(b) {
+  if (!b || !Array.isArray(b.competencias)) return false;
+  const comps = b.competencias.filter(c => c && c.activa !== false).map(c => {
+    const ps = (c.preguntas || []).filter(p => p && p.activa !== false && String(p.texto || '').trim());
+    return { id: c.id, nombre: c.nombre, preguntas: ps.map(p => p.texto), kpi: ps.map(p => p.kpi || '') };
+  }).filter(c => c.preguntas.length);
+  if (!comps.length) return false;
+  E360_BANCO = b;
+  COMPETENCIAS = comps;
+  TOTAL_PREGUNTAS = COMPETENCIAS.reduce((s,c) => s + c.preguntas.length, 0);
+  return true;
+}
+async function _e360CargarBanco() {
+  try {
+    const t = sessionStorage.getItem('rl_token') || '';
+    if (!t) return;
+    const url = (window.RL_EDGE_URL || 'https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api') + '/e360/guardar/e360Banco';
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: '{}' });
+    const d = r.ok ? await r.json() : null;
+    if (!d || !d.success) return;
+    window.E360_BANCO_INFO = d;
+    if (!aplicarBancoE360(d)) return;
+    /* si el formulario ya esta abierto y aun no se marco nada, se rearma con el banco guardado */
+    const pf = document.getElementById('panelFormulario');
+    if (pf && pf.style.display !== 'none' && !document.querySelector('#competeciasContainer input[type=radio]:checked')) { generarFormulario(); calcularResultado(); }
+    try { document.dispatchEvent(new CustomEvent('e360-banco', { detail: d })); } catch (e) {}
+  } catch (e) { console.warn('[eval360] banco de preguntas: se usa el banco base (' + e.message + ')'); }
+}
 
 // ── Helpers ──
 function mostrarToast(msg, tipo='ok') {
@@ -884,6 +957,10 @@ function generarFormulario() {
                 ${n}
               </label>
             `).join('')}
+              <label class="na" title="No aplica en este sector: no cuenta en el promedio">
+                <input type="radio" name="q_${ci}_${pi}" value="na" onchange="calcularResultado()">
+                N/A
+              </label>
           </div>
         </div>
       `).join('')}
@@ -900,13 +977,14 @@ function calcularResultado() {
   const resBars = document.getElementById('resBars');
   if (!panel) return;
 
-  let totalPuntos = 0, totalRespondidas = 0;
+  let totalPuntos = 0, totalRespondidas = 0, totalNA = 0;
   const resultComp = [];
 
   COMPETENCIAS.forEach((comp, ci) => {
     let sumComp = 0, countComp = 0;
     comp.preguntas.forEach((p, pi) => {
       const checked = document.querySelector(`input[name="q_${ci}_${pi}"]:checked`);
+      if (checked && checked.value === 'na') { totalNA++; return; }   /* _E360_BANCO_V1 */
       if (checked) {
         const val = parseInt(checked.value);
         sumComp += val;
@@ -918,6 +996,7 @@ function calcularResultado() {
     const promComp = countComp > 0 ? sumComp / countComp : 0;
     const promEl = document.getElementById(`prom_comp_${ci}`);
     if (promEl) promEl.textContent = countComp > 0 ? promComp.toFixed(1) + ' / 5.0' : '— / 5.0';
+    if (countComp === 0) return;   /* _E360_BANCO_V1: sin notas (o todo N/A) no se dibuja barra */
     resultComp.push({ nombre: comp.nombre, prom: promComp, respondidas: countComp, total: comp.preguntas.length });
   });
 
@@ -935,7 +1014,8 @@ function calcularResultado() {
 
   resPct.textContent = pct + '%';
   resPct.style.color = cl.color;
-  resNivel.textContent = cl.texto + (totalRespondidas < TOTAL_PREGUNTAS ? ` (${totalRespondidas}/${TOTAL_PREGUNTAS} respondidas)` : ' ✓');
+  const _resp = totalRespondidas + totalNA;   /* _E360_BANCO_V1 */
+  resNivel.textContent = cl.texto + (_resp < TOTAL_PREGUNTAS ? ` (${_resp}/${TOTAL_PREGUNTAS} respondidas)` : ' ✓') + (totalNA ? ` · ${totalNA} N/A` : '');
   resNivel.style.color = cl.color;
   panel.className = 'resultado-panel ' + cl.panelClase;
 
@@ -963,7 +1043,7 @@ async function guardarEvaluacion() {
   if (!supervisor) { mostrarToast('❌ Selecciona un supervisor','error'); return; }
   if (!fecha) { mostrarToast('❌ Ingresa la fecha de evaluación','error'); return; }
 
-  let totalPuntos = 0, totalRespondidas = 0;
+  let totalPuntos = 0, totalRespondidas = 0, totalNA = 0;
   const resultComp = [];
   let todasRespondidas = true;
 
@@ -972,6 +1052,7 @@ async function guardarEvaluacion() {
     const respuestas = [];
     comp.preguntas.forEach((p, pi) => {
       const checked = document.querySelector(`input[name="q_${ci}_${pi}"]:checked`);
+      if (checked && checked.value === 'na') { totalNA++; respuestas.push({ pregunta: p, valor: null, na: true }); return; }   /* _E360_BANCO_V1 */
       if (checked) {
         const val = parseInt(checked.value);
         sumComp += val;
@@ -985,13 +1066,15 @@ async function guardarEvaluacion() {
       }
     });
     const prom = countComp > 0 ? sumComp / countComp : 0;
-    resultComp.push({ nombre: comp.nombre, promedio: prom, respondidas: countComp, total: comp.preguntas.length, respuestas });
+    if (countComp === 0 && respuestas.length && respuestas.every(r => r.na)) return;   /* _E360_BANCO_V1: competencia toda "No aplica" = no se evalua */
+    resultComp.push({ id: comp.id || '', nombre: comp.nombre, promedio: prom, respondidas: countComp, total: comp.preguntas.length, respuestas });
   });
 
   if (!todasRespondidas) {
-    mostrarToast(`❌ Debes responder las ${TOTAL_PREGUNTAS} preguntas (llevas ${totalRespondidas}/${TOTAL_PREGUNTAS}). Una evaluación incompleta distorsiona el puntaje.`, 'error');
+    mostrarToast(`❌ Debes responder las ${TOTAL_PREGUNTAS} preguntas (llevas ${totalRespondidas + totalNA}/${TOTAL_PREGUNTAS}). Si una no corresponde, marca N/A.`, 'error');
     return;
   }
+  if (totalRespondidas === 0) { mostrarToast('❌ Todas las preguntas están en N/A: no hay nada que calificar.', 'error'); return; }
 
   const promGlobal = totalRespondidas > 0 ? totalPuntos / totalRespondidas : 0;
   const pct = Math.round((promGlobal / 5) * 100);
@@ -1015,7 +1098,9 @@ async function guardarEvaluacion() {
     porcentaje: pct,
     clasificacion: cl.texto,
     fechaRegistro: hoy(),
-    evaluadorUser: USER.nombre
+    evaluadorUser: USER.nombre,
+    banco_version: (E360_BANCO && E360_BANCO.version) || 0,   /* _E360_BANCO_V1 */
+    no_aplica: totalNA
   };
 
   // 1. Guardar en Google Sheets como fuente principal (bloqueante)
@@ -1400,14 +1485,15 @@ function exportarRankingPDF() {
   doc.text('Promedio del equipo: ' + prom + '% (' + clasificar(prom).texto + ')   ·   Evaluados: ' + lista.length + '   ·   En nivel crítico: ' + criticos, 14, 27);
   const body = lista.map((ev, i) => {
     const ant = mapAnt[ev.supervisor];
-    const gC = n => { const c = (ev.competencias || []).find(c => String(c.nombre).startsWith(n)); return c ? (Number(c.promedio) || 0).toFixed(1) : '—'; };
+    const gC = (n, id) => { const L = ev.competencias || [], c = L.find(c => id && c.id === id) || L.find(c => String(c.nombre).startsWith(n)); return c ? (Number(c.promedio) || 0).toFixed(1) : '—'; };
     return [i + 1, ev.supervisor, ev.empresa, ev.porcentaje + '%', clasificar(ev.porcentaje).texto,
       gC('Liderazgo'), gC('Comunicación'), gC('Cumplimiento'), gC('Gestión'), gC('Resolución'), gC('Planificación'),
+      gC('Seguridad', 'sst'), gC('Control en Campo', 'campo'), gC('Trato', 'bienestar'),
       ant !== undefined ? ((ev.porcentaje - ant >= 0 ? '+' : '') + (ev.porcentaje - ant) + '%') : '—'];
   });
   doc.autoTable({
     startY: 31,
-    head: [['#', 'Supervisor', 'Empresa', 'Promedio', 'Nivel', 'Lid.', 'Com.', 'Cump.', 'G.Eq.', 'Res.', 'Plan.', 'vs Ant.']],
+    head: [['#', 'Supervisor', 'Empresa', 'Promedio', 'Nivel', 'Lid.', 'Com.', 'Cump.', 'G.Eq.', 'Res.', 'Plan.', 'SST', 'Campo', 'Trato', 'vs Ant.']],
     body: body,
     styles: { fontSize: 7.5, cellPadding: 1.5 },
     headStyles: { fillColor: [11, 30, 69], fontSize: 7.5 },
@@ -1534,8 +1620,8 @@ function verHistorialSupervisor(nombre) {
     const cambioH = cambio !== null
       ? `<span style="font-weight:700;color:${cambio >= 0 ? '#16a34a' : '#dc2626'}">${cambio >= 0 ? '▲ +' : '▼ '}${cambio}%</span>`
       : '<span style="color:#94a3b8">—</span>';
-    const gC = n => {
-      const c = ev.competencias && ev.competencias.find(c => c.nombre.startsWith(n));
+    const gC = (n, id) => {
+      const c = ev.competencias && (ev.competencias.find(c => id && c.id === id) || ev.competencias.find(c => c.nombre.startsWith(n)));
       return c ? parseFloat(c.promedio).toFixed(1) : '—';
     };
     return `<tr>
@@ -1548,6 +1634,9 @@ function verHistorialSupervisor(nombre) {
       <td style="text-align:center">${gC('Gestión')}</td>
       <td style="text-align:center">${gC('Resolución')}</td>
       <td style="text-align:center">${gC('Planificación')}</td>
+      <td style="text-align:center">${gC('Seguridad', 'sst')}</td>
+      <td style="text-align:center">${gC('Control en Campo', 'campo')}</td>
+      <td style="text-align:center">${gC('Trato', 'bienestar')}</td>
       <td><span class="rank-badge ${cl.clase}">${cl.texto}</span></td>
       <td>${cambioH}</td>
       <td><button class="btn-a bv" onclick="emitirReporte('${ev.id}')">📄</button></td>
@@ -1688,7 +1777,7 @@ async function infCargarSistema() {
   kp.innerHTML = html;
   mostrarToast('Datos del sistema consolidados ✓');
 }
-function _infCorto(n) { return String(n||'').replace('Cumplimiento de Metas y Reportes','Metas y Reportes').replace('Comunicación y Coordinación','Comunicación').replace('Liderazgo y Conducta','Liderazgo').replace('Resolución de Problemas','Resolución').replace('Planificación e Iniciativa','Planificación'); }
+function _infCorto(n) { return String(n||'').replace('Cumplimiento de Metas y Reportes','Metas y Reportes').replace('Comunicación y Coordinación','Comunicación').replace('Liderazgo y Conducta','Liderazgo').replace('Resolución de Problemas','Resolución').replace('Planificación e Iniciativa','Planificación').replace('Seguridad y Salud en el Trabajo','SST').replace('Trato y Bienestar del Trabajador','Trato y Bienestar'); }
 
 /* ── Motor de reglas: puntaje global y nivel ── */
 function _infPuntaje() {
@@ -1718,7 +1807,10 @@ const _INF_AREA = {
   'Liderazgo y Conducta': 'liderazgo y conducta ejemplar',
   'Gestión de Equipo': 'gestión de personal',
   'Resolución de Problemas': 'resolución de conflictos',
-  'Planificación e Iniciativa': 'capacidad de organización e iniciativa'
+  'Planificación e Iniciativa': 'capacidad de organización e iniciativa',
+  'Seguridad y Salud en el Trabajo': 'seguridad y salud en el trabajo',
+  'Control en Campo': 'control del personal en campo',
+  'Trato y Bienestar del Trabajador': 'trato y bienestar del trabajador'
 };
 
 function generarInformeIntegral() {
@@ -1845,7 +1937,10 @@ function _infImpacto(n) {
     'Liderazgo y Conducta': 'el equipo pierde referente de conducta y disciplina, debilitando el orden del sector.',
     'Gestión de Equipo': 'el control del personal a cargo se debilita y aumentan ausentismos e incidencias sin gestión.',
     'Resolución de Problemas': 'los conflictos escalan a instancias superiores en lugar de resolverse en campo.',
-    'Planificación e Iniciativa': 'la gestión se vuelve reactiva: se atiende lo urgente y se descuida lo preventivo.'
+    'Planificación e Iniciativa': 'la gestión se vuelve reactiva: se atiende lo urgente y se descuida lo preventivo.',
+    'Seguridad y Salud en el Trabajo': 'aumenta el riesgo de accidentes y de incumplir la Ley 29783 por fallas que no se reportan a tiempo.',
+    'Control en Campo': 'las incidencias de asistencia, transporte y comedor no se detectan y llegan como reclamos o conflictos.',
+    'Trato y Bienestar del Trabajador': 'el trabajador pierde confianza en Relaciones Laborales y los casos sociales y de hostigamiento no se atienden a tiempo.'
   };
   return m[n] || 'afecta la operación regular del sector.';
 }
@@ -1854,6 +1949,9 @@ function _infAccion(asp) {
   if (asp.includes('casos')) return 'Revisión semanal de casos abiertos con semáforo de plazos y cierre documentado en el sistema';
   if (asp.includes('administradores') || asp.includes('comunicación')) return 'Reunión quincenal con el administrador del fundo con acta de acuerdos y seguimiento';
   if (asp.includes('liderazgo')) return 'Acompañamiento en campo de la Coordinación RL y retroalimentación mensual estructurada';
+  if (asp.includes('seguridad')) return 'Recorrido semanal de SST con Seguridad y reporte de accidentes e incidentes el mismo día';   /* _E360_BANCO_V1 */
+  if (asp.includes('control del personal en campo')) return 'Ruta semanal de fundos con control de asistencia, transporte y comedor registrado en el sistema';
+  if (asp.includes('bienestar')) return 'Registro de atenciones el mismo día y derivación semanal de casos sociales a Bienestar Social';
   if (asp.includes('gestión de personal') || asp.includes('equipo')) return 'Implementar control diario de asistencia e incidencias del personal a cargo con reporte semanal';
   if (asp.includes('organización') || asp.includes('planificación') || asp.includes('iniciativa')) return 'Plan semanal de trabajo presentado cada lunes a la Coordinación RL';
   if (asp.includes('procedimientos') || asp.includes('reportes') || asp.includes('metas')) return 'Tablero mensual de metas con revisión de avance a mitad de mes';
@@ -2081,6 +2179,7 @@ window.onload = function() {
   poblarMesesRanking();
   renderRanking();
   _e360CargarUsuarios();   /* _E360_SUP_USUARIOS_V1 */
+  _e360CargarBanco();   /* _E360_BANCO_V1 */
   // Sincronizar con API (Sheets es la fuente de verdad)
   cargarEvaluacionesAPI();
 };
@@ -2109,7 +2208,8 @@ rlSub.aplicar({
 });
 </script>
 <script src="../js/inf-azure.js?v=2"></script>  <!-- _E360_SIN_GOOGLE_V1 (14-dic-2026) -->
-<script src="../js/e360-pro-v1.js?v=1"></script>
+<script src="../js/e360-pro-v1.js?v=2"></script>
+<script src="../js/e360-banco-v1.js?v=1"></script>  <!-- _E360_BANCO_V1 (22-dic-2026): boton Banco de preguntas (solo jtimoteo) -->
 <script src="../js/e360-pdf-v1.js?v=1"></script>
 <script src="../js/e360-asistente-form-v1.js?v=1"></script>
 <script src="../js/e360-informe-boton-v1.js?v=1"></script>  <!-- _E360_INFORME_V1 (08-nov): boton Informe gerencial del mes -->  <!-- _E360_ASISTENTE_V1 (08-nov): modo asistente (?asistente=1): uno por uno con KPIs cargados -->  <!-- _E360_PDF_V1 (27-oct): Informe de Desempeno y Feedback 360 en PDF moderno -->  <!-- _E360_PRO_V1 (27-oct): evidencia objetiva (KPIs y cumplimiento), escala con criterios y sugerencias -->  <!-- _INF_AZURE_V1 (24-oct): informes integrales se guardan y leen primero en Azure -->

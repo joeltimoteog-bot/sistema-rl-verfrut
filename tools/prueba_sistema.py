@@ -2637,6 +2637,9 @@ with sync_playwright() as pw:
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
     pag.goto(BASE + 'frontend/pages/evaluacion360.html', wait_until='load'); pag.wait_for_timeout(3000)
     ok('Evaluacion 360: la pagina carga (apiPost existe)', pag.evaluate("typeof apiPost") == 'function', pag.url)
+    # _E360_BANCO_V1 (22-dic-2026): banco de preguntas desde Supabase; si el servidor no trae banco queda el base (9 competencias, 33 preguntas, con N/A)
+    r = pag.evaluate("() => { mostrarFormulario(); const n = document.querySelectorAll('#competeciasContainer .pregunta-row').length, na = document.querySelectorAll('#competeciasContainer input[value=na]').length, t = COMPETENCIAS.map(c => c.id).join(','); mostrarDashboard(); return COMPETENCIAS.length + '|' + n + '|' + na + '|' + t + '|' + !!document.getElementById('e3bBoton'); }")
+    ok('Evaluacion 360: pide el banco de preguntas a Supabase; sin banco en la respuesta usa el base (9 competencias con SST, Campo y Trato; 33 preguntas con N/A) y no muestra el boton del banco', 'e360Banco' in E360G['llamadas'] and r == '9|33|33|cumplimiento,comunicacion,liderazgo,gestion,resolucion,planificacion,sst,campo,bienestar|false', r + ' | ' + ','.join(E360G['llamadas'][:6]))
     r = pag.evaluate("() => Array.from(document.getElementById('eval_supervisor').options).map(o => o.value)")
     pool = [x for x in r if 'tamayo' in x.lower()]
     ok('Evaluacion 360: "Supervisor evaluado" trae a todos los usuarios activos, sin repetir a quien ya estaba ni a los dados de baja', 'JOEL ANGEL TIMOTEO GONZA' in r and 'USUARIO NUEVO PRUEBA' in r and 'USUARIO DADO DE BAJA' not in r and pool == ['POOL TAMAYO RODRÍGUEZ'] and 'DEYSI QUISPE JUÁREZ' in r and all(x == x.upper() for x in r), str(len(r)) + ' opciones | tamayo: ' + str(pool) + ' | ' + ', '.join(r[-4:]))
