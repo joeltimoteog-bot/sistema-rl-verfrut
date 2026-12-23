@@ -1009,7 +1009,8 @@ with sync_playwright() as pw:
     r = pag.evaluate(CARRERA, {'action': 'accesoHorarioGuardar', 'usuario': 'jtimoteo', 'rol': 'administrador', 'horario': {'usuario': 'almartinez', 'horaInicio': '05:30', 'horaFin': '17:00'}})
     pag.wait_for_timeout(800)
     copia = [u for u in RED['gurl'] if 'accesoHorarioGuardar' in u]
-    ok('Acceso: guardar horario va a Azure y deja copia en la hoja', r['r'] == 'OK' and 'accesoHorarioGuardar' in ACC['llamadas'] and copia and '_desdeAzure' in copia[0],
+    # _ACCESO_SIN_HOJA_V1 (23-dic-2026): ya no se manda la copia a la hoja (nadie la lee y hacia esperar el guardado)
+    ok('Acceso: guardar horario va a Supabase y ya NO manda copia a la hoja (_ACCESO_SIN_HOJA_V1)', r['r'] == 'OK' and 'accesoHorarioGuardar' in ACC['llamadas'] and not copia,
        r['r'] + ' | azure: ' + ','.join(ACC['llamadas']) + ' | copia hoja: ' + str(len(copia)))
     ACC['modo'] = 'caido'; RED['google'].clear()
     r = pag.evaluate(CARRERA, {'action': 'permisosListar', 'usuario': 'jtimoteo', 'rol': 'administrador'})

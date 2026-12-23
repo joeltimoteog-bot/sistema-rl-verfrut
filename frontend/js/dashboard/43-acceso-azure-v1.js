@@ -40,7 +40,11 @@ window.apiPost = function (b) {
     var r = null;
     try { r = await azure(b); } catch (e) { r = null; }
     if (r && r.status === 200 && r.j && (r.j.success === true || r.j.success === false)) {
-      if (ESCRITURAS[accion] && r.j.success) {
+      /* _ACCESO_SIN_HOJA_V1 (23-dic-2026, pedido de Joel: "debe ser rapido"): ya no se manda la copia a la hoja de Google.
+         Nadie la lee (los permisos y horarios se leen solo de Supabase desde el 07-dic) y el circulo "Actualizando…" esperaba
+         a que Google terminara (varios segundos, mas si reintentaba). Volver a enviarla: localStorage.rl_acceso_copia_hoja = 'on' */
+      var _copiaHoja = false; try { _copiaHoja = localStorage.getItem('rl_acceso_copia_hoja') === 'on'; } catch (e) {}
+      if (ESCRITURAS[accion] && r.j.success && _copiaHoja) {
         /* copia de respaldo en la hoja (no se espera, no molesta si falla) */
         try { Promise.resolve(previo.call(window, Object.assign({}, b, { _desdeAzure: 1 }))).catch(function () {}); } catch (e) {}
       }
