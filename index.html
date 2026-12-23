@@ -1597,8 +1597,30 @@ window.mostrarBienvenida=function(user,callback){
   if(!ok){return previo.apply(this,arguments);}
   /* igual que antes: muestra la pantalla y llama al callback a los 1.5 s */
   try{var pb=document.getElementById('pantallaBienvenida');pb.style.display='flex';}catch(e){}
+  precargarPanel();   /* _PRECARGA_PANEL_V1 */
   setTimeout(callback,1500);
 };
+/* _PRECARGA_PANEL_V1 (22-dic-2026): mientras se ve el saludo (1,5 s) el navegador baja, con prioridad baja, el panel y sus
+   archivos .js/.css del mismo sitio; al abrir el panel salen de la memoria del navegador. No ejecuta nada ni consulta datos.
+   No corre con "ahorro de datos" del celular. Apagar: localStorage.rl_precarga = 'off' */
+function precargarPanel(){
+  try{
+    if(window.__rlPrecarga)return; window.__rlPrecarga=1;
+    try{if(localStorage.getItem('rl_precarga')==='off')return;}catch(e0){}
+    var cn=navigator.connection; if(cn&&cn.saveData)return;
+    var base=new URL('frontend/pages/dashboard.html',location.href);
+    var pon=function(u,as){var l=document.createElement('link');l.rel='prefetch';l.href=u;if(as)l.as=as;document.head.appendChild(l);};
+    fetch(base.href,{credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(h){
+      var re=/<(?:script[^>]*?\ssrc|link[^>]*?\shref)=["']([^"']+?\.(js|css)(?:\?[^"']*)?)["']/gi,m,n=0,visto={};
+      while((m=re.exec(h))&&n<180){
+        var u;try{u=new URL(m[1],base);}catch(e1){continue;}
+        if(u.origin!==location.origin||visto[u.href])continue;
+        visto[u.href]=1;pon(u.href,m[2].toLowerCase()==='css'?'style':'script');n++;
+      }
+      window.__rlPrecargados=n;
+    }).catch(function(){});
+  }catch(e){}
+}
 try{mostrarBienvenida=window.mostrarBienvenida;}catch(e){}
 console.log('[_BIENV_V2] listo');
 })();

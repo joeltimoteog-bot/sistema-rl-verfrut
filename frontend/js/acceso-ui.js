@@ -31,6 +31,46 @@
     { n: 'Evaluaciones ETI (otro sistema)', ic: '📝', c: ['ev_acceso', 'ev_p_estadisticas', 'ev_p_indicadores', 'ev_p_trafico', 'ev_p_evaluar', 'ev_p_qr', 'ev_p_encuesta', 'ev_p_mis', 'ev_p_cumplimiento', 'ev_p_alertas', 'ev_p_conectados', 'ev_p_informes', 'ev_p_usuarios'] },
     { n: 'Administración', ic: '🛡️', c: ['navUsr', 'navPermisos', 'navActividad', 'act_todos', 'navMonitor', 'navFbAlertas', 'cumpl_equipo'] }
   ];
+  /* _ACCESOS_POR_MODULO_V1 (22-dic-2026): cada modulo con su encabezado ("Puede ingresar") y debajo todos sus accesos.
+     Solo cambia como se muestran: las mismas casillas, los mismos valores y el mismo guardado (permisosGuardar).
+     a = area, k = casilla de ingreso, h = sus accesos, libre = sus casillas dan acceso por si solas (no se avisa). */
+  var MODULOS = [
+    { a: 'Principal', n: 'Mi Dashboard', ic: '🏠', k: 'mod_dashboard', h: [] },
+    { a: 'Principal', n: 'Mis Atenciones', ic: '📋', k: 'navAt', h: ['at_nueva', 'at_editar', 'at_eliminar', 'at_exportar'] },
+    { a: 'Principal', n: 'Trabajadores', ic: '👷', k: 'mod_trabajadores', h: [] },
+    { a: 'Principal', n: 'Consulta', ic: '🔎', k: 'mod_consulta', h: [] },
+    { a: 'Principal', n: 'Consulta masiva', ic: '📑', k: 'mod_consulta-masiva', h: [] },
+    { a: 'Principal', n: 'Mis Estadísticas', ic: '📈', k: 'navMisEstadisticas', h: [] },
+    { a: 'Operación RR.LL.', n: 'Enviar Reporte', ic: '📧', k: 'navCorreo', h: [] },
+    { a: 'Operación RR.LL.', n: 'Visitas de Campo', ic: '🏕️', k: 'navVisitas', h: ['vi_nueva', 'vi_editar', 'vi_eliminar', 'vi_exportar'] },
+    { a: 'Operación RR.LL.', n: 'Registro de Casos', ic: '⚖️', k: 'navCasos', h: ['cs_nuevo', 'cs_editar', 'cs_eliminar', 'cs_exportar', 'cs_indicadores'] },
+    { a: 'Operación RR.LL.', n: 'Fusiones de Buses', ic: '🚌', k: 'navFusiones', h: ['fu_nueva', 'fu_editar', 'fu_exportar'] },
+    { a: 'Operación RR.LL.', n: 'Capacitaciones', ic: '🎓', k: 'mod_capacitaciones', h: ['cap_nueva', 'cap_anterior', 'cap_excel', 'cap_registros', 'cap_editar', 'cap_eliminar', 'cap_exportar', 'cap_listas', 'cap_informes'] },
+    { a: 'Operación RR.LL.', n: 'Solicitud de Mantenimiento', ic: '🔧', k: 'navMantenimiento', h: ['mt_nueva', 'mt_mis', 'mt_admin', 'mt_ficha'] },
+    { a: 'Operación RR.LL.', n: 'Solicitudes', ic: '🔔', k: 'navSolicitudes', h: ['so_edicion'] },
+    { a: 'Operación RR.LL.', n: 'Acumulación de Horas', ic: '⏱️', k: 'navHoras', h: ['hr_registrar', 'hr_individual', 'hr_general', 'hr_aprobaciones', 'hr_usuarios', 'hr_config'] },
+    { a: 'Operación RR.LL.', n: 'Programador de Almuerzos', ic: '🍽️', k: 'navAlmuerzos', h: ['al_programacion', 'al_editar', 'al_agregar', 'al_eliminar', 'al_indicadores', 'al_correo'] },
+    { a: 'Operación RR.LL.', n: 'Inventario Canastas', ic: '📦', k: 'navInventario', h: ['inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config', 'inv_actividad', 'inv_merma'] },
+    { a: 'Operación RR.LL.', n: 'Cartas de Preaviso', ic: '⚖️', k: 'navPreaviso', h: ['pv_nuevo', 'pv_registros', 'pv_desenlace', 'pv_apelacion'] },
+    { a: 'Operación RR.LL.', n: 'Finiquitos y suspensiones', ic: '📑', k: 'navCeses', h: ['ces_programar', 'ce_consultar', 'ce_exportar', 'ce_programar_tab', 'ce_programado', 'ce_retornos', 'ce_ruta', 'ce_modificar', 'ce_eliminar', 'ce_comparativo', 'ce_estadisticas', 'ce_firmas'] },
+    { a: 'Operación RR.LL.', n: 'Cálculo Remunerativo', ic: '🧮', k: 'navCalcRemu', h: [] },
+    { a: 'Análisis y gerencia', n: 'Resumen General', ic: '📈', k: 'navRes', h: [] },
+    { a: 'Análisis y gerencia', n: 'Estadísticas Admin', ic: '📊', k: 'navEstadisticas', h: [] },
+    { a: 'Análisis y gerencia', n: 'KPIs RR.LL.', ic: '🎯', k: 'navKpis', h: [] },
+    { a: 'Análisis y gerencia', n: 'Evaluación 360°', ic: '🔄', k: 'navEval360', h: ['e3_nueva', 'e3_eliminar', 'e3_informe', 'e3_exportar'] },
+    { a: 'Análisis y gerencia', n: 'Seguimiento del equipo', ic: '👥', k: 'navEquipo', h: ['equipo_correo'] },
+    { a: 'Sistema ETI', n: 'Programación ETI', ic: '📅', k: 'navProgEti', h: [] },
+    { a: 'Sistema ETI', n: 'Capacitaciones ETI', ic: '🎓', k: 'navAppEti', h: ['eti_acceso', 'etiv_dashboard', 'etiv_programacion', 'etiv_registro', 'etiv_tabla', 'etiv_ranking', 'etiv_estadisticas', 'etiv_usuarios', 'etiv_mipanel'], libre: true },
+    { a: 'Sistema ETI', n: 'Evaluaciones ETI', ic: '📝', k: 'ev_acceso', h: ['ev_p_estadisticas', 'ev_p_indicadores', 'ev_p_trafico', 'ev_p_evaluar', 'ev_p_qr', 'ev_p_encuesta', 'ev_p_mis', 'ev_p_cumplimiento', 'ev_p_alertas', 'ev_p_conectados', 'ev_p_informes', 'ev_p_usuarios'] },
+    { a: 'Bienestar Social', n: 'Bienestar Social', ic: '💚', k: 'bs_acceso', h: ['navBienestar', 'bs_admin', 'bs_ficha', 'bs_sugerencias_acceso', 'bs_quejas', 'bs_accidentes', 'bs_hostigamiento', 'bs_subsidios', 'bs_rendiciones', 'bs_panel', 'bs_estadisticas', 'bs_expediente', 'bs_auditoria', 'bs_descansos', 'bs_gestion_social', 'bs_gs_gestantes', 'bs_gs_canal', 'bs_gs_condiciones', 'bs_gs_datos', 'bs_gs_comite', 'bs_gs_adolescentes', 'bs_gs_lactario', 'bs_gs_discapacidad', 'bs_gs_lactancia'] },
+    { a: 'Administración', n: 'Gestión Usuarios', ic: '👥', k: 'navUsr', h: [] },
+    { a: 'Administración', n: 'Acceso a Módulos', ic: '🔐', k: 'navPermisos', h: [] },
+    { a: 'Administración', n: 'Actividad de Usuarios', ic: '📊', k: 'navActividad', h: ['act_todos'] },
+    { a: 'Administración', n: 'Monitor en Vivo', ic: '🛰️', k: 'navMonitor', h: [] },
+    { a: 'Administración', n: 'Alertas Sistema', ic: '⚡', k: 'navFbAlertas', h: [] },
+    { a: 'Administración', n: 'Alertas del equipo de Gestión Humana', ic: '🚨', k: 'cumpl_equipo', h: [] }
+  ];
+  var AREA_IC = { 'Principal': '🏠', 'Operación RR.LL.': '🗂️', 'Análisis y gerencia': '📈', 'Sistema ETI': '🎓', 'Bienestar Social': '💚', 'Administración': '🛡️', 'Otros': '▫️' };
   var ROL_COLOR = { administrador: '#7c3aed', coordinador: '#0369a1', jefa_rl: '#0369a1', supervisor: '#15803d' };
 
   var S = { usuarios: [], permisos: {}, horarios: {}, sel: null, tab: 'mod', dirty: false, cat: [], filtro: '', vista: 'todos', cargado: false };
@@ -111,6 +151,29 @@
     var resto = cat.filter(function (m) { return !usado[m.clave]; });
     if (resto.length) out.push({ n: 'Otros', ic: '▫️', ms: resto });
     return out;
+  }
+
+  /* _ACCESOS_POR_MODULO_V1: areas -> modulos (ingreso + accesos); lo que no esta en MODULOS sale suelto en "Otros" */
+  function porModulo() {
+    var cat = catalogo(), hay = {}, usado = {}, areas = [], porA = {};
+    cat.forEach(function (m) { hay[m.clave] = m; });
+    function area(n) { if (!porA[n]) { porA[n] = { n: n, ic: AREA_IC[n] || '▫️', mods: [] }; areas.push(porA[n]); } return porA[n]; }
+    MODULOS.forEach(function (d) {
+      var ing = (hay[d.k] && !usado[d.k]) ? hay[d.k] : null;
+      var hs = d.h.filter(function (k) { return hay[k] && !usado[k]; }).map(function (k) { return hay[k]; });
+      if (!ing && !hs.length) return;
+      if (ing) usado[d.k] = 1; hs.forEach(function (m) { usado[m.clave] = 1; });
+      area(d.a).mods.push({ n: d.n, ic: d.ic, ing: ing, hs: hs, libre: !!d.libre });
+    });
+    cat.forEach(function (m) { if (!usado[m.clave]) { usado[m.clave] = 1; area('Otros').mods.push({ n: m.etiqueta, ic: m.ic, ing: m, hs: [], libre: true }); } });
+    return areas;
+  }
+  /* "Casos: Nuevo caso (solo quita)" -> "Nuevo caso" + etiqueta "solo quita" */
+  function subEtq(t, modN) {
+    var s = String(t || ''), i = s.indexOf(': ');
+    if (i > 0 && i < 40) s = s.slice(i + 2);
+    var nota = ''; var m = s.match(/\s*\((solo quita|da y quita|solo a quien se marque)\)\s*$/i); if (m) { nota = m[1]; s = s.slice(0, m.index); }
+    return { t: s, nota: nota };
   }
 
   /* ── datos ── */
@@ -265,6 +328,25 @@
 #ac3 .sw{width:38px;height:22px;border-radius:999px;background:#cbd5e1;position:relative;flex:none;transition:background .15s}\
 #ac3 .sw:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 3px rgba(0,0,0,.3)}\
 #ac3 .mod.on .sw{background:#2563eb}#ac3 .mod.on .sw:after{left:19px}\
+#ac3 .ac3m-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px}\
+#ac3 .ac3m-bar .i{flex:1;min-width:200px;max-width:340px}\
+#ac3 .ac3m-ley{font-size:11.5px;color:#475569;display:flex;align-items:center;gap:6px}\
+#ac3 .ac3m-ley .lg{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:6px}#ac3 .ac3m-ley .lg.ing{background:#0a2463}#ac3 .ac3m-ley .lg.sub{background:#dbeafe;border:1px solid #93b4ff}\
+#ac3 .ac3m-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;align-items:start}\
+#ac3 .ac3m{border:1.5px solid #dbe3f0;border-radius:14px;background:#fff;overflow:hidden}\
+#ac3 .ac3m.dentro{border-color:#93b4ff}#ac3 .ac3m.alerta{border-color:#f59e0b;box-shadow:0 0 0 3px #fef3c7}\
+#ac3 .ac3m .mod.ing{border:none;border-radius:0;background:#f1f5f9;padding:11px 12px}\
+#ac3 .ac3m .mod.ing.on{background:#0a2463;color:#fff}#ac3 .ac3m .mod.ing.on .mt small{color:#bfdbfe}#ac3 .ac3m .mod.ing.on .sw{background:#22c55e}\
+#ac3 .ac3m-sincab{display:flex;align-items:center;gap:10px;padding:11px 12px;background:#f1f5f9;font-size:13px}\
+#ac3 .ac3m-subs{padding:8px;display:grid;gap:6px}\
+#ac3 .ac3m .mod.sub{padding:7px 10px;border-radius:10px}#ac3 .ac3m .mod.sub .mi{font-size:15px;width:22px}#ac3 .ac3m .mod.sub .mt{font-size:12.5px;font-weight:600}\
+#ac3 .ac3m .mod.sub .mt em{font-style:normal;font-size:10px;font-weight:700;color:#64748b;background:#f1f5f9;border-radius:6px;padding:1px 5px;white-space:nowrap}\
+#ac3 .ac3m.sin .mod.sub{opacity:.55}#ac3 .ac3m.sin .mod.sub.on .sw{background:#64748b}\
+#ac3 .ac3m-pie{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid #eef2f7;font-size:11.5px;color:#475569}\
+#ac3 .ac3m-pie .ac3m-c{font-weight:700;margin-right:auto}\
+#ac3 .ac3m-av{padding:7px 12px;font-size:11.5px;line-height:1.4;color:#64748b;border-bottom:1px solid #eef2f7}#ac3 .ac3m-av:empty{display:none}\
+#ac3 .ac3m.alerta .ac3m-av{background:#fffbeb;color:#92400e}#ac3 .ac3m-av .mini{margin-left:6px}\
+#ac3 .ac3m-gris{color:#64748b}\
 #ac3 .ft{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid #dbe3f0;background:#fff}\
 #ac3 .ft .est{flex:1;font-size:12.5px;color:#475569;line-height:1.45}\
 #ac3 .ft .dirty{color:#b45309;font-weight:700}\
@@ -387,16 +469,43 @@
       '<div class="barra"><span class="cnt"><b id="ac3N">0</b> de ' + S.cat.length + ' módulos permitidos</span>' +
         '<button class="mini" id="ac3Todos">✔ Marcar todos</button><button class="mini" id="ac3Nada">✕ Ninguno</button>' +
         '<select class="mini" id="ac3Copiar"><option value="">📋 Copiar de otro usuario…</option>' + otros.map(function (x) { return '<option value="' + esc(x.usuario) + '">' + esc(x.nombre || x.usuario) + ' (' + esc(x.usuario) + ')</option>'; }).join('') + '</select></div>' +
-      grupos().map(function (g) {
-        return '<div class="grp"><div class="gt"><span>' + g.ic + ' ' + esc(g.n) + '</span><span class="ln"></span><span class="gc" data-g="' + esc(g.n) + '"></span></div><div class="grid">' +
-          g.ms.map(function (m) { return '<div class="mod' + (S.edit[m.clave] ? ' on' : '') + '" data-k="' + esc(m.clave) + '" title="' + esc(m.clave) + '"><span class="mi">' + m.ic + '</span><span class="mt">' + esc(m.etiqueta) + '<small>' + esc(m.clave) + '</small></span><span class="sw"></span></div>'; }).join('') +
-          '</div></div>';
+      '<div class="ac3m-bar"><input class="i" id="ac3MBus" placeholder="🔎 Buscar módulo o acceso…" autocomplete="off"><span class="ac3m-ley"><span class="lg ing"></span>Puede ingresar al módulo <span class="lg sub"></span>Accesos dentro del módulo</span></div>' +
+      porModulo().map(function (A) {
+        return '<div class="grp" data-a="' + esc(A.n) + '"><div class="gt"><span>' + A.ic + ' ' + esc(A.n) + '</span><span class="ln"></span><span class="gc" data-g="' + esc(A.n) + '"></span></div><div class="ac3m-grid">' +
+          A.mods.map(function (M, i) {
+            var idm = A.n + '|' + i;
+            var cab = M.ing ? '<div class="mod ing' + (S.edit[M.ing.clave] ? ' on' : '') + '" data-k="' + esc(M.ing.clave) + '" title="' + esc(M.ing.clave) + '"><span class="mi">' + M.ic + '</span><span class="mt">' + esc(M.n) + '<small>' + (M.hs.length ? 'Puede ingresar' : 'Puede ingresar · ' + esc(M.ing.clave)) + '</small></span><span class="sw"></span></div>'
+                            : '<div class="ac3m-sincab"><span class="mi">' + M.ic + '</span><b>' + esc(M.n) + '</b></div>';
+            var subs = M.hs.map(function (m) { var e = subEtq(m.etiqueta, M.n); return '<div class="mod sub' + (S.edit[m.clave] ? ' on' : '') + '" data-k="' + esc(m.clave) + '" title="' + esc(m.clave) + '"><span class="mi">' + m.ic + '</span><span class="mt">' + esc(e.t) + (e.nota ? ' <em>' + esc(e.nota) + '</em>' : '') + '<small>' + esc(m.clave) + '</small></span><span class="sw"></span></div>'; }).join('');
+            return '<div class="ac3m" data-m="' + esc(idm) + '" data-ing="' + esc(M.ing ? M.ing.clave : '') + '" data-libre="' + (M.libre ? 1 : 0) + '" data-bus="' + esc((M.n + ' ' + M.hs.map(function (m) { return m.etiqueta + ' ' + m.clave; }).join(' ') + ' ' + (M.ing ? M.ing.clave : '')).toLowerCase()) + '">' + cab +
+              (M.hs.length ? '<div class="ac3m-av"></div><div class="ac3m-subs">' + subs + '</div><div class="ac3m-pie"><span class="ac3m-c"></span><button class="mini" data-acc="todo">✔ Todo el módulo</button><button class="mini" data-acc="nada">✕ Quitar todo</button></div>' : '') + '</div>';
+          }).join('') + '</div></div>';
       }).join('');
     function cuenta() {
       var n = 0; S.cat.forEach(function (m) { if (S.edit[m.clave]) n++; }); $('ac3N').textContent = n;
-      grupos().forEach(function (g) { var k = 0; g.ms.forEach(function (m) { if (S.edit[m.clave]) k++; }); var el = P.querySelector('.gc[data-g="' + g.n.replace(/"/g, '&quot;') + '"]'); if (el) el.textContent = k + '/' + g.ms.length; });
+      P.querySelectorAll('.grp').forEach(function (g) { var ms = g.querySelectorAll('.mod'), k = 0; ms.forEach(function (el) { if (S.edit[el.getAttribute('data-k')]) k++; }); var el = g.querySelector('.gc'); if (el) el.textContent = k + '/' + ms.length; });
+      /* _ACCESOS_POR_MODULO_V1: por modulo, cuantos accesos tiene y aviso si se le marcaron accesos sin "Puede ingresar" */
+      P.querySelectorAll('.ac3m').forEach(function (c) {
+        var ing = c.getAttribute('data-ing'), dentro = !ing || !!S.edit[ing], subs = c.querySelectorAll('.mod.sub'), k = 0;
+        subs.forEach(function (el) { if (S.edit[el.getAttribute('data-k')]) k++; });
+        c.classList.toggle('sin', !dentro); c.classList.toggle('dentro', !!ing && dentro);
+        var cc = c.querySelector('.ac3m-c'); if (cc) cc.textContent = k + ' de ' + subs.length + ' accesos';
+        var av = c.querySelector('.ac3m-av'); if (!av) return;
+        var tocado = S._tocados && S._tocados[ing || c.getAttribute('data-m')];
+        if (!dentro && tocado && k && c.getAttribute('data-libre') !== '1') { av.innerHTML = '⚠️ Le marcaste accesos pero no tiene <b>Puede ingresar</b>: no entrará al módulo. <button class="mini" data-acc="ingreso">Dar ingreso</button>'; c.classList.add('alerta'); }
+        else { av.innerHTML = !dentro && subs.length ? '<span class="ac3m-gris">Sin ingreso: estos accesos no tienen efecto</span>' : ''; c.classList.remove('alerta'); }
+      });
     }
-    P.querySelectorAll('.mod').forEach(function (el) { el.onclick = function () { var k = el.getAttribute('data-k'); S.edit[k] = !S.edit[k]; el.classList.toggle('on', S.edit[k]); cuenta(); setDirty(true); }; });
+    S._tocados = {};
+    function pintaMod(c) { c.querySelectorAll('.mod').forEach(function (el) { el.classList.toggle('on', !!S.edit[el.getAttribute('data-k')]); }); }
+    P.querySelectorAll('.mod').forEach(function (el) { el.onclick = function () { var k = el.getAttribute('data-k'); S.edit[k] = !S.edit[k]; el.classList.toggle('on', S.edit[k]); var c = el.closest('.ac3m'); if (c && el.classList.contains('sub')) S._tocados[c.getAttribute('data-ing') || c.getAttribute('data-m')] = 1; cuenta(); setDirty(true); }; });
+    P.querySelectorAll('.ac3m').forEach(function (pie) { pie.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-acc]'); if (!b) return; var c = pie, acc = b.getAttribute('data-acc'), ing = c.getAttribute('data-ing');
+      if (acc === 'ingreso') { if (ing) S.edit[ing] = true; }
+      else c.querySelectorAll('.mod').forEach(function (el) { S.edit[el.getAttribute('data-k')] = acc === 'todo'; });
+      pintaMod(c); cuenta(); setDirty(true);
+    }); });
+    $('ac3MBus').oninput = function () { var q = this.value.toLowerCase().trim(); P.querySelectorAll('.ac3m').forEach(function (c) { c.style.display = !q || c.getAttribute('data-bus').indexOf(q) >= 0 ? '' : 'none'; }); P.querySelectorAll('.grp').forEach(function (g) { var v = false; g.querySelectorAll('.ac3m').forEach(function (c) { if (c.style.display !== 'none') v = true; }); g.style.display = v ? '' : 'none'; }); };
     $('ac3Todos').onclick = function () { S.cat.forEach(function (m) { S.edit[m.clave] = true; }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.add('on'); }); cuenta(); setDirty(true); };
     $('ac3Nada').onclick = function () { S.cat.forEach(function (m) { S.edit[m.clave] = false; }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.remove('on'); }); cuenta(); setDirty(true); };
     $('ac3Copiar').onchange = function () { var o = S.permisos[this.value]; if (!o) return; var uo = null, vo = this.value; S.usuarios.forEach(function (x) { if (x.usuario === vo) uo = x; }); S.cat.forEach(function (m) { S.edit[m.clave] = valP(o, m.clave, uo); }); P.querySelectorAll('.mod').forEach(function (el) { el.classList.toggle('on', !!S.edit[el.getAttribute('data-k')]); }); cuenta(); setDirty(true); toast('Copiado de ' + this.value + ' (aún sin guardar)'); this.value = ''; };
@@ -415,6 +524,9 @@
       S.permisos[u.usuario] = Object.assign({}, mods); S.dirty = false;
       est.innerHTML = '<span style="color:#15803d">✔ Guardado: ' + d.permitidos + ' de ' + d.total + ' módulos para <b>' + esc(u.usuario) + '</b>. Lo verá al volver a iniciar sesión.</span>' +
         (String(u.usuario) === String(yo.usuario).toLowerCase() ? '<br><span style="color:#b45309">Ojo: te cambiaste los permisos a ti mismo.</span>' : '');
+      /* _ACCESOS_POR_MODULO_V1: no bloquea el guardado; solo recuerda los modulos con accesos marcados y sin ingreso */
+      var faltan = []; MODULOS.forEach(function (d) { if (d.libre || mods[d.k] !== false || !(S._tocados && S._tocados[d.k])) return; if (d.h.some(function (k) { return mods[k] === true; })) faltan.push(d.n); });
+      if (faltan.length) est.innerHTML += '<br><span style="color:#b45309">⚠️ Sin «Puede ingresar»: ' + esc(faltan.join(', ')) + '. Sus accesos no tienen efecto hasta darle ingreso.</span>';
       toast('✔ Módulos guardados para ' + (u.nombre || u.usuario));
       pintarLista(); pintarKpis();
       var who = $('ac3Der').querySelector('.who .mt'); if (who) { var r = resumenUsuario(u); who.innerHTML = '<b>' + esc(u.usuario) + '</b> · ' + esc(u.rol || '—') + ' · <span class="tag def">' + r.n + ' de ' + r.tot + ' módulos</span> · ' + (r.hor ? '<span class="tag hor">horario propio</span>' : '<span class="tag gen">horario general</span>'); }

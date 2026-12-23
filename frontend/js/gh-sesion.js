@@ -1,7 +1,10 @@
 /* _GH_SESION_UNICA_V1 (20-dic-2026): una sola sesion entre pestanas del Sistema RR.LL.
    Si Evaluacion ETI o Capacitaciones ETI piden ingresar y otra pestana tiene sesion, ofrece
-   "Continuar como <nombre>" (pase de 90 s, auth/sso emitir, entra por #sso2=). Nunca entra solo.
-   Apagar: localStorage.gh_sesion_compartida = 'off' */
+   "Continuar como <nombre>" (pase de 90 s, auth/sso emitir, entra por #sso2=).
+   _GH_SESION_AUTO_V1 (22-dic-2026, pedido de Joel): ya no pregunta; entra solo con la sesion de la otra pestana.
+   Muestra 1,5 s "Entrando como <nombre>… · Usar otra cuenta" por si se quiere entrar con otro usuario.
+   Mismas reglas: una vez por pestana, nunca con dos usuarios distintos abiertos, solo sesion RR.LL. vigente.
+   Volver a preguntar: localStorage.gh_sesion_auto = 'off' · Apagar todo: localStorage.gh_sesion_compartida = 'off' */
 (function () {
   'use strict';
   if (window.__ghSesionV1) return;
@@ -105,6 +108,42 @@
     };
   }
 
+  /* _GH_SESION_AUTO_V1: franja arriba, entra sola salvo que se pulse "Usar otra cuenta" */
+  function auto(r) {
+    var nom = r.nombre || r.usuario, cancelado = false;
+    var f = document.createElement('div');
+    f.id = 'ghSesionAuto';
+    f.setAttribute('role', 'status');
+    f.setAttribute('style', 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483000;background:#0f172a;color:#fff;border-radius:12px;padding:11px 14px 11px 16px;box-shadow:0 12px 30px rgba(0,0,0,.3);display:flex;align-items:center;gap:12px;font-family:inherit;font-size:14px;max-width:calc(100% - 24px)');
+    f.innerHTML = '<span>\ud83d\udd10 Entrando como <b>' + esc(nom) + '</b>\u2026</span>' +
+      '<button type="button" id="ghSesNo" style="border:1px solid #64748b;background:transparent;color:#e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap">Usar otra cuenta</button>';
+    document.body.appendChild(f);
+    var quitar = function () { try { f.remove(); } catch (e) {} };
+    document.getElementById('ghSesNo').onclick = function () { cancelado = true; quitar(); };
+    setTimeout(function () {
+      if (cancelado) return;
+      f.querySelector('button').disabled = true;
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      var t = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 8000);
+      fetch(SSO, { method: 'POST', signal: ctl ? ctl.signal : undefined, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + r.token }, body: JSON.stringify({ accion: 'emitir', nombre: r.nombre || '' }) })
+        .then(function (x) { return x.json(); })
+        .then(function (j) {
+          clearTimeout(t);
+          if (cancelado) return;
+          if (!j || !j.success || !j.pase) throw new Error('sin pase');
+          location.hash = 'sso2=' + j.pase;
+          location.reload();
+        })
+        .catch(function () {
+          clearTimeout(t);
+          f.querySelector('span').textContent = 'No se pudo continuar la sesi\u00f3n. Ingresa con tu usuario y clave.';
+          f.style.background = '#7f1d1d';
+          setTimeout(quitar, 3000);
+        });
+    }, 1500);
+  }
+  function automatico() { try { return localStorage.getItem('gh_sesion_auto') !== 'off'; } catch (e) { return true; } }
+
   function preguntar() {
     var mod = modulo();
     if (!mod || !enIngreso(mod)) return;
@@ -123,9 +162,9 @@
       var ks = Object.keys(us);
       if (ks.length !== 1) return;                       /* nadie, o dos usuarios distintos: no se ofrece nada */
       if (!enIngreso(mod)) return;                       /* ya entro por otro camino mientras tanto */
-      cuadro(us[ks[0]], mod);
-    }, 900);
+      if (automatico()) auto(us[ks[0]]); else cuadro(us[ks[0]], mod);
+    }, 600);
   }
-  function arrancar() { setTimeout(preguntar, 1500); }   /* deja que el modulo recupere su propia sesion primero */
+  function arrancar() { setTimeout(preguntar, 800); }   /* deja que el modulo recupere su propia sesion primero */
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar); else arrancar();
 })();
