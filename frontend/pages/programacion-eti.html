@@ -95,7 +95,10 @@
   .ev small{display:block;font-weight:600;opacity:.8}
   .ev.cap{background:var(--capbg);border-color:#eab308}.ev.chk{background:var(--chkbg);border-color:#00b050}
   .ev.ref{background:var(--refbg);border-color:#ea580c}.ev.ing{background:var(--ingbg);border-color:#3b82f6}.ev.com{background:var(--combg);border-color:#7c3aed}
-  .ev.ok{opacity:.55;text-decoration:line-through}
+  .ev.ok{opacity:.9}   /* _CAL_CHECKS_V1: antes tachado; ahora el check verde dice que se cumplio */
+  /* _CAL_CHECKS_V1 (22-dic-2026, pedido de Joel): marca de estado en cada programacion del calendario y de la lista */
+  .mk{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;font-size:10px;font-weight:900;line-height:1;margin-right:4px;vertical-align:-3px;color:#fff;flex:none}
+  .mk-ok{background:#16a34a}.mk-tarde{background:#dc2626}.mk-venc{background:#dc2626}.mk-proc{background:#f59e0b;color:#422006}
   .ferlbl{font-size:11px;font-weight:800;color:#475569;background:#e2e8f0;border-radius:4px;padding:2px 5px;text-align:center}
   /* Cronograma anual (formato PRG-SC-GH-05) */
   .crono{margin-bottom:26px;page-break-after:always}
@@ -274,8 +277,11 @@
         <span><i class="sw t-ref"></i>Reforzamiento</span>
         <span><i class="sw t-ing"></i>Ingresos masivos</span>
         <span><i class="sw t-com"></i>Comunicado</span>
-        <span title="Check List ejecutado: ninguna ruta bajo 70 % en ningún tema">✅ sin observación</span>
-        <span title="Check List ejecutado con rutas/temas bajo 70 %: hay que reforzar">⚠️ con reforzamiento</span>
+        <span><span class="mk mk-ok">✔</span>Cumplida</span>
+        <span><span class="mk mk-proc">✔</span>En proceso</span>
+        <span><span class="mk mk-tarde">✔</span>Ejecutada con retraso</span>
+        <span><span class="mk mk-venc">✖</span>Vencida (no se ejecutó)</span>
+        <span title="Check List ejecutado con rutas/temas bajo 70 %: hay que reforzar">⚠️ Check List con reforzamiento</span>
         <span><i class="sw t-fer"></i>Feriado</span>
       </div>
       <h2 style="margin-top:14px">⏰ Horarios</h2>
@@ -453,6 +459,19 @@ function estadoDe(p){
   if(f[f.length-1]>=h)return {k:'hoy',t:'En curso / hoy',c:'b-hoy'};
   return {k:'venc',t:'Vencida',c:'b-venc'};
 }
+
+/* _CAL_CHECKS_V1 (22-dic-2026, pedido de Joel): marca de estado para el calendario y la lista.
+   ✔ verde = cumplida a tiempo · ✔ rojo = ejecutada con retraso (cierreRango.tipo 'tardio') · ✖ rojo = vencida, no se ejecuto ·
+   ✔ ambar = en proceso (hoy esta dentro de su rango de fechas) · sin marca = programada, aun no empieza.
+   Usa el mismo estado que ya calcula la pagina (estadoDe) y el cierre que calcula la base cada 10 min (cierreRango). */
+function marcaDe(p){
+  const e=estadoDe(p);
+  if(e.k==='ok')return (p.cierreRango&&p.cierreRango.tipo==='tardio')?{c:'mk-tarde',s:'✔',t:'Ejecutada con retraso'}:{c:'mk-ok',s:'✔',t:'Cumplida'};
+  if(e.k==='hoy')return {c:'mk-proc',s:'✔',t:'En proceso (dentro de su rango de fechas)'};
+  if(e.k==='venc')return {c:'mk-venc',s:'✖',t:'Vencida: no se ejecutó'};
+  return null;
+}
+const marcaHtml=p=>{const m=marcaDe(p);return m?`<span class="mk ${m.c}" title="${m.t}" aria-label="${m.t}">${m.s}</span>`:'';};
 
 /* ── Estado ── */
 let PROGS=[], SUPS=[], CUENTAS=null, PLAN={}, sel=[];
@@ -684,7 +703,7 @@ function renderMes(){
       +(fer?'<div class="ferlbl">Feriado</div>':'')
       +(!out&&!fer?fantasmasDe(s,d):'')   /* _PROGETI_V2: proyectado sin fecha */
       +evs.map(x=>{const t=tipoDe(x.p.tema),e=estadoDe(x.p);
-        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+(x.p.asunto?' ('+x.p.asunto+')':'')+' · '+x.p.sector+' · '+x.p.supervisor+((r=>r?(r.ok?' · ✅ Finalizado sin observación':' · ⚠️ Reforzamiento: '+r.obs.map(chkObsTxt).join(' | ')):'')(chkRes(x.p))))}">${(r=>r?(r.ok?'✅ ':'⚠️ '):'')(chkRes(x.p))}${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
+        return `<div class="ev ${t.c} ${e.k==='ok'?'ok':''}" data-id="${x.p.id}" title="${esc(t.t+(x.p.asunto?' ('+x.p.asunto+')':'')+' · '+x.p.sector+' · '+x.p.supervisor+' · '+((m=>m?m.t:'Programada')(marcaDe(x.p)))+((r=>r?(r.ok?' · Finalizado sin observación':' · ⚠️ Reforzamiento: '+r.obs.map(chkObsTxt).join(' | ')):'')(chkRes(x.p))))}">${marcaHtml(x.p)}${(r=>r&&!r.ok?'⚠️ ':'')(chkRes(x.p))}${esc(colLbl(normSect(x.p.sector)))}${x.tot>1?` (${x.n}/${x.tot})`:''}<small>${esc(t.t)}${x.p.turno?' · T'+x.p.turno:''}${x.p.supervisor?' · '+esc(String(x.p.supervisor).split(' ').slice(0,2).join(' ')):''}</small></div>`;}).join('')
       +(!out&&!fer?`<button type="button" class="add noprint" data-add="${s}" title="Programar en este día">+</button>`:'')
       +'</div>';
   }
@@ -701,7 +720,7 @@ function renderLista(){
      return `<tr><td>${f.map(dmy).join('<br>')}</td><td>${esc(empresaDe(p.sector)||'—')}<br><b>${esc(colLbl(normSect(p.sector)))}</b></td>
        <td>${esc(p.supervisor)}${en.cap===false?'<br><small style="color:#b45309">⚠️ sin cuenta enlazada</small>':''}</td>
        <td><i class="sw t-${t.c}"></i>${esc(t.t)}${p.asunto?'<br><small>'+esc(p.asunto)+'</small>':''}</td><td>${p.turno?'T'+p.turno:'—'}</td>
-       <td><span class="bdg ${e.c}">${e.t}</span>${p.vecesReprogramada?`<br><small>🔄 x${p.vecesReprogramada}</small>`:''}</td>
+       <td>${marcaHtml(p)}${(m=>m&&m.c==='mk-tarde'?'<span class="bdg b-venc">'+m.t+'</span>':'<span class="bdg '+e.c+'">'+e.t+'</span>')(marcaDe(p))}${p.vecesReprogramada?`<br><small>🔄 x${p.vecesReprogramada}</small>`:''}</td>
        <td><small>${p.origen==='SISTEMA_RRLL'?'Sistema RR.LL.':'Capacitaciones ETI'}</small></td>
        <td><button class="btn bs" style="padding:4px 8px" data-id="${p.id}">Ver</button></td></tr>`;}).join('');
 }
