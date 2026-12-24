@@ -1173,7 +1173,7 @@ async function filtrarEstadisticasDash() {
     try { await cargarHistorialCompleto(); } catch(e) { console.warn('historial filtro:', e); }
   }
   // Si hay año seleccionado y hay historial cargado, usarlo
-  let datos = CACHE.historialAtenciones || CACHE.atenciones || [];
+  let datos = _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []);   /* _AT_AMBAS_BS_V1 */
   if ((USER.rol || '').toLowerCase() === 'supervisor') {
     const _nm  = String(USER.nombre  || '').toLowerCase();
     const _usr = String(USER.usuario || '').toLowerCase();

@@ -580,7 +580,7 @@ function renderEstadisticasAdmin(data) {
       const f = new Date(String(r[campo]||'').substring(0,10));
       return f.getMonth()+1 === mesActual && f.getFullYear() === anioActual;
     });
-    const atMes  = _delMes(CACHE.atenciones, 'fecha_atencion');
+    const atMes  = _delMes(_atMiArea(CACHE.atenciones), 'fecha_atencion');   /* _AT_AMBAS_BS_V1 */
     const visMes = _delMes(CACHE.visitas,    'fecha_reg');
     const casMes = _delMes(CACHE.casos,      'fecha_reporte');
     const dat = (arr, emp) => arr.filter(r => String(r.empresa||'').toUpperCase() === emp).length;
@@ -3874,7 +3874,7 @@ function _getPorMes() {
   if (!_isAdminPM && CACHE.stats && CACHE.stats.porMes) return CACHE.stats.porMes;
   const porMes = {};
   const toFS = fa => String(fa||'').substring(0, 10).replace(/T.*/, '');
-  (CACHE.historialAtenciones || CACHE.atenciones || []).forEach(a => {
+  _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []).forEach(   /* _AT_AMBAS_BS_V1 */a => {
     const m = toFS(a.fecha_atencion).slice(0, 7);
     if (m) porMes[m] = (porMes[m] || 0) + 1;
   });
@@ -4061,7 +4061,7 @@ async function cargarStats() {
     const _supNm  = String(USER.nombre  || '').toLowerCase();
     const _supUsr = String(USER.usuario || '').toLowerCase();
     const _filtSup = arr => _esSup ? arr.filter(a => { const sv = String(a.supervisor||'').toLowerCase(); return sv === _supNm || sv === _supUsr; }) : arr;
-    const ats = _filtSup(CACHE.historialAtenciones || CACHE.atenciones || []);
+    const ats = _filtSup(_atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []));   /* _AT_AMBAS_BS_V1 */
 
     if (ats.length > 0) {
       // BUG 2a+2b: calcular hoy siempre desde datos locales (evita valor stale del preload)
@@ -4111,7 +4111,7 @@ async function cargarStats() {
   } catch(e){ console.error('cargarStats excepción:', e); }
 }
 function dibujar(s) {
-  let datosParaGraficar = CACHE.historialAtenciones || CACHE.atenciones || [];
+  let datosParaGraficar = _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []);   /* _AT_AMBAS_BS_V1 */
   if ((USER.rol || '').toLowerCase() === 'supervisor') {
     const _nm  = String(USER.nombre  || '').toLowerCase();
     const _usr = String(USER.usuario || '').toLowerCase();
@@ -4293,8 +4293,11 @@ async function cargarAtenciones(historial=false) {
    · Se piden 2 min de margen hacia atras (lo repetido se fusiona sin duplicar).
    ═══════════════════════════════════════════════════════════════════════════ */
 var _atCur = { t: null, en: 0 };
+/* _AT_AMBAS_BS_V1 (24-dic-2026): para estadisticas y graficos, sin las atenciones de RR.LL. que un admin de Bienestar ve solo en la lista de Atenciones.
+   Las demas atenciones no traen area_registro: pasan igual que siempre. */
+function _atMiArea(l) { return Array.isArray(l) ? l.filter(function (a) { return !a || a.area_registro !== 'RRLL'; }) : l; }
 function _atCambiosPedir(desdeIso, extra, lim) {
-  var u = AZURE_FN_BASE + '/atenciones?limit=' + (lim || 1000) + '&page=1&cambiosDesde=' + encodeURIComponent(desdeIso) + (extra || '');
+  var u = AZURE_FN_BASE + '/atenciones?limit=' + (lim || 1000) + '&page=1&cambiosDesde=' + encodeURIComponent(desdeIso) + (extra || '') + (window._rlAtAmbasBs ? '&ambas_areas=1' : '');   /* _AT_AMBAS_BS_V1 */
   try { if (typeof AZURE_FN_KEY_ATLIST !== 'undefined' && AZURE_FN_KEY_ATLIST) u += '&code=' + encodeURIComponent(AZURE_FN_KEY_ATLIST); } catch (e) {}
   var c = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   var t = setTimeout(function () { try { c && c.abort(); } catch (e) {} }, 15000);
@@ -4438,7 +4441,8 @@ function renderAt(lista) {
   setTimeout(() => {
     tb.innerHTML=lista.map(a=>{
       const esDueno = a.supervisor===(USER.nombre||USER.usuario) || a.supervisor===USER.usuario;
-      const puedeMod = !esSup || esDueno;
+      const _otraAr = a.area_registro === 'RRLL';   /* _AT_AMBAS_BS_V1: atencion de RR.LL. que ve un admin de Bienestar: solo lectura */
+      const puedeMod = (!esSup || esDueno) && !_otraAr;
       return `<tr>
         <td>${a.nro||''}</td>
         <td>${fmtF(a.fecha_atencion)}</td>
@@ -4447,7 +4451,7 @@ function renderAt(lista) {
         <td><strong>${a.dni||''}</strong></td>
         <td>${escH(a.nombre)}</td>
         <td>${a.celular||''}</td>
-        <td><span class="bg ${empC(a.empresa)}">${a.empresa||''}</span></td>
+        <td><span class="bg ${empC(a.empresa)}">${a.empresa||''}</span>${_otraAr ? ' <span style="background:#dbeafe;color:#1e3a8a;border-radius:5px;padding:1px 6px;font-size:10.5px;font-weight:700" title="Atención registrada por RR.LL. (solo lectura)">RR.LL.</span>' : ''}</td>
         <td>${a.fundo||''}</td><td>${a.ruta||''}</td><td>${a.codigo||''}</td>
         <td>${a.detalle_documento||''}</td>
         <td>${a.tipo_licencia||''}</td>
@@ -4464,7 +4468,7 @@ function renderAt(lista) {
           ${puedeMod?`<button class="btn-a be" onclick="editarAt('${a.nro}')">✏️</button>`:''}
           ${(puedeMod&&a.id&&window._remitirBoton)?window._remitirBoton(a):''}   <!-- _KPI_A2_V1: Remitido a (area + fecha/hora) -->
           ${(String(a.estado||'').toUpperCase()==='EN PROCESO'&&String(a.celular||'').replace(/\D/g,'').length>=9)?`<button class="btn-a" style="background:#25d366;color:#fff;border-color:#25d366" title="Enviar recordatorio por WhatsApp" onclick="recordarWhatsApp('${a.nro}')">📲</button>`:''}
-          <button class="btn-a bd" onclick="eliminarAt('${a.nro}')" title="Eliminar este registro">🗑️</button>
+          ${_otraAr ? '' : `<button class="btn-a bd" onclick="eliminarAt('${a.nro}')" title="Eliminar este registro">🗑️</button>`}
         </td>
       </tr>`;
     }).join('');
@@ -5649,7 +5653,7 @@ async function generarCorreo() {
     }
 
     // ── Intentar desde caché primero ──
-    let historial = CACHE.historialAtenciones || CACHE.atenciones || [];
+    let historial = _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []);   /* _AT_AMBAS_BS_V1 */
     /* _REPORTE_RANGO_V1 (20-oct-2026): la memoria de la pantalla solo guarda los ultimos dias (REFRESCO_AT_V1),
        asi que un rango anterior salia "No se encontraron atenciones" y Google tardaba minutos. Si la memoria no
        cubre la fecha inicio, se traen las atenciones del rango desde Azure (/atenciones?desde&hasta, solo lectura).
@@ -8884,7 +8888,7 @@ async function filtrarEstadisticasDash() {
     try { await cargarHistorialCompleto(); } catch(e) { console.warn('historial filtro:', e); }
   }
   // Si hay año seleccionado y hay historial cargado, usarlo
-  let datos = CACHE.historialAtenciones || CACHE.atenciones || [];
+  let datos = _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []);   /* _AT_AMBAS_BS_V1 */
   if ((USER.rol || '').toLowerCase() === 'supervisor') {
     const _nm  = String(USER.nombre  || '').toLowerCase();
     const _usr = String(USER.usuario || '').toLowerCase();

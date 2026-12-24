@@ -3059,6 +3059,43 @@ with sync_playwright() as pw:
     ok('Atenciones, supervisor de Bienestar: sin el botón (ni siquiera pregunta el área)', r == 'false|false|0|', r)
     r = pa.evaluate(AAB, {'u': 'bsadm', 'rol': 'administrador', 'area': ''})
     ok('Atenciones: si el servidor no informa el área, el admin queda como antes (sin botón)', r == 'false|false|0|', r)
+    # 24-dic (2): la LISTA de Mis Atenciones del admin de Bienestar trae las dos areas; el panel (graficos/cifras) las deja fuera
+    LIS = """async (q) => { const f0 = window.fetch, u0 = USER, urls = []; const H = hoy();
+      window.fetch = async (url, op) => { url = String(url); if (!/\\/atenciones\\?/.test(url)) return f0(url, op); urls.push(url);
+        let body;
+        if (url.indexOf('con_area=1') >= 0) body = Object.assign({ success: true, data: [], total: 0 }, q.area ? { area_vista: q.area } : {});
+        else if (url.indexOf('cambiosDesde=') >= 0) body = { success: true, total: 0, data: [], ahora: new Date().toISOString() };
+        else { const amb = url.indexOf('ambas_areas=1') >= 0;
+          const d = [{ id: 11, nro: 911, fecha_atencion: H, dni: '41000001', nombre: 'BIEN UNO', supervisor: 'MURIEL MECHATO', estado: 'EN PROCESO', empresa: 'RAPEL' }];
+          if (amb) { d[0].area_registro = 'BIENESTAR'; d.push({ id: 12, nro: 912, fecha_atencion: H, dni: '41000002', nombre: 'RL DOS', supervisor: 'SUP RL', estado: 'EN PROCESO', empresa: 'RAPEL', area_registro: 'RRLL' },
+            { id: 13, nro: 913, fecha_atencion: H, dni: '41000003', nombre: 'RL TRES', supervisor: 'SUP RL', estado: 'FINALIZADO', empresa: 'VERFRUT', area_registro: 'RRLL' }); }
+          body = { success: true, total: d.length, data: d }; }
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      const c0 = CACHE.atenciones;
+      try { USER = Object.assign({}, u0, { usuario: q.u, rol: q.rol }); window._rlAtAmbas._reset(); await window._rlAtAmbas.revisar();
+        if (typeof window._azLimpiarCache === 'function') window._azLimpiarCache(); CACHE.atenciones = null;
+        await cargarAtenciones(); await new Promise(z => setTimeout(z, 600));
+        const trs = Array.from(document.querySelectorAll('#tbAt tr'));
+        const fila = (dni) => trs.find(t => t.innerText.indexOf(dni) >= 0);
+        const rl = fila('41000002'), bs = fila('41000001');
+        return [window._rlAtAmbasBs === true, trs.length, urls.some(x => x.indexOf('desde=') >= 0 && x.indexOf('ambas_areas=1') >= 0),
+          rl ? (rl.innerText.indexOf('RR.LL.') >= 0) + '/' + rl.querySelectorAll('button[onclick*="editarAt"],button[onclick*="eliminarAt"]').length : '-',
+          bs ? bs.querySelectorAll('button[onclick*="editarAt"],button[onclick*="eliminarAt"]').length : '-',
+          _atMiArea(CACHE.atenciones).length].join('|');
+      } finally { window.fetch = f0; USER = u0; window._rlAtAmbas._reset(); if (typeof window._azLimpiarCache === 'function') window._azLimpiarCache(); CACHE.atenciones = c0;
+        const b = document.getElementById('btnAtAmbasBs'); if (b) b.remove(); } }"""
+    pa.evaluate("() => ir('atenciones')"); pa.wait_for_timeout(1200)
+    r = pa.evaluate(LIS, {'u': 'bsadm', 'rol': 'administrador', 'area': 'BIENESTAR'})
+    ok('Mis Atenciones, admin de Bienestar: la lista trae las dos areas (3 de hoy: 1 Bienestar + 2 RR.LL., pide ambas_areas=1)', r.split('|')[:3] == ['true', '3', 'true'], r)
+    ok('Mis Atenciones, admin de Bienestar: las de RR.LL. salen con etiqueta "RR.LL." y sin editar ni eliminar; las de Bienestar se pueden editar y eliminar', r.split('|')[3:5] == ['true/0', '2'], r)
+    ok('Mis Atenciones, admin de Bienestar: para graficos y cifras del panel solo cuentan las de Bienestar (1 de 3)', r.split('|')[5] == '1', r)
+    r = pa.evaluate(LIS, {'u': 'rladm', 'rol': 'administrador', 'area': 'RRLL'})
+    ok('Mis Atenciones, admin de RR.LL.: sin cambios (no pide ambas areas, 1 fila, sin etiquetas)', r.split('|')[:3] == ['false', '1', 'false'] and r.split('|')[5] == '1', r)
+    _src = (RAIZ / 'frontend/js/dashboard/04-nucleo-dashboard.js').read_text(encoding='utf-8')
+    _par = ''.join((RAIZ / ('frontend/js/dashboard/04-nucleo-p%d.js' % k)).read_text(encoding='utf-8').split('\n', 1)[1] for k in range(1, 6))
+    _usos = ["_delMes(_atMiArea(CACHE.atenciones)", "_atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []).forEach(", "_filtSup(_atMiArea(CACHE.historialAtenciones",
+             "let datosParaGraficar = _atMiArea(", "let datos = _atMiArea(", "let historial = _atMiArea("]
+    ok('Panel: los 6 calculos de graficos y cifras usan _atMiArea, en el archivo unico y en las 5 partes (que siguen siendo identicas)', all(_src.count(u) == 1 for u in _usos) and _par == _src, str([_src.count(u) for u in _usos]) + ' partes==unico:' + str(_par == _src))
     ok('Atenciones RL + Bienestar: sin errores de JavaScript', not erra, '; '.join(erra[:3]))
     pa.close()
 

@@ -52,6 +52,7 @@ function _azUrl(params, pagina) {
   if (params.fechaDesde) u += '&desde='      + encodeURIComponent(params.fechaDesde);
   if (params.fechaHasta) u += '&hasta='      + encodeURIComponent(params.fechaHasta);
   if (params.supervisor) u += '&supervisor=' + encodeURIComponent(params.supervisor);
+  if (params.ambas)      u += '&ambas_areas=1';   /* _AT_AMBAS_BS_V1: admin de Bienestar, lista de Atenciones con RR.LL. */
   return u;
 }
 
@@ -116,6 +117,7 @@ async function _azAtencionesRango(desde) {
 async function _azRangoPedir(desde) {
   var t0 = Date.now();
   var params = { fechaDesde: desde };
+  if (window._rlAtAmbasBs) params.ambas = 1;   /* _AT_AMBAS_BS_V1 */
 
   var j = await _azFetch(_azUrl(params, 1));
   if (!j || !j.success) return null;

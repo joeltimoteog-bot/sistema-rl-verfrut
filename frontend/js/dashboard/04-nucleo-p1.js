@@ -581,7 +581,7 @@ function renderEstadisticasAdmin(data) {
       const f = new Date(String(r[campo]||'').substring(0,10));
       return f.getMonth()+1 === mesActual && f.getFullYear() === anioActual;
     });
-    const atMes  = _delMes(CACHE.atenciones, 'fecha_atencion');
+    const atMes  = _delMes(_atMiArea(CACHE.atenciones), 'fecha_atencion');   /* _AT_AMBAS_BS_V1 */
     const visMes = _delMes(CACHE.visitas,    'fecha_reg');
     const casMes = _delMes(CACHE.casos,      'fecha_reporte');
     const dat = (arr, emp) => arr.filter(r => String(r.empresa||'').toUpperCase() === emp).length;

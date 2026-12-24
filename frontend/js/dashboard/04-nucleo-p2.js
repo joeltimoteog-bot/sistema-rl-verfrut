@@ -1639,7 +1639,7 @@ function _getPorMes() {
   if (!_isAdminPM && CACHE.stats && CACHE.stats.porMes) return CACHE.stats.porMes;
   const porMes = {};
   const toFS = fa => String(fa||'').substring(0, 10).replace(/T.*/, '');
-  (CACHE.historialAtenciones || CACHE.atenciones || []).forEach(a => {
+  _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []).forEach(   /* _AT_AMBAS_BS_V1 */a => {
     const m = toFS(a.fecha_atencion).slice(0, 7);
     if (m) porMes[m] = (porMes[m] || 0) + 1;
   });
@@ -1826,7 +1826,7 @@ async function cargarStats() {
     const _supNm  = String(USER.nombre  || '').toLowerCase();
     const _supUsr = String(USER.usuario || '').toLowerCase();
     const _filtSup = arr => _esSup ? arr.filter(a => { const sv = String(a.supervisor||'').toLowerCase(); return sv === _supNm || sv === _supUsr; }) : arr;
-    const ats = _filtSup(CACHE.historialAtenciones || CACHE.atenciones || []);
+    const ats = _filtSup(_atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []));   /* _AT_AMBAS_BS_V1 */
 
     if (ats.length > 0) {
       // BUG 2a+2b: calcular hoy siempre desde datos locales (evita valor stale del preload)
@@ -1876,7 +1876,7 @@ async function cargarStats() {
   } catch(e){ console.error('cargarStats excepción:', e); }
 }
 function dibujar(s) {
-  let datosParaGraficar = CACHE.historialAtenciones || CACHE.atenciones || [];
+  let datosParaGraficar = _atMiArea(CACHE.historialAtenciones || CACHE.atenciones || []);   /* _AT_AMBAS_BS_V1 */
   if ((USER.rol || '').toLowerCase() === 'supervisor') {
     const _nm  = String(USER.nombre  || '').toLowerCase();
     const _usr = String(USER.usuario || '').toLowerCase();

@@ -6,6 +6,8 @@
    memoria del panel). La sede (Piura/Olmos) la aplica el servidor igual que siempre.
    · Quien lo ve: rol administrador cuya area es Bienestar (lo dice el servidor con con_area=1). Nadie mas.
    · Servidor: /atenciones con ambas_areas=1 (solo da ambas areas a ese usuario; marca cada fila con su area).
+   · 24-dic (2): ademas, la LISTA de Mis Atenciones de ese usuario trae las dos areas (window._rlAtAmbasBs): las de RR.LL. salen con la
+     etiqueta "RR.LL." y sin editar ni eliminar. Los graficos y cifras del panel las dejan fuera (_atMiArea en el nucleo).
    No guarda ni cambia nada. Apagar en un navegador: localStorage.rl_at_ambas_bs = 'off' · servidor: AT_AMBAS_BS=off
    ═════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -20,7 +22,10 @@
   var dmy = function (s) { s = String(s || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : s; };
   var N = function (s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
   var base = function () { return (typeof AZURE_FN_BASE !== 'undefined' && AZURE_FN_BASE) ? AZURE_FN_BASE : 'https://rl-fn-verfrut.azurewebsites.net/api'; };
-  function yo() { try { return (typeof USER !== 'undefined' && USER) ? USER : null; } catch (e) { return null; } }
+  function yo() {
+    try { if (typeof USER !== 'undefined' && USER && USER.usuario) return USER; } catch (e) {}
+    try { var u = JSON.parse(sessionStorage.getItem('user') || 'null'); return u && u.usuario ? u : null; } catch (e) { return null; }
+  }
   function rolAdmin() { var u = yo(); return !!(u && ROLES.indexOf(String(u.rol || '').trim().toLowerCase()) >= 0); }
 
   /* area del usuario: la dice el servidor (con_area=1). Se guarda en la sesion por usuario. */
@@ -41,6 +46,27 @@
     return _pidiendo;
   }
   function puede() { return rolAdmin() && (_area || areaGuardada()) === 'BIENESTAR'; }
+  /* la lista de Mis Atenciones trae las dos areas. Si se activa con la lista ya cargada (primer ingreso), se recarga. */
+  function marcar() {
+    var antes = window._rlAtAmbasBs === true, ahora = puede();
+    window._rlAtAmbasBs = ahora;
+    if (ahora && !antes) {
+      try { if (typeof window._azLimpiarCache === 'function') window._azLimpiarCache(); } catch (e) {}
+      recargarLista();
+      setTimeout(recargarLista, 5000);   // por si una carga sin las dos areas estaba en camino
+    }
+  }
+  function recargarLista() {
+    try {
+      if (window._rlAtAmbasBs !== true) return;
+      if (typeof CACHE !== 'undefined' && CACHE && Array.isArray(CACHE.atenciones) && CACHE.atenciones.length && !CACHE.atenciones.some(function (a) { return a && a.area_registro; })) {
+        try { if (typeof window._azLimpiarCache === 'function') window._azLimpiarCache(); } catch (e) {}
+        CACHE.atenciones = null;
+        var sec = document.getElementById('sec-atenciones');
+        if (sec && sec.offsetParent !== null && typeof cargarAtenciones === 'function') cargarAtenciones();
+      }
+    } catch (e) {}
+  }
 
   async function pagina(d, h, pag) {
     var u = base() + '/atenciones?limit=1000&page=' + pag + '&desde=' + encodeURIComponent(d) + '&hasta=' + encodeURIComponent(h) + '&ambas_areas=1';
@@ -134,12 +160,13 @@
     } catch (e) {}
   }
   function revisar() {
-    if (!rolAdmin()) { poner(); return Promise.resolve(false); }
-    if (_area || areaGuardada()) { poner(); return Promise.resolve(puede()); }
-    return pedirArea().then(function () { poner(); return puede(); });
+    if (!rolAdmin()) { marcar(); poner(); return Promise.resolve(false); }
+    if (_area || areaGuardada()) { marcar(); poner(); return Promise.resolve(puede()); }
+    return pedirArea().then(function () { marcar(); poner(); return puede(); });
   }
+  marcar();   // con el area ya guardada en esta sesion, la lista sale con las dos areas desde la primera carga
   var n = 0, t = setInterval(function () { if (yo() && yo().usuario) { revisar(); clearInterval(t); } else if (++n > 40) clearInterval(t); }, 1500);
   setInterval(poner, 3000);   // la seccion puede redibujarse
-  window._rlAtAmbas = { revisar: revisar, abrir: abrir, consultar: consultar, _reset: function () { _area = null; try { sessionStorage.removeItem('rl_area_vista'); } catch (e) {} } };
+  window._rlAtAmbas = { revisar: revisar, abrir: abrir, consultar: consultar, _reset: function () { _area = null; window._rlAtAmbasBs = false; try { sessionStorage.removeItem('rl_area_vista'); } catch (e) {} } };
   console.log('[_AT_AMBAS_BS_V1] listo');
 })();
