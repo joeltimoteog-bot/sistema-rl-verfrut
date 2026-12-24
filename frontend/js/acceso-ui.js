@@ -23,7 +23,7 @@
   var DIAS = [['1', 'Lun'], ['2', 'Mar'], ['3', 'Mié'], ['4', 'Jue'], ['5', 'Vie'], ['6', 'Sáb'], ['7', 'Dom']];
   var GEN_INI = '05:30', GEN_FIN = '17:00';
   var GRUPOS = [
-    { n: 'Principal', ic: '🏠', c: ['mod_dashboard', 'navAt', 'at_nueva', 'at_editar', 'at_eliminar', 'at_exportar', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navMisEstadisticas'] },
+    { n: 'Principal', ic: '🏠', c: ['mod_dashboard', 'navAt', 'at_nueva', 'at_editar', 'at_eliminar', 'at_exportar', 'at_comparar', 'at_subsidio_todos', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navMisEstadisticas'] },
     { n: 'Operación RR.LL.', ic: '🗂️', c: ['navCorreo', 'navVisitas', 'vi_nueva', 'vi_editar', 'vi_eliminar', 'vi_exportar', 'navCasos', 'cs_nuevo', 'cs_editar', 'cs_eliminar', 'cs_exportar', 'cs_indicadores', 'navFusiones', 'fu_nueva', 'fu_editar', 'fu_exportar', 'mod_capacitaciones', 'cap_nueva', 'cap_anterior', 'cap_excel', 'cap_registros', 'cap_editar', 'cap_eliminar', 'cap_exportar', 'cap_listas', 'cap_informes', 'navMantenimiento', 'mt_nueva', 'mt_mis', 'mt_admin', 'mt_ficha', 'navSolicitudes', 'so_edicion', 'navHoras', 'hr_registrar', 'hr_individual', 'hr_general', 'hr_aprobaciones', 'hr_usuarios', 'hr_config', 'navAlmuerzos', 'al_programacion', 'al_editar', 'al_agregar', 'al_eliminar', 'al_indicadores', 'al_correo', 'navInventario', 'inv_recepcion', 'inv_armar', 'inv_entrega', 'inv_reporte', 'inv_cierre', 'inv_config', 'inv_actividad', 'inv_merma', 'navPreaviso', 'pv_nuevo', 'pv_registros', 'pv_desenlace', 'pv_apelacion', 'navCeses', 'ce_consultar', 'ce_exportar', 'ce_programar_tab', 'ce_programado', 'ce_retornos', 'ce_ruta', 'ce_modificar', 'ce_eliminar', 'ce_comparativo', 'ce_estadisticas', 'ce_firmas', 'ces_programar', 'navCalcRemu', 'navBienestar'] },
     { n: 'Análisis y gerencia', ic: '📈', c: ['navRes', 'navEstadisticas', 'navKpis', 'navEval360', 'e3_nueva', 'e3_eliminar', 'e3_informe', 'e3_exportar', 'navEquipo', 'equipo_correo'] },
     { n: 'Sistema ETI', ic: '🎓', c: ['navProgEti', 'navAppEti', 'eti_acceso', 'etiv_dashboard', 'etiv_programacion', 'etiv_registro', 'etiv_tabla', 'etiv_ranking', 'etiv_estadisticas', 'etiv_usuarios', 'etiv_mipanel'] },
@@ -36,7 +36,7 @@
      a = area, k = casilla de ingreso, h = sus accesos, libre = sus casillas dan acceso por si solas (no se avisa). */
   var MODULOS = [
     { a: 'Principal', n: 'Mi Dashboard', ic: '🏠', k: 'mod_dashboard', h: [] },
-    { a: 'Principal', n: 'Mis Atenciones', ic: '📋', k: 'navAt', h: ['at_nueva', 'at_editar', 'at_eliminar', 'at_exportar'] },
+    { a: 'Principal', n: 'Mis Atenciones', ic: '📋', k: 'navAt', h: ['at_nueva', 'at_editar', 'at_eliminar', 'at_exportar', 'at_comparar', 'at_subsidio_todos'] },
     { a: 'Principal', n: 'Trabajadores', ic: '👷', k: 'mod_trabajadores', h: [] },
     { a: 'Principal', n: 'Consulta', ic: '🔎', k: 'mod_consulta', h: [] },
     { a: 'Principal', n: 'Consulta masiva', ic: '📑', k: 'mod_consulta-masiva', h: [] },
@@ -134,6 +134,8 @@
      ['hr_aprobaciones', 'Horas: Aprobaciones (solo quita)', '✅'], ['hr_usuarios', 'Horas: Por Usuario (solo quita)', '👥'], ['hr_config', 'Horas: Config (motivos y horarios) (solo quita)', '⚙️'],
      ['pv_nuevo', 'Preavisos: Nuevo preaviso (solo quita)', '➕'], ['pv_registros', 'Preavisos: Registros (ver la lista) (solo quita)', '📋'], ['pv_desenlace', 'Preavisos: Desenlace (solo quita)', '⚖️'], ['pv_apelacion', 'Preavisos: Apelación (solo quita)', '📨'],
      ['at_nueva', 'Atenciones: Nueva atención (solo quita)', '➕'], ['at_editar', 'Atenciones: Editar (solo quita)', '✏️'], ['at_eliminar', 'Atenciones: Eliminar (solo quita)', '🗑️'], ['at_exportar', 'Atenciones: Excel y Excel por fechas (solo quita)', '📥'],
+     /* _AT_COMPARAR_V1 · _SUBSIDIO_PANEL_V1 (23-dic-2026): DAN acceso (sin casilla guardada en SI no se ven) */
+     ['at_comparar', 'Atenciones: Comparar con el archivo de Bienestar (solo a quien se marque)', '🔍'], ['at_subsidio_todos', 'Atenciones: Alertas de subsidio de todos los trabajadores (solo a quien se marque; para administradores)', '🏥'],
      ['cs_nuevo', 'Casos: Nuevo caso (solo quita)', '➕'], ['cs_editar', 'Casos: Editar / concluir (solo quita)', '✏️'], ['cs_eliminar', 'Casos: Eliminar (solo quita)', '🗑️'], ['cs_exportar', 'Casos: Exportar Excel (solo quita)', '📥'], ['cs_indicadores', 'Casos: Indicadores de cumplimiento (solo quita)', '📊'],
      ['vi_nueva', 'Visitas: Nueva visita (solo quita)', '➕'], ['vi_editar', 'Visitas: Editar (solo quita)', '✏️'], ['vi_eliminar', 'Visitas: Eliminar (solo quita)', '🗑️'], ['vi_exportar', 'Visitas: Exportar Excel (solo quita)', '📥'],
      ['al_programacion', 'Almuerzos: Programación (ver la lista) (solo quita)', '📋'], ['al_editar', 'Almuerzos: Editar la programación (solo quita)', '✏️'], ['al_agregar', 'Almuerzos: Agregar colaborador (solo quita)', '➕'], ['al_eliminar', 'Almuerzos: Dar de baja colaborador (cese / renuncia) (solo quita)', '🗑️'], ['al_indicadores', 'Almuerzos: Indicadores (solo a quien se marque)', '📊'], ['al_correo', 'Almuerzos: Enviar resumen por correo (solo quita)', '📧'],   /* _INV_ACTIVIDAD_V1 (12-dic-2026) */

@@ -412,10 +412,10 @@ h3{font-size:16px !important}
           <table><thead><tr>
             <th>N°</th><th>Fecha</th><th>H.Inicio</th><th>H.Fin</th><th>DNI</th><th>Trabajador</th>
             <th>Celular</th><th>Empresa</th><th>Fundo</th><th>Ruta</th><th>Código</th><th>Documento</th><th>Tipo Licencia</th>
-            <th>F.Inicio Doc</th><th>F.Fin Doc</th><th>Días</th><th>Estado</th>
+            <th>F.Inicio Doc</th><th>F.Fin Doc</th><th>Días</th><th title="Alerta de subsidio EsSalud que vio quien registró">Subsidio</th><th>Estado</th>
             <th>N° Licencia</th><th>Parentesco</th>
             <th>Observación</th><th>Acciones</th>
-          </tr></thead><tbody id="tbAt"><tr><td colspan="21" class="empty">⏳ Cargando...</td></tr></tbody></table>
+          </tr></thead><tbody id="tbAt"><tr><td colspan="22" class="empty">⏳ Cargando...</td></tr></tbody></table>
         </div>
       </div>
     </div>
@@ -1332,7 +1332,7 @@ h3{font-size:16px !important}
 <!-- MODAL FUSIÓN DE BUSES -->
 
 
-<script src="../js/dashboard/04-nucleo-dashboard.js?v=25"></script>
+<script src="../js/dashboard/04-nucleo-dashboard.js?v=26"></script>
 <script src="../js/aviso-cambio-servidor.js?v=1"></script>  <!-- _AVISO_SUPABASE_V1: bienvenida y aviso del cambio de servidor, una sola vez por usuario -->
 <!-- FIREBASE SDK (módulo separado para exponer funciones al script principal) -->
 <script type="module" src="../js/dashboard/05-firebase-modulo.js?v=1"></script>
@@ -1894,7 +1894,7 @@ h3{font-size:16px !important}
 <script src="../js/dashboard/26-cumpl-ui-v1.js?v=2"></script>   <!-- _SEDE_CUMPL_V1 (12-dic): aviso cuando la sede elegida aun no tiene supervisores -->
 
 <script src="../js/trafico.js?v=12nov2"></script>  <!-- _TRAFICO_V3: cada ingreso a modulo -->
-<script src="../js/acceso-ui.js?v=32"></script>  <!-- _ACCESOS_POR_MODULO_V1 (22-dic): cada modulo con su encabezado y sus accesos · _BS_GESTION_SOCIAL_V1 (14-nov): + Bienestar: Gestión Social · _ACCESO_UI_V3 (15-oct): nueva pantalla Acceso a Modulos y Horarios (mismas acciones del servidor) -->
+<script src="../js/acceso-ui.js?v=33"></script>  <!-- _AT_COMPARAR_V1 · _SUBSIDIO_PANEL_V1 (23-dic): + casillas at_comparar y at_subsidio_todos · _ACCESOS_POR_MODULO_V1 (22-dic): cada modulo con su encabezado y sus accesos · _BS_GESTION_SOCIAL_V1 (14-nov): + Bienestar: Gestión Social · _ACCESO_UI_V3 (15-oct): nueva pantalla Acceso a Modulos y Horarios (mismas acciones del servidor) -->
 <script src="../js/dash-ui.js?v=2"></script>  <!-- _DASH_UI_V2 (15-oct): Mi Dashboard modernizado (misma informacion y consultas; solo presentacion) -->
 <script src="../js/dashboard/27-trafico-v1.js?v=1"></script>
 
@@ -2216,7 +2216,7 @@ h3{font-size:16px !important}
 <script src="../js/dashboard/65-e360-recordatorio-v1.js?v=4"></script>   <!-- _E360_RECORDATORIO_V1: aviso quincenal de Evaluacion 360 (solo jtimoteo) -->   <!-- _USR_BAJA_V1: Activos / Inactivos / Eliminados + Eliminar / Restaurar -->
 <script src="../js/dashboard/66-precedentes-v1.js?v=4"></script>   <!-- _PREC_UI_V1 (31-oct): Casos Precedentes (boton en Registro de Casos, Azure /prec) -->
 <script src="../js/dashboard/67-cumpl-lecturas-azure-v1.js?v=4"></script>   <!-- _CUMPL_LECTURAS_AZURE_V1 (31-oct): banner e Indicadores de Cumplimiento leen de Azure (Google solo de respaldo) -->
-<script src="../js/at-lista-supabase.js?v=1"></script>  <!-- _AT_LISTA_SB_V1 (07-dic-2026): lista de atenciones directo de Supabase (antes por el Apps Script) -->
+<script src="../js/at-lista-supabase.js?v=2"></script>  <!-- _AT_LISTA_SB_V1 (07-dic-2026): lista de atenciones directo de Supabase (antes por el Apps Script) -->
 <script src="../js/dashboard/68-sede-v1.js?v=8"></script>   <!-- _SEDE_OLMOS_V1 (01-nov): indicador de sede Piura / Olmos en atenciones y estadisticas -->
 <script src="../js/dashboard/69-at-vigia-v1.js?v=2"></script>   <!-- _AT_VIGIA_V1 (02-nov): actualizacion automatica de atenciones desde Azure cada 20 s + contador de hoy -->
 <script src="../js/dashboard/70-at-hoja-v1.js?v=3"></script>   <!-- _AT_HOJA_V1 (02-nov): Nueva atencion como hoja unica corporativa (apagar: localStorage.rl_at_hoja="off") -->
@@ -2244,6 +2244,8 @@ html body button.btn-a.bd[onclick^="eliminarAt("]:hover{background:#b91c1c!impor
 <!-- _AUTO_ACTUALIZAR retirado el 13-nov-2026: duplicaba a actualizar.js (_ACTUALIZAR_V3, cargado arriba), que ya avisa y actualiza solo. Con los dos a la vez salia "Hay una version nueva" cada 5 min. El archivo 86 queda en el repositorio pero ya NO se carga. -->
 <script src="../js/dashboard/87-at-fecha-pasada-aviso-v1.js?v=1"></script>   <!-- _AT_FECHA_PASADA_AVISO_V1 (12-nov): avisa si la atencion se registra con fecha de un dia anterior (cuenta fuera de fecha en el KPI); no bloquea -->
 <script src="../js/dashboard/88-at-excel-por-fechas-v1.js?v=3"></script>   <!-- _AT_EXCEL_FECHAS_V1 (13-nov): boton "Excel por fechas" en Mis Atenciones (rango completo y verificado desde Supabase; para todos los usuarios) -->
+<script src="../js/at-subsidio-panel.js?v=1"></script>   <!-- _SUBSIDIO_PANEL_V1 (23-dic-2026): tarjeta "Alertas de subsidio EsSalud" en Mis Atenciones -->
+<script src="../js/at-comparar-bienestar.js?v=1"></script>   <!-- _AT_COMPARAR_V1 (23-dic-2026): boton "Comparar con Bienestar" (casilla at_comparar) -->
 <script src="../js/tema-corporativo.js?v=7"></script>   <!-- _TEMA_CORP_V1 (01-nov): tema corporativo (solo presentacion; apagar con localStorage rl_tema_corp=off) -->
 <script src="../js/ui-piel.js?v=1"></script>  <!-- _UI_PIEL_V1 (15-oct): piel moderna (tablas, modales, Mis Atenciones, menu agrupado) -->
 <script src="../js/visitas-ui.js?v=1"></script>  <!-- _VISITAS_UI_V2 (16-oct): Visitas de Campo modernizado (solo presentacion) -->

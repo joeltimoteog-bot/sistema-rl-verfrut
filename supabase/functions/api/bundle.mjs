@@ -62996,6 +62996,135 @@ var require_atenciones_batch = __commonJS({
   }
 });
 
+// atenciones-subsidio/index.js
+var require_at_subsidio = __commonJS({
+  "atenciones-subsidio/index.js"(exports, module) {
+    /* _SUBSIDIO_PANEL_V1 (23-dic-2026, decision de Joel): tarjeta "Alertas de subsidio EsSalud" en Mis Atenciones.
+       Cuenta, al dia de hoy, los dias UNICOS de incapacidad del ano de cada trabajador (CITT, descanso medico, CMP) con la misma
+       regla del aviso de Nueva atencion (atenciones-by-dni incap=1): los primeros 20 los paga la empresa; desde el dia 21, subsidio
+       EsSalud. Maternidad y enfermedad profesional (SCTR) vigentes hoy se listan aparte (no suman a los 20).
+       QUIEN VE QUE (decision de Joel): cada supervisor y cada usuario de Bienestar ve a los trabajadores de SUS atenciones (las que
+       registro o donde figura como supervisor), como siempre en Mis Atenciones. Ven a todos: jtimoteo y los ADMINISTRADORES a los
+       que Joel marque la casilla at_subsidio_todos en Acceso a Modulos. La sede (Piura / Olmos) se aplica siempre.
+       El conteo de un trabajador usa todas sus atenciones del ano (no solo las de ese supervisor), igual que el aviso al registrar.
+       Solo lectura: no guarda nada. Cache de 2 minutos por sede. Apagar: secreto SUBSIDIO_PANEL=off. */
+    var { sql, getPool } = require_db();
+    var { exigirAuth } = require_auth();
+    var SD = require_sede();
+    var N = (s) => String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+    var ymd = (v) => v && typeof v.toISOString === "function" ? v.toISOString().slice(0, 10) : String(v || "").slice(0, 10);
+    var esFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+    function clasificar(t) {   /* la misma regla de atenciones-by-dni y de Nueva atencion */
+      const x = N(t);
+      if (/MATERNIDAD/.test(x)) return "maternidad";
+      if (/ENFERMEDAD PROFESIONAL/.test(x)) return "profesional";
+      if (/CITT|DESCANSO MEDICO|\bCMP\b/.test(x)) return "incap";
+      return null;
+    }
+    function diasUnicos(rangos, anio) {
+      const ini = anio + "-01-01", fin = anio + "-12-31", set = {};
+      (rangos || []).forEach((r) => {
+        let a = r.ini < ini ? ini : r.ini; const b = r.fin > fin ? fin : r.fin;
+        if (a > b) return;
+        let d = new Date(a + "T00:00:00Z"), n = 0;
+        while (n++ < 400) { const k = d.toISOString().slice(0, 10); if (k > b) break; set[k] = 1; d.setUTCDate(d.getUTCDate() + 1); }
+      });
+      return Object.keys(set).sort();
+    }
+    function quincena(hoy) {
+      const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7), d = +hoy.slice(8, 10);
+      const fm = new Date(Date.UTC(y, m, 0)).getUTCDate(), mm = hoy.slice(0, 8);
+      return d <= 15 ? [mm + "01", mm + "15"] : [mm + "16", mm + String(fm).padStart(2, "0")];
+    }
+    function calcular(filas, anio, hoy) {
+      const por = {};
+      filas.forEach((f) => { (por[f.dni] = por[f.dni] || []).push(f); });
+      const q = quincena(hoy), out = [];
+      Object.keys(por).forEach((dni) => {
+        const fs = por[dni];
+        const dias = diasUnicos(fs.filter((f) => f.tipo === "incap"), anio);
+        const ult = fs.slice().sort((a, b) => a.fin < b.fin ? 1 : a.fin > b.fin ? -1 : (Number(b.nro) || 0) - (Number(a.nro) || 0))[0];
+        const vig = (t) => fs.some((f) => f.tipo === t && f.ini <= hoy && f.fin >= hoy);
+        const mat = vig("maternidad"), sctr = vig("profesional");
+        const estado = dias.length > 20 ? "rojo" : dias.length >= 15 ? "ambar" : (mat || sctr) ? "azul" : null;
+        if (!estado) return;
+        const desde = dias.length > 20 ? dias[20] : null;
+        out.push({ dni, nombre: ult.nombre, empresa: ult.empresa, fundo: ult.fundo, supervisor: ult.supervisor, dias: dias.length,
+          desde, faltan: dias.length > 20 ? 0 : 21 - dias.length, enQuincena: !!desde && desde >= q[0] && desde <= q[1],
+          maternidad: mat, sctr, estado, ultimo: { nro: ult.nro, doc: ult.doc, ini: ult.ini, fin: ult.fin } });
+      });
+      const ord = { rojo: 0, ambar: 1, azul: 2 };
+      out.sort((a, b) => ord[a.estado] - ord[b.estado] || b.dias - a.dias || String(a.nombre).localeCompare(String(b.nombre)));
+      return out;
+    }
+    async function casillaDa(pool, usuario, modulo) {   /* casilla que DA acceso: solo si esta guardada en SI (jtimoteo siempre) */
+      const u = String(usuario || "").trim().toLowerCase();
+      if (!u) return false;
+      if (u === "jtimoteo") return true;
+      try {
+        const r = await pool.request().input("u", sql.NVarChar(100), u).input("m", sql.NVarChar(60), String(modulo)).query("SELECT permitido FROM dbo.permisosmodulos WHERE LOWER(LTRIM(RTRIM(usuario))) = @u AND modulo = @m");
+        const x = (r.recordset || [])[0], v = x ? x.permitido : null;
+        return v === true || v === 1 || String(v).trim() === "1" || String(v).trim().toLowerCase() === "true";
+      } catch (e) {
+        return false;
+      }
+    }
+    var _cache = {};
+    module.exports = async function(context, req) {
+      const authUser = exigirAuth(context, req);
+      if (authUser === null) return;
+      if (String(process.env.SUBSIDIO_PANEL || "").toLowerCase() === "off") {
+        context.res = { status: 200, body: { success: true, apagado: true, trabajadores: [] } };
+        return;
+      }
+      try {
+        const pool = await getPool();
+        const u = String(authUser.usuario || "").trim().toLowerCase();
+        let verTodo = u === "jtimoteo";
+        if (!verTodo) { try { verTodo = await require_admin_marcado().marcado(pool, u, "at_subsidio_todos"); } catch (e) { verTodo = false; } }
+        const hoy = new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);   /* fecha de Lima */
+        const anio = +hoy.slice(0, 4), ini = anio + "-01-01", fin = anio + "-12-31";
+        const rq = pool.request();
+        const f = await SD.filtroSQL(pool, rq, authUser, null, "sd", { sinArea: true });
+        const clave = anio + "|" + (f.modo || "TODO") + "|" + (f.sql || "");
+        let filas = null, c = _cache[clave];
+        if (c && Date.now() - c.t < 12e4) filas = c.filas;
+        else {
+          const r = await rq.input("ini", sql.Date, ini).input("fin", sql.Date, fin).query(
+            "SELECT nro, dni, nombre, empresa, fundo, supervisor, usuario_sistema, detalle_documento, fecha_inicio_doc, fecha_termino_doc FROM Atenciones " +
+            "WHERE fecha_termino_doc >= @ini AND fecha_inicio_doc <= @fin AND (UPPER(detalle_documento) LIKE '%CITT%' OR UPPER(detalle_documento) LIKE '%DESCANSO%' " +
+            "OR UPPER(detalle_documento) LIKE '%CMP%' OR UPPER(detalle_documento) LIKE '%MATERNIDAD%' OR UPPER(detalle_documento) LIKE '%PROFESIONAL%')" + (f.sql ? " AND " + f.sql : ""));
+          filas = [];
+          (r.recordset || []).forEach((x) => {
+            const tipo = clasificar(x.detalle_documento), a = ymd(x.fecha_inicio_doc), b = ymd(x.fecha_termino_doc), dni = String(x.dni || "").trim();
+            if (!tipo || !dni || !esFecha(a) || !esFecha(b) || b < a) return;
+            filas.push({ nro: x.nro, dni, nombre: x.nombre || "", empresa: x.empresa || "", fundo: x.fundo || "", supervisor: x.supervisor || "",
+              usuario: String(x.usuario_sistema || "").trim().toLowerCase(), doc: x.detalle_documento || "", ini: a, fin: b, tipo });
+          });
+          _cache[clave] = { t: Date.now(), filas };
+        }
+        let lista = calcular(filas, anio, hoy);
+        if (!verTodo) {
+          /* como en Mis Atenciones: las atenciones que registro (usuario_sistema) o donde figura como supervisor (por nombre) */
+          let nom = "";
+          try { const rn = await pool.request().input("u", sql.NVarChar(100), u).query("SELECT TOP 1 nombre FROM dbo.usuarios WHERE LOWER(usuario) = @u"); nom = N(((rn.recordset || [])[0] || {}).nombre || ""); } catch (e) {}
+          const propios = {};
+          filas.forEach((x) => { const s = N(x.supervisor); if (x.usuario === u || (nom && s.indexOf(nom) >= 0) || s === N(u)) propios[x.dni] = 1; });
+          lista = lista.filter((t) => propios[t.dni]);
+        }
+        const kpis = { rojo: 0, ambar: 0, matSctr: 0, quincena: 0 };
+        lista.forEach((t) => { if (t.estado === "rojo") kpis.rojo++; if (t.estado === "ambar") kpis.ambar++; if (t.maternidad || t.sctr) kpis.matSctr++; if (t.enQuincena) kpis.quincena++; });
+        context.res = { status: 200, body: { success: true, anio, hoy, quincena: quincena(hoy), verTodo, kpis, trabajadores: lista } };
+      } catch (e) {
+        context.log.error("atenciones-subsidio: " + (e && e.message));
+        context.res = { status: 500, body: { success: false, error: "No se pudo calcular las alertas de subsidio" } };
+      }
+    };
+    module.exports.casillaDa = casillaDa;
+    module.exports._calcular = calcular;
+  }
+});
+
 // atenciones-by-dni/index.js
 var require_atenciones_by_dni = __commonJS({
   "atenciones-by-dni/index.js"(exports, module) {
@@ -64486,7 +64615,14 @@ var require_atenciones_list = __commonJS({
           where.push("usuario_sistema = @usuario");
           request.input("usuario", sql.NVarChar, usuario);
         }
-        if (String(process.env.AT_SOLO_PROPIAS || "") === "1" && authUser && authUser.usuario) {
+        /* _AT_COMPARAR_V1 (23-dic-2026, decision de Joel): el comparativo con el archivo de Bienestar (comparar=1) necesita las
+           atenciones de ambas areas (los descansos los registran los supervisores de RR.LL.). Solo para quien tiene la casilla
+           at_comparar marcada en Acceso a Modulos (jtimoteo siempre). La sede se aplica igual. Apagar: secreto AT_COMPARAR=off. */
+        let comparaOk = false;
+        if (String(q.comparar || "") === "1" && String(process.env.AT_COMPARAR || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
+          try { comparaOk = await require_at_subsidio().casillaDa(pool, authUser.usuario, "at_comparar"); } catch (e) { comparaOk = false; }
+        }
+        if (String(process.env.AT_SOLO_PROPIAS || "") === "1" && authUser && authUser.usuario && !comparaOk) {
           const rolA = String(authUser.rol || authUser.role || "").toLowerCase();
           if (!/admin|coordinador|jefa|gerenc/.test(rolA)) {
             where.push("usuario_sistema = @usuarioSesion");
@@ -64506,6 +64642,7 @@ var require_atenciones_list = __commonJS({
           if (String(q.todas_areas || "") === "1" && String(process.env.AT_EXCEL_AMBAS || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
             try { sinArea = await require_admin_marcado().esAdmin(pool, authUser.usuario); } catch (e) { sinArea = false; }
           }
+          if (comparaOk) sinArea = true;   /* _AT_COMPARAR_V1 */
           const fsd = await SD.filtroSQL(pool, request, authUser, null, "sd", sinArea ? { sinArea: true } : void 0);
           if (fsd.sql) where.push(fsd.sql);
         }
@@ -88137,6 +88274,7 @@ var require_rutas_edge = __commonJS({
       { fn: "at-bloqueo", ruta: "at-bloqueo/{accion}", metodos: ["POST", "GET"], llave: false, h: require_at_bloqueo2() },
       { fn: "atenciones-batch", ruta: "atenciones/batch", metodos: ["POST"], llave: true, h: require_atenciones_batch() },
       { fn: "atenciones-by-dni", ruta: "atenciones/by-dni", metodos: ["GET", "POST"], llave: false, h: require_atenciones_by_dni() },
+      { fn: "atenciones-subsidio", ruta: "atenciones/subsidio", metodos: ["GET"], llave: false, h: require_at_subsidio() },   /* _SUBSIDIO_PANEL_V1 */
       { fn: "atenciones-create", ruta: "atenciones", metodos: ["POST"], llave: true, h: require_atenciones_create() },
       { fn: "atenciones-depurar", ruta: "mantenimiento/atenciones/{accion}", metodos: ["GET", "POST"], llave: true, h: require_atenciones_depurar() },
       { fn: "atenciones-editar", ruta: "atenciones/editar", metodos: ["POST"], llave: false, h: require_atenciones_editar() },

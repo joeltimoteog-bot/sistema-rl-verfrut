@@ -22,7 +22,8 @@
       codigo: a.codigo || '', fundo_actual: a.fundo_actual || '', celular: a.celular || '', supervisor: a.supervisor || '',
       detalle_documento: a.detalle_documento || '', fecha_inicio_doc: f10(a.fecha_inicio_doc), fecha_termino_doc: f10(a.fecha_termino_doc),
       dias_transcurridos: a.dias_transcurridos || 0, responsable_recepcion: a.responsable_recepcion || '', observaciones: a.observaciones || '',
-      estado: a.estado || 'EN PROCESO', fecha_registro: a.fecha_creacion || a.fecha_registro || '', usuario_sistema: a.usuario_sistema || '' };
+      estado: a.estado || 'EN PROCESO', fecha_registro: a.fecha_creacion || a.fecha_registro || '', usuario_sistema: a.usuario_sistema || '',
+      alerta_subsidio: a.alerta_subsidio || '' };   /* _SUBSIDIO_LISTA_V1 (23-dic-2026): la alerta guardada al registrar se ve en la lista */
   }
   function pedir(p) {
     var q = [], rol = String(p.rol || '').trim().toLowerCase(), sup = '';

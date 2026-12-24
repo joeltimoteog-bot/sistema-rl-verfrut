@@ -4201,7 +4201,7 @@ async function cargarAtenciones(historial=false) {
     return;
   }
   const tb = document.getElementById('tbAt');
-  if (tb) tb.innerHTML = '<tr><td colspan="21" class="empty">Cargando atenciones...</td></tr>';
+  if (tb) tb.innerHTML = '<tr><td colspan="22" class="empty">Cargando atenciones...</td></tr>';
 
   const _esAdminAt = ROLES_VER_TODO.includes(USER.rol);
 
@@ -4257,10 +4257,10 @@ async function cargarAtenciones(historial=false) {
       atTodas = d.data.filter(a => a.fecha_atencion === hoy());
       renderAt(atTodas);
     } else {
-      if (tb) tb.innerHTML = '<tr><td colspan="21" class="empty">' + (d.error||'Error al cargar atenciones') + '</td></tr>';
+      if (tb) tb.innerHTML = '<tr><td colspan="22" class="empty">' + (d.error||'Error al cargar atenciones') + '</td></tr>';
     }
   } catch (e) {
-    if (tb) tb.innerHTML = '<tr><td colspan="21" class="empty">Error de conexion</td></tr>';
+    if (tb) tb.innerHTML = '<tr><td colspan="22" class="empty">Error de conexion</td></tr>';
     console.error('cargarAtenciones (GAS):', e);
   }
 }
@@ -4432,9 +4432,9 @@ setInterval(function () {
 
 function renderAt(lista) {
   const tb=document.getElementById('tbAt');
-  if(!lista.length){tb.innerHTML='<tr><td colspan="21" class="empty">No hay atenciones registradas</td></tr>';return;}
+  if(!lista.length){tb.innerHTML='<tr><td colspan="22" class="empty">No hay atenciones registradas</td></tr>';return;}
   const esSup = ROLES_SUP.includes(USER.rol);
-  tb.innerHTML = '<tr><td colspan="21" class="empty">⏳ Cargando tabla...</td></tr>';
+  tb.innerHTML = '<tr><td colspan="22" class="empty">⏳ Cargando tabla...</td></tr>';
   setTimeout(() => {
     tb.innerHTML=lista.map(a=>{
       const esDueno = a.supervisor===(USER.nombre||USER.usuario) || a.supervisor===USER.usuario;
@@ -4454,6 +4454,7 @@ function renderAt(lista) {
         <td>${a.fecha_inicio_doc||''}</td>
         <td>${a.fecha_termino_doc||''}</td>
         <td style="text-align:center;font-weight:700">${a.dias_transcurridos||''}</td>
+        <td>${_chipSubsidio(a.alerta_subsidio)}</td>
         <td><span class="bg ${estC(a.estado)}">${a.estado||''}</span></td>
         <td>${a.nro_licencia||''}</td>
         <td>${a.parentesco||''}</td>
@@ -6684,6 +6685,25 @@ function _textoSubsidioRegistro() {
     if (s.dni !== String(v('at_dni') || '').trim() || s.doc !== v('at_doc') || s.fi !== v('at_fid') || s.ff !== v('at_ftd')) return '';
     const h = new Date(), f = ('0' + h.getDate()).slice(-2) + '/' + ('0' + (h.getMonth() + 1)).slice(-2) + '/' + h.getFullYear();
     return (s.texto + ' (al registrar el ' + f + ')').slice(0, 600);
+  } catch (e) { return ''; }
+}
+/* _SUBSIDIO_LISTA_V1 (23-dic-2026, pedido de Joel): en la lista de Mis Atenciones, la alerta guardada (alerta_subsidio) como una
+   etiqueta corta y de color; el texto completo al pasar el mouse. Rojo = corresponde subsidio; ambar = 15 a 20 dias; azul = conteo,
+   maternidad o SCTR. Sin alerta: guion. Solo muestra lo guardado: no calcula ni cambia nada. */
+function _chipSubsidio(t) {
+  try {
+    const txt = String(t || '').trim(); if (!txt) return '<span style="color:#94a3b8">—</span>';
+    const x = txt.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    let m, lbl, c;
+    if (/CORRESPONDE SUBSIDIO ESSALUD|YA ESTA EN SUBSIDIO/.test(x)) {
+      m = x.match(/DESDE EL (\d{2}\/\d{2})/) || x.match(/PASO LOS 20 DIAS EL (\d{2}\/\d{2})/);
+      lbl = '🏥 Subsidio' + (m ? ' desde ' + m[1] : ''); c = ['#fee2e2', '#b91c1c'];
+    } else if ((m = x.match(/LLEVA (\d+) DE LOS 20/))) { lbl = '⚠️ ' + m[1] + ' de 20 días'; c = ['#fef3c7', '#b45309']; }
+    else if (/MATERNIDAD/.test(x)) { lbl = '🤱 Maternidad'; c = ['#eff6ff', '#1d4ed8']; }
+    else if (/SCTR|ENFERMEDAD PROFESIONAL/.test(x)) { lbl = '🦺 SCTR'; c = ['#eff6ff', '#1d4ed8']; }
+    else if ((m = x.match(/SUMA (\d+) DE 20/))) { lbl = 'ℹ️ ' + m[1] + ' de 20 días'; c = ['#eff6ff', '#1d4ed8']; }
+    else { lbl = 'ℹ️ Ver alerta'; c = ['#f1f5f9', '#334155']; }
+    return '<span title="' + escH(txt) + '" style="display:inline-block;white-space:nowrap;background:' + c[0] + ';color:' + c[1] + ';font-weight:700;font-size:11px;border-radius:7px;padding:2px 7px">' + lbl + '</span>';
   } catch (e) { return ''; }
 }
 function _clasificarDocIncap(t) {
