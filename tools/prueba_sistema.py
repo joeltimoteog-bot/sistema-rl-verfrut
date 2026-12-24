@@ -3026,6 +3026,42 @@ with sync_playwright() as pw:
     ok('Panel en partes: sin errores de JavaScript', not errn, '; '.join(errn[:3]))
     pn.close()
 
+    # ───────── _AT_AMBAS_BS_V1 (24-dic-2026): admin de Bienestar ve en Atenciones las de RR.LL. y Bienestar (solo lectura) ─────────
+    pa = ctx.new_page(); erra = []
+    pa.on('pageerror', lambda e: erra.append(str(e)[:200]))
+    pa.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pa.wait_for_timeout(3000)
+    AAB = """async (q) => { const f0 = window.fetch, u0 = USER, urls = [];
+      window.fetch = async (url, op) => { url = String(url); if (!/\\/atenciones\\?/.test(url)) return f0(url, op); urls.push(url);
+        let body;
+        if (url.indexOf('con_area=1') >= 0) body = Object.assign({ success: true, data: [], total: 0 }, q.area ? { area_vista: q.area } : {});
+        else if (url.indexOf('ambas_areas=1') >= 0) body = { success: true, total: 3, data: [
+          { id: 1, nro: 1, fecha_atencion: '2026-12-24', dni: '40000001', nombre: 'TRAB <img src=x onerror=window.__xssA=1>', supervisor: 'MURIEL MECHATO', estado: 'EN PROCESO', area_registro: 'BIENESTAR' },
+          { id: 2, nro: 2, fecha_atencion: '2026-12-24', dni: '40000002', nombre: 'TRAB DOS', supervisor: 'SUP RL', estado: 'FINALIZADO', area_registro: 'RRLL' },
+          { id: 3, nro: 3, fecha_atencion: '2026-12-24', dni: '40000003', nombre: 'TRAB TRES', supervisor: 'SUP RL', estado: 'EN PROCESO', area_registro: 'RRLL' }] };
+        else return f0(url, op);
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      try { USER = Object.assign({}, u0, { usuario: q.u, rol: q.rol }); window._rlAtAmbas._reset();
+        const ok = await window._rlAtAmbas.revisar(); await new Promise(z => setTimeout(z, 300));
+        const b = document.getElementById('btnAtAmbasBs'); let res = '';
+        if (b) { b.click(); await new Promise(z => setTimeout(z, 800)); const ov = document.getElementById('atAmbasOv');
+          res = document.getElementById('aabRes').textContent + ' || filas=' + ov.querySelectorAll('#aabTb tr').length;
+          ov.querySelector('#aabArea').value = 'RRLL'; ov.querySelector('#aabArea').onchange(); res += ' || rl=' + ov.querySelectorAll('#aabTb tr').length;
+          ov.querySelector('#aabArea').value = ''; ov.querySelector('#aabQ').value = 'muriel'; ov.querySelector('#aabQ').oninput(); res += ' || muriel=' + ov.querySelectorAll('#aabTb tr').length;
+          res += ' || editar=' + ov.querySelectorAll('button[onclick*="editarAt"],button[onclick*="eliminarAt"]').length + ' || xss=' + (window.__xssA ? 1 : 0); ov.remove(); }
+        return [ok, !!b, urls.filter(x => x.indexOf('ambas_areas=1') >= 0).length, res].join('|');
+      } finally { window.fetch = f0; USER = u0; window._rlAtAmbas._reset(); const b = document.getElementById('btnAtAmbasBs'); if (b) b.remove(); } }"""
+    r = pa.evaluate(AAB, {'u': 'bsadm', 'rol': 'administrador', 'area': 'BIENESTAR'})
+    ok('Atenciones, admin de Bienestar: aparece "RL + Bienestar" y muestra las 3 atenciones del día (1 Bienestar, 2 RR.LL.), con filtro por área y búsqueda', r.startswith('true|true|1|3 atenciones en el rango · Bienestar: 1 · RR.LL.: 2') and '|| filas=3 || rl=2 || muriel=1' in r, r)
+    ok('Atenciones, vista RL + Bienestar: solo lectura (sin editar ni eliminar) y el nombre se muestra como texto', '|| editar=0 || xss=0' in r, r)
+    r = pa.evaluate(AAB, {'u': 'rladm', 'rol': 'administrador', 'area': 'RRLL'})
+    ok('Atenciones, admin de RR.LL.: sin el botón y sin pedir ambas áreas', r == 'false|false|0|', r)
+    r = pa.evaluate(AAB, {'u': 'mmechato', 'rol': 'supervisor', 'area': 'BIENESTAR'})
+    ok('Atenciones, supervisor de Bienestar: sin el botón (ni siquiera pregunta el área)', r == 'false|false|0|', r)
+    r = pa.evaluate(AAB, {'u': 'bsadm', 'rol': 'administrador', 'area': ''})
+    ok('Atenciones: si el servidor no informa el área, el admin queda como antes (sin botón)', r == 'false|false|0|', r)
+    ok('Atenciones RL + Bienestar: sin errores de JavaScript', not erra, '; '.join(erra[:3]))
+    pa.close()
+
     # ───────── CALCULO REMUNERATIVO y LOGIN ─────────
     # ── Login: pedir acceso temporal fuera de horario va a Azure con las horas pedidas (_USR_AZURE_V1) ──
     pag = ctx.new_page(); errores = []

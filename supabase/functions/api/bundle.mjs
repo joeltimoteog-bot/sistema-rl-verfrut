@@ -64744,7 +64744,7 @@ var require_atenciones_list = __commonJS({
         /* _AT_COMPARAR_V1 (23-dic-2026, decision de Joel): el comparativo con el archivo de Bienestar (comparar=1) necesita las
            atenciones de ambas areas (los descansos los registran los supervisores de RR.LL.). Solo para quien tiene la casilla
            at_comparar marcada en Acceso a Modulos (jtimoteo siempre). La sede se aplica igual. Apagar: secreto AT_COMPARAR=off. */
-        let comparaOk = false;
+        let comparaOk = false, ambasBs = false;
         if (String(q.comparar || "") === "1" && String(process.env.AT_COMPARAR || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
           try { comparaOk = await require_at_subsidio().casillaDa(pool, authUser.usuario, "at_comparar"); } catch (e) { comparaOk = false; }
         }
@@ -64769,6 +64769,13 @@ var require_atenciones_list = __commonJS({
             try { sinArea = await require_admin_marcado().esAdmin(pool, authUser.usuario); } catch (e) { sinArea = false; }
           }
           if (comparaOk) sinArea = true;   /* _AT_COMPARAR_V1 */
+          /* _AT_AMBAS_BS_V1 (24-dic-2026, decision de Joel): en el modulo Atenciones, un ADMINISTRADOR de Bienestar ve tambien
+             las atenciones de RR.LL. (ambas_areas=1, solo lectura en la pantalla). La sede (Piura/Olmos) se aplica igual.
+             Supervisores, RR.LL. y cualquier otra llamada: sin cambios. Apagar: secreto AT_AMBAS_BS=off. */
+          if (String(q.ambas_areas || "") === "1" && String(process.env.AT_AMBAS_BS || "").toLowerCase() !== "off" && authUser && authUser.usuario) {
+            try { ambasBs = await SD.modoArea(pool, authUser) === "BIENESTAR" && await require_admin_marcado().esAdmin(pool, authUser.usuario); } catch (e) { ambasBs = false; }
+          }
+          if (ambasBs) sinArea = true;
           const fsd = await SD.filtroSQL(pool, request, authUser, null, "sd", sinArea ? { sinArea: true } : void 0);
           if (fsd.sql) where.push(fsd.sql);
         }
@@ -64790,6 +64797,9 @@ var require_atenciones_list = __commonJS({
           "SELECT * FROM Atenciones WHERE " + where.join(" AND ") + " ORDER BY fecha_atencion DESC, id DESC OFFSET " + off + " ROWS FETCH NEXT " + lim + " ROWS ONLY"
         );
         const filas = result.recordset || [];
+        if (ambasBs) {   /* _AT_AMBAS_BS_V1: cada fila dice de que area es */
+          try { const oA = await SD.olmos(pool); filas.forEach((f) => { f.area_registro = SD.esBienestar(f, oA) ? "BIENESTAR" : "RRLL"; }); } catch (e) {}
+        }
         /* _BS_ADMIN_STATS_V1 (24-dic-2026, decision de Joel): con con_area=1 la respuesta dice de que area ve el usuario
            (TODO / BIENESTAR / RRLL). Solo informa: no cambia que filas salen. Lo usa Mis Estadisticas para que un administrador
            de Bienestar vea las estadisticas de su gente (el filtro de area y de sede del servidor se aplica igual). */
