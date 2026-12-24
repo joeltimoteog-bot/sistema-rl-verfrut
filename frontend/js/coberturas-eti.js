@@ -55,13 +55,17 @@
       var pSb = !tk ? Promise.resolve(false) : fetch(SB, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ ops: [{ col: 'config_eti', id: 'coberturas', op: 'set', datos: datos, origen: 'rrll-ausencias' }] }) })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { var ok = r.ok && j && j.success === true; if (!ok) console.warn('[_COBERTURAS_SUPABASE_V1] Supabase no guardó:', r.status, (j && j.error) || ''); return ok; }); })
         .catch(function (e) { console.warn('[_COBERTURAS_SUPABASE_V1] Supabase:', e && e.message); return false; });
-      var pFs = fetch(DOC, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
+      /* _COB_SIN_FIRESTORE_V1 (23-dic-2026, Fase 1 opcion A, decision de Joel): ya no se copia a Firestore. Los sistemas ETI leen
+         primero Supabase (coberturas-lector.js); la copia de Firestore queda congelada al 23-dic y solo la usarian si Supabase no
+         responde. Se da por publicada cuando Supabase guardo. Volver a copiar tambien en Firestore: localStorage.rl_cob_firestore = 'on' */
+      var conFs = false; try { conFs = localStorage.getItem('rl_cob_firestore') === 'on'; } catch (e) {}
+      var pFs = !conFs ? Promise.resolve(null) : fetch(DOC, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
         .then(function (r) { if (!r.ok) console.warn('[_COBERTURAS_ETI_V1] Firestore no guardó:', r.status); return r.ok; })
         .catch(function (e) { console.warn('[_COBERTURAS_ETI_V1]', e && e.message); return false; });
       return Promise.all([pSb, pFs]).then(function (x) {
         window._ausPublicarEtiEstado = { supabase: x[0], firestore: x[1], en: datos.actualizado };
-        if (x[0] && x[1]) { ultimo = json; try { localStorage.setItem(LS, hoyL()); } catch (e) {} }
-        return x[0] || x[1];
+        if (x[0] && (!conFs || x[1])) { ultimo = json; try { localStorage.setItem(LS, hoyL()); } catch (e) {} }
+        return x[0] || x[1] === true;
       });
     } catch (e) { return Promise.resolve(false); }
   };
