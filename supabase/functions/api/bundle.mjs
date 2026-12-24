@@ -81248,8 +81248,8 @@ var require_inv_eventos = __commonJS({
     var no = (m) => { throw new Aviso(m); };
     var SI = (v) => v === true || v === 1 || low(v) === "1" || low(v) === "true";
 
-    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad", "merma"];   /* _INV_MERMA_V1: + merma */
-    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad", merma: "Merma" };
+    var PARTES = ["recepcion", "armar", "entrega", "reporte", "cierre", "config", "actividad", "merma", "gerencia"];   /* _INV_MERMA_V1: + merma; _INV_GERENCIA_V1: + gerencia */
+    var PARTE_NOMBRE = { recepcion: "Recepción", armar: "Armar", entrega: "Entrega del día", reporte: "Reporte del día", cierre: "Justificar el saldo", config: "Configuración", actividad: "Actividad", merma: "Merma", gerencia: "Reporte para gerencia" };
     /* que parte del modulo pide cada accion */
     var PIDE = { recepcionGuardar: "recepcion", recepcionAnular: "recepcion", recepcionEditar: "recepcion", recepcionRenombrar: "recepcion", armar: "armar", armadoAnular: "armar", armadoEditar: "armar", mermaGuardar: "merma", mermaEditar: "merma", mermaAnular: "merma", jornadaGuardar: "entrega", jornadaCerrar: "entrega", donacionGuardar: "entrega", donacionAnular: "entrega",
       cierreGuardar: "cierre", cierreAnular: "cierre", eventoGuardar: "config", eventoCerrar: "config", eventoReabrir: "config", recetaGuardar: "config", jornadaReabrir: "config" };
@@ -81535,7 +81535,67 @@ var require_inv_eventos = __commonJS({
       }
       return { status: 200, body: { success: true, sede, evento_id: id, ahora: new Date().toISOString(), total: M.length, movimientos: M.slice(0, 300), porUsuario: Object.keys(P).map((k) => P[k]).sort((a, b2) => b2.movimientos - a.movimientos), hoy, porDia } };
     }
-    var ACCIONES = ["estado", "actividad", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "recepcionEditar", "recepcionRenombrar", "armar", "armadoAnular", "armadoEditar", "mermaGuardar", "mermaEditar", "mermaAnular",
+    /* _INV_GERENCIA_V1 (24-dic-2026, pedido de Joel: "el reporte va para gerencia, con graficos, estadisticas, indicadores y
+       responsables; elegir el año y el evento; reporte actual o reportes anteriores"). Solo lectura. Casilla propia inv_gerencia
+       (DA acceso: solo a quien Joel la marque; jtimoteo siempre). Regla de sedes igual que Actividad: solo eventos de la sede
+       con la que se trabaja. Junta en una sola respuesta lo que ya calculan estado/dias/productos, mas las entregas, donaciones,
+       justificaciones y el resumen por responsable. No cambia ningun dato. Apagar: secreto INV_GERENCIA=off. */
+    async function gerencia(q, b, usuario, real) {
+      if (String(process.env.INV_GERENCIA || "").toLowerCase() === "off") return { status: 200, body: { success: false, error: "El reporte para gerencia está apagado por ahora." } };
+      const permisos = await permisosDe(q, usuario), sede = sedeDe(real, b);
+      if (!permisos.gerencia) return { status: 403, body: { success: false, restringido: true, parte: "gerencia", error: "No tienes habilitado el Reporte para gerencia. Si lo necesitas, llama a Joel Timoteo para que te dé acceso." } };
+      if (!sede) return { status: 200, body: { success: false, error: "Elige primero a qué sede quieres ingresar: Piura u Olmos." } };
+      const todos = (await q.query("SELECT id::int AS id, titulo, anio, tipo, desde::text AS desde, hasta::text AS hasta, previstas, estado, sede FROM rl.inve_eventos WHERE sede = $1 AND id <> 0 ORDER BY anio DESC, (estado = 'ABIERTO') DESC, id DESC", [sede])).rows;
+      const anios = [...new Set(todos.map((e) => Number(e.anio)))].sort((a, z) => z - a);
+      let anio = parseInt(b.anio, 10);
+      const pedido = b.evento_id == null || b.evento_id === "" ? null : parseInt(b.evento_id, 10);
+      const elegido = pedido != null && !isNaN(pedido) ? todos.find((e) => e.id === pedido) : null;
+      if (pedido != null && !isNaN(pedido) && !elegido) {
+        const ev0 = pedido === 0 ? null : await evento(q, pedido);
+        if (ev0 && ev0.sede !== sede) return SEDES.indexOf(real) >= 0 ? { status: 403, body: { success: false, otra_sede: true, error: "No cuenta con acceso a la información de la otra sede." } } : { status: 200, body: { success: false, error: "Ese evento es de la sede " + (SEDE_NOMBRE[ev0.sede] || ev0.sede) + ". Cambia de sede para verlo." } };
+      }
+      if (elegido) anio = Number(elegido.anio);
+      if (isNaN(anio) || anios.indexOf(anio) < 0) anio = anios.length ? anios[0] : new Date().getFullYear();
+      const delAnio = todos.filter((e) => Number(e.anio) === anio);
+      const resumir = async (e) => {
+        const D = await dias(q, e.id), P = await productos(q, e.id);
+        let lista = 0, tickets = 0, donaciones = 0, diasEnt = 0, recibido = 0, danado = 0, merma = 0, pedidoT = 0, recPed = 0;
+        D.filas.forEach((d) => { lista += d.lista; tickets += d.tickets; donaciones += d.donaciones; if (d.entregadas > 0) diasEnt++; });
+        P.lista.forEach((p) => { recibido += N(p.recibido); danado += N(p.danado); merma += N(p.merma); if (p.pedido != null && N(p.pedido) > 0) { pedidoT += N(p.pedido); recPed += Math.min(N(p.recibido) - N(p.danado), N(p.pedido)); } });
+        return { resumen: Object.assign({}, e, { armadas: D.armadas, entregadas: D.entregadas, cierres: D.cierres, saldo: D.saldo, lista, tickets, donaciones, dias_entrega: diasEnt, recibido, danado, merma, pedido: pedidoT, recibido_pedido: Math.max(0, recPed) }), D, P };
+      };
+      const eventos = [];
+      for (const e of delAnio) eventos.push((await resumir(e)).resumen);
+      let id = elegido ? elegido.id : null;
+      if (id == null) { const ab = delAnio.filter((e) => e.estado === "ABIERTO").sort((x, z) => String(z.desde || "").localeCompare(String(x.desde || "")) || z.id - x.id)[0] || delAnio[0]; id = ab ? ab.id : null; }   /* con dos abiertos: el de fecha de inicio mas reciente */
+      const out = { success: true, sede, sede_nombre: SEDE_NOMBRE[sede], anio, anios, eventos, evento: null, generado: new Date().toISOString(), usuario: low(usuario) };
+      try { const r = await q.query("SELECT btrim(nombre::text) AS n FROM rl.usuarios WHERE lower(btrim(usuario::text)) = $1 LIMIT 1", [low(usuario)]); out.usuario_nombre = (r.rows[0] && r.rows[0].n) || low(usuario); } catch (eN) { out.usuario_nombre = low(usuario); }
+      if (id == null) return { status: 200, body: out };
+      const base = todos.find((e) => e.id === id), R = await resumir(base);
+      const jornadas = (await q.query("SELECT fecha::text AS fecha, lista, tickets, responsable, subresponsable, autoriza, cerrado FROM rl.inve_jornadas WHERE evento_id = $1 ORDER BY fecha", [id])).rows;
+      const donac = (await q.query("SELECT fecha::text AS fecha, cantidad, recibe, autoriza, sustento FROM rl.inve_donaciones WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows;
+      const cierres = (await q.query("SELECT tipo, producto, cantidad::float8 AS cantidad, destino, detalle, autoriza, fecha::text AS fecha FROM rl.inve_cierres WHERE evento_id = $1 AND NOT anulado ORDER BY fecha, id", [id])).rows;
+      /* responsables: cada dia de entrega tiene su responsable; las donaciones se cuentan en el dia en que se hicieron */
+      const donDia = {}; donac.forEach((d) => { const k = d.fecha; donDia[k] = (donDia[k] || 0) + N(d.cantidad); });
+      const RS = {};
+      jornadas.forEach((j) => {
+        const nombre = txt(j.responsable, 120) || "Sin responsable registrado", k = NORM(nombre);
+        const x = RS[k] || (RS[k] = { responsable: nombre, subresponsables: [], autorizan: [], dias: 0, lista: 0, tickets: 0, donaciones: 0 });
+        x.dias++; x.lista += N(j.lista); x.tickets += N(j.tickets); x.donaciones += donDia[j.fecha] || 0;
+        const sub = txt(j.subresponsable, 120); if (sub && x.subresponsables.indexOf(sub) < 0) x.subresponsables.push(sub);
+        const au = txt(j.autoriza, 120); if (au && x.autorizan.indexOf(au) < 0) x.autorizan.push(au);
+        donac.filter((d) => d.fecha === j.fecha).forEach((d) => { const a = txt(d.autoriza, 120); if (a && x.autorizan.indexOf(a) < 0) x.autorizan.push(a); });
+      });
+      const responsables = Object.keys(RS).map((k) => Object.assign(RS[k], { entregadas: RS[k].lista + RS[k].tickets + RS[k].donaciones })).sort((a, z) => z.entregadas - a.entregadas);
+      out.evento = Object.assign({}, R.resumen, {
+        dias: R.D.filas, productos: R.P.lista, max_armables: R.P.max, responsables,
+        donaciones_lista: donac.map((d) => ({ fecha: d.fecha, cantidad: N(d.cantidad), recibe: d.recibe || "", autoriza: d.autoriza || "", sustento: d.sustento || "" })),
+        donaciones_autorizadas: donac.filter((d) => txt(d.autoriza, 120)).reduce((s, d) => s + N(d.cantidad), 0),
+        cierres_lista: cierres, jornadas_sin_cerrar: jornadas.filter((j) => !SI(j.cerrado)).length
+      });
+      return { status: 200, body: out };
+    }
+    var ACCIONES = ["estado", "actividad", "gerencia", "eventoGuardar", "eventoCerrar", "eventoReabrir", "recetaGuardar", "recepcionGuardar", "recepcionAnular", "recepcionEditar", "recepcionRenombrar", "armar", "armadoAnular", "armadoEditar", "mermaGuardar", "mermaEditar", "mermaAnular",
       "jornadaGuardar", "jornadaCerrar", "jornadaReabrir", "donacionGuardar", "donacionAnular", "cierreGuardar", "cierreAnular"];
     var TIPOS = ["CANASTA", "BOLSA", "OTRO"];
 
@@ -81757,6 +81817,7 @@ var require_inv_eventos = __commonJS({
       if (real !== "TODO" && SEDES.indexOf(real) < 0) return { status: 503, body: { success: false, error: "No se pudo comprobar tu sede. Intenta de nuevo en unos segundos." } };
       if (accion === "estado") return { status: 200, body: await estado(pg, b || {}, usuario, real) };
       if (accion === "actividad") return actividad(pg, b || {}, usuario, real);
+      if (accion === "gerencia") return gerencia(pg, b || {}, usuario, real);   /* _INV_GERENCIA_V1 */
       const parte = PIDE[accion];
       if (!parte) return { status: 404, body: { success: false, error: "Accion desconocida" } };
       if (!(await permisosDe(pg, usuario))[parte]) return { status: 403, body: { success: false, restringido: true, parte, error: parte === "config" ? "Esta parte está restringida por seguridad. Si necesitas acceso, llama a Joel Timoteo."

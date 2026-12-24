@@ -69,7 +69,7 @@
   }
   var ev = function () { return S.est && S.est.evento; };
   /* _INV_CASILLAS_V1: partes habilitadas para el usuario (las dice el servidor). Si el servidor aún no las envía, como antes. */
-  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad', merma: 'Merma' };   /* _INV_MERMA_V1 */
+  var PARTE_NOMBRE = { recepcion: 'Recepción', armar: 'Armar', entrega: 'Entrega del día', reporte: 'Reporte del día', cierre: 'Justificar el saldo', config: 'Configuración', actividad: 'Actividad', merma: 'Merma', gerencia: 'Reporte para gerencia' };   /* _INV_MERMA_V1 */
   var P = function (k) { var E = S.est; if (!E) return false; if (!E.permisos) return k === 'config' ? !!E.config : k !== 'actividad'; return !!E.permisos[k]; };
   var tabPermitida = function (t) { return t === 'inicio' || t === 'config' || (t === 'dashboard' ? dashPermitido() : t === 'entrega' ? P('entrega') || P('reporte') : P(t)); };
   function restringida(nombre) {
@@ -79,7 +79,7 @@
   /* solo se muestran las pestañas de las partes habilitadas (Evento y Configuración siempre; Configuración avisa si está restringida) */
   function casillasArmazon() {
     if (!S.est || S.est.elegirSede) return;
-    ['recepcion', 'armar', 'merma', 'entrega', 'actividad', 'dashboard'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
+    ['recepcion', 'armar', 'merma', 'entrega', 'actividad', 'dashboard', 'gerencia'].forEach(function (t) { var b = $('evBtn-' + t); if (b) b.style.display = tabPermitida(t) ? '' : 'none'; });
     if (!tabPermitida(S.tab)) { S.tab = 'inicio'; if (typeof window.showTab === 'function') window.showTab('ev-inicio', $('evBtn-inicio')); }
   }
   var abierto = function () { var e = ev(); return !!e && e.estado === 'ABIERTO'; };
@@ -147,7 +147,7 @@
   var val = function (id) { var e = $(id); return e ? String(e.value).trim() : ''; };
 
   /* ───────────── armazón: pestañas nuevas y pestañas anteriores ───────────── */
-  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['merma', '🧯 Merma'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['dashboard', '📊 Dashboard'], ['config', '⚙️ Configuración']];   /* _INV_DASHBOARD_V1 */
+  var TABS = [['inicio', '🎯 Evento'], ['recepcion', '📦 Recepción'], ['armar', '🧺 Armar'], ['merma', '🧯 Merma'], ['entrega', '🚚 Entrega del día'], ['actividad', '📡 Actividad'], ['dashboard', '📊 Dashboard'], ['gerencia', '📑 Reporte gerencia'], ['config', '⚙️ Configuración']];   /* _INV_DASHBOARD_V1; _INV_GERENCIA_V1: + Reporte gerencia */
   function armazon() {
     var tabs = document.querySelector('.tabs'); if (!tabs || $('tab-ev-inicio')) return !!tabs;
     var viejos = Array.prototype.slice.call(tabs.querySelectorAll('.tab-btn'));
@@ -1029,7 +1029,7 @@
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'evRespList'; document.body.appendChild(dl); }
     dl.innerHTML = ((S.est && S.est.responsables) || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
     if (S.est && S.est.elegirSede) { var cs = $('tab-ev-' + S.tab); if (cs) pSede(cs); return; }   /* _INV_SEDE_V1: primero la sede */
-    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, merma: pMerma, entrega: pEntrega, actividad: pActividad, dashboard: pDashboard, config: pConfig })[S.tab]();
+    ({ inicio: pInicio, recepcion: pRecepcion, armar: pArmar, merma: pMerma, entrega: pEntrega, actividad: pActividad, dashboard: pDashboard, config: pConfig, gerencia: function () { if (window._invGerencia) window._invGerencia.pintar(); else { var cg = $('tab-ev-gerencia'); if (cg) cg.innerHTML = '<div class="card"><div class="empty">⏳ Cargando...</div></div>'; } } })[S.tab]();   /* _INV_GERENCIA_V1 */
   }
 
   async function iniciar() {

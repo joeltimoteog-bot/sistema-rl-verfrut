@@ -2513,6 +2513,76 @@ with sync_playwright() as pw:
        and hj['Merma'][1] == 1 and 'Entregas' not in hj, json.dumps(r.get('hojas'), ensure_ascii=False)[:1500])
     ok('Inventario Merma: sin la casilla no se ve la pestaña; sin la migración avisa que no está activada',
        r.get('sinCasillaTab') and 'aún no está activado' in r.get('inactivo', ''), json.dumps(r, ensure_ascii=False)[:800])
+    # ── _INV_GERENCIA_V1 (24-dic): Reporte para gerencia (año y evento, actual/anteriores, indicadores, gráficos, responsables, PDF y Excel) ──
+    r = pag.evaluate("""async () => {
+        if (!window._invEv || !window._invGerencia) return { sin: true };
+        const f0 = window.fetch, u0 = sessionStorage.getItem('user'), X0 = window.XLSX, o0 = window.open, ped = [], hojas = []; let archivo = '', escrito = '', perm = { gerencia: false, reporte: true }, prohibir = false;
+        window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: (a) => ({ a }), book_append_sheet: (wb, ws, n) => hojas.push([n, ws.a.length - 1, JSON.stringify(ws.a.slice(0, 3))]) }, writeFile: (wb, n) => { archivo = n; } };
+        window.open = () => ({ document: { open() {}, write(t) { escrito += t; }, close() {} } });
+        const E1 = { id: 7, titulo: 'CANASTA <img src=x onerror=window.__xss2=1>', anio: 2026, tipo: 'CANASTA', estado: 'ABIERTO', desde: '2026-12-10', hasta: '2026-12-24', previstas: 100 };
+        const ER = Object.assign({}, E1, { armadas: 80, entregadas: 75, cierres: 0, saldo: 5, lista: 65, tickets: 7, donaciones: 3, dias_entrega: 3, recibido: 370, danado: 4, merma: 6, pedido: 400, recibido_pedido: 366 });
+        const E2 = { id: 8, titulo: 'DIA DE LA MADRE', anio: 2026, tipo: 'BOLSA', estado: 'CERRADO', previstas: 10, armadas: 10, entregadas: 10, cierres: 0, saldo: 0, lista: 10, tickets: 0, donaciones: 0, dias_entrega: 1, recibido: 10, danado: 0, merma: 0, pedido: 10, recibido_pedido: 10 };
+        const det = (id) => id === 8 ? Object.assign({}, E2, { dias: [{ fecha: '2026-05-07', saldo_anterior: 10, armadas: 0, lista: 10, tickets: 0, donaciones: 0, entregadas: 10, cierres: 0, saldo: 0 }], productos: [{ producto: 'ACEITE', pedido: 10, recibido: 10, danado: 0, merma: 0, usado: 10, salidas: 0, stock: 0, falta: 0 }], responsables: [], donaciones_lista: [], donaciones_autorizadas: 0, cierres_lista: [], jornadas_sin_cerrar: 0 })
+          : Object.assign({}, ER, { dias: [{ fecha: '2026-12-11', saldo_anterior: 0, armadas: 80, lista: 0, tickets: 0, donaciones: 0, entregadas: 0, cierres: 0, saldo: 80 }, { fecha: '2026-12-12', saldo_anterior: 80, armadas: 0, lista: 40, tickets: 5, donaciones: 3, entregadas: 48, cierres: 0, saldo: 32 }, { fecha: '2026-12-13', saldo_anterior: 32, armadas: 0, lista: 25, tickets: 2, donaciones: 0, entregadas: 27, cierres: 0, saldo: 5 }],
+            productos: [{ producto: 'PANETON', pedido: 100, recibido: 100, danado: 4, merma: 0, usado: 80, salidas: 0, stock: 16, falta: 4 }, { producto: 'LECHE', pedido: 300, recibido: 270, danado: 0, merma: 6, usado: 240, salidas: 0, stock: 24, falta: 30 }],
+            responsables: [{ responsable: 'Pedro <b>Ruiz</b>', subresponsables: ['Rosa'], autorizan: ['Jefatura RRLL'], dias: 2, lista: 65, tickets: 7, donaciones: 3, entregadas: 75 }],
+            donaciones_lista: [{ fecha: '2026-12-12', cantidad: 3, recibe: 'Parroquia', autoriza: 'Jefatura RRLL', sustento: '' }], donaciones_autorizadas: 3, cierres_lista: [], jornadas_sin_cerrar: 1 });
+        const est = () => ({ success: true, sede: 'PIURA', puedeElegir: false, config: false, permisos: perm, eventos: [E1], sectores: [], responsables: [], evento: Object.assign({}, E1, { dias: [], productos: [], receta: [], recepciones: [], armados: [], jornadas: [], donaciones: [], cierres_lista: [], max_armables: 0, armadas: 0, entregadas: 0, saldo: 0 }) });
+        window.fetch = async function (u, o) {
+          const url = String((u && u.url) || u); if (url.indexOf('/inve/') < 0) return f0.apply(this, arguments);
+          const acc = url.split('/inve/')[1].split('?')[0], b = JSON.parse((o && o.body) || '{}'); if (acc === 'gerencia') ped.push(b);
+          if (acc === 'gerencia' && prohibir) return new Response(JSON.stringify({ success: false, restringido: true, error: 'No tienes habilitado el Reporte para gerencia.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          const id = b.evento_id === '' || b.evento_id == null ? 7 : Number(b.evento_id);
+          const d = acc === 'estado' ? est() : acc === 'gerencia' ? { success: true, sede: 'PIURA', sede_nombre: 'Piura', anio: Number(b.anio) || 2026, anios: [2026, 2025], eventos: [ER, E2], evento: det(id), generado: '2026-12-24T15:30:00Z', usuario: 'jtimoteo', usuario_nombre: 'JOEL TIMOTEO' } : { success: true };
+          return new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const g = id => document.getElementById(id), espera = ms => new Promise(z => setTimeout(z, ms)), T = id => (g(id) ? g(id).innerText.replace(/\\s+/g, ' ') : '');
+        const res = {};
+        try {
+          sessionStorage.setItem('rl_inv_bienvenida', '1');
+          await window._invEv.cargar(7); await espera(100);
+          res.ocultaSin = !g('evBtn-gerencia') || g('evBtn-gerencia').style.display === 'none';
+          perm = { gerencia: true, reporte: true }; await window._invEv.cargar(7); await espera(100);
+          res.visibleCon = !!g('evBtn-gerencia') && g('evBtn-gerencia').style.display !== 'none';
+          window._invEv.ir('gerencia'); await espera(400);
+          res.t1 = T('tab-ev-gerencia').slice(0, 12000);
+          res.svgs = document.querySelectorAll('#tab-ev-gerencia svg').length;
+          res.barras = document.querySelectorAll('#tab-ev-gerencia rect').length;
+          res.filasResp = document.querySelectorAll('#tab-ev-gerencia table.ig-t').length;
+          res.pedido1 = JSON.stringify(ped[0] || {});
+          res.xss = !!window.__xss2 || !!document.querySelector('#tab-ev-gerencia img') || !!document.querySelector('#tab-ev-gerencia td b b');
+          g('igXls').click(); await espera(300);
+          res.archivo = archivo; res.hojas = hojas.map(h => h[0] + ':' + h[1]).join(',');
+          g('igPdf').click(); await espera(100);
+          res.pdf = /Confidencial/.test(escrito) && /<svg/.test(escrito) && /window\\.print/.test(escrito) && /Pedro &lt;b&gt;Ruiz/.test(escrito);
+          g('igVB').click(); await espera(100);
+          res.t2 = T('tab-ev-gerencia').slice(0, 2000);
+          const ver = [...document.querySelectorAll('#tab-ev-gerencia .ig-ver')].find(b => b.dataset.id === '8'); ver.click(); await espera(400);
+          res.pedido2 = JSON.stringify(ped[ped.length - 1] || {}); res.t3 = T('tab-ev-gerencia').slice(0, 900);
+          const sa = g('igAnio'); sa.value = '2025'; sa.dispatchEvent(new Event('change', { bubbles: true })); await espera(300);
+          res.pedido3 = JSON.stringify(ped[ped.length - 1] || {});
+          prohibir = true; window._invGerencia.G.datos = null; window._invGerencia.G.error = ''; window._invGerencia.pintar(); await espera(400);
+          res.t4 = T('tab-ev-gerencia').slice(0, 400);
+          window._invGerencia.G.restringido = false; window._invGerencia.G.error = ''; prohibir = false;
+        } finally { window.fetch = f0; window.XLSX = X0; window.open = o0; sessionStorage.setItem('user', u0 || '{}'); }
+        return res; }""")
+    ok('Inventario, Reporte para gerencia: la pestaña solo aparece con su casilla (inv_gerencia); con ella pide el reporte del evento',
+       r.get('ocultaSin') and r.get('visibleCon') and '"anio":""' in r.get('pedido1', '') and '"sede":"PIURA"' in r['pedido1'], json.dumps(r, ensure_ascii=False)[:600])
+    ok('Inventario, Reporte para gerencia: reporte parcial con indicadores (80 armadas, 80% de lo previsto, 75 entregadas, saldo 5, 93.8% avance, 91.5% recepción, 2.7% pérdida)',
+       'Reporte parcial' in r.get('t1', '') and '80' in r['t1'] and '80.0% de 100 previstas' in r['t1'] and 'lista 65 · tickets 7 · donaciones 3' in r['t1'] and '93.8%' in r['t1'] and '91.5%' in r['t1'] and '2.7%' in r['t1'], r.get('t1', '')[:1500])
+    ok('Inventario, Reporte para gerencia: gráficos (entregas por día con barras, distribución), responsables, indicadores, productos, resumen y nota confidencial',
+       r.get('svgs', 0) >= 2 and r.get('barras', 0) >= 4 and 'Responsables de la entrega' in r.get('t1', '') and 'Rosa' in r['t1'] and 'Jefatura RRLL' in r['t1'] and 'Indicadores del evento' in r['t1']
+       and '3 de 3 autorizadas' in r['t1'] and 'Resumen para gerencia' in r['t1'] and 'Confidencial' in r['t1'] and 'JOEL TIMOTEO' in r['t1'] and 'Días de entrega sin cerrar' in r['t1'], r.get('t1', '')[:2500])
+    ok('Inventario, Reporte para gerencia: el texto de títulos y nombres no se interpreta como código',
+       r.get('xss') is False, str(r.get('xss')))
+    ok('Inventario, Reporte para gerencia: Excel con hojas Resumen, Por día, Productos, Responsables, Donaciones y Justificaciones; PDF con gráficos, nota confidencial e impresión',
+       r.get('archivo', '').startswith('Reporte gerencia CANASTA') and r['archivo'].endswith('.xlsx') and 'Resumen:' in r.get('hojas', '') and 'Por día:3' in r['hojas'] and 'Productos:2' in r['hojas'] and 'Responsables:1' in r['hojas'] and 'Donaciones:1' in r['hojas'] and 'Justificaciones:0' in r['hojas'] and r.get('pdf'),
+       json.dumps([r.get('archivo'), r.get('hojas'), r.get('pdf')], ensure_ascii=False))
+    ok('Inventario, Reporte para gerencia: reportes anteriores con tarjetas y comparativo; "Ver reporte final" pide ese evento; cambiar el año pide ese año',
+       'Comparativo entre eventos de 2026' in r.get('t2', '') and 'DIA DE LA MADRE' in r['t2'] and 'Ver reporte final' in r['t2'] and '"evento_id":8' in r.get('pedido2', '') and 'Reporte final' in r.get('t3', '') and '"anio":2025' in r.get('pedido3', ''),
+       json.dumps([r.get('t2', '')[:500], r.get('pedido2'), r.get('t3', '')[:200], r.get('pedido3')], ensure_ascii=False))
+    ok('Inventario, Reporte para gerencia: si el servidor lo niega se muestra restringido (llamar a Joel Timoteo)',
+       'restringido' in r.get('t4', '') and 'Joel Timoteo' in r['t4'], r.get('t4', ''))
     # ── _INV_REP_INGRESOS_V1 (15-dic): el Reporte del dia (PDF) trae tambien los ingresos de productos de esa fecha ──
     r = pag.evaluate("""async () => {
         if (!window._invEv) return { sin: true };
