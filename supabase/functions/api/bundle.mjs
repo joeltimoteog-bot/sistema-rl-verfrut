@@ -70767,7 +70767,106 @@ var require_cumpl_motor = __commonJS({
       });
       return out.sort();
     }
-    var AUS_TIPOS = ["VACACIONES", "DESCANSO MEDICO", "ACCIDENTE", "LICENCIA", "OTRO"];
+    var AUS_TIPOS = ["VACACIONES", "DESCANSO MEDICO", "ACCIDENTE", "LICENCIA", "OTRO", "EMERGENCIA PERSONAL"];
+    /* _KPI_EXCEP_CLIMA_V1 (24-dic-2026, decision de Joel: lluvias, vias cortadas, trabajo remoto, casas inundadas)
+       · EMERGENCIA PERSONAL: ausencia que puede ir SIN reemplazo; sus dias no cuentan para el KPI y lo que vencia se corre.
+       · Dias de excepcion por clima (cumpl_config "excepciones_clima"), por sede y sectores (vacio = todos):
+           SIN_ACCESO y SUSPENSION: el dia no es habil para los plazos; REMOTO: habil para el trabajo de computadora
+           (casos, informes, registro), no habil para el trabajo de campo (visitas y capacitaciones ETI).
+           Capacitaciones ETI de esos dias: por reprogramar dentro de 10 dias habiles; si no, cuenta como no ejecutada.
+       · Registran: jtimoteo, lcovenas y administradores con alcance GENERAL. No bloquea el ingreso.
+       Apagar todo el efecto en los calculos (los registros se conservan): secreto KPI_EXCEP=off. */
+    var AUS_SIN_REEMP = ["EMERGENCIA PERSONAL"];
+    var EXC_TIPOS = { SIN_ACCESO: "Sin acceso a campo", REMOTO: "Trabajo remoto", SUSPENSION: "Suspensi\xF3n de labores" };
+    var EXC_OLMOS = ["OLMOS", "BOMAREA", "PIRONA", "MOSQUETA", "HEFEI", "LEFKADA"];
+    var _excOff = () => String((typeof process !== "undefined" && process.env && process.env.KPI_EXCEP) || "").toLowerCase() === "off";
+    var excN = (s) => String(s == null ? "" : s).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+    var excF = (s) => /^\d{4}-\d\d-\d\d$/.test(String(s || "")) && (/* @__PURE__ */ new Date(s + "T00:00:00Z")).toISOString().slice(0, 10) === s;
+    function excSedeDe(x) {
+      const t = excN(x && x.empresa) + " | " + excN(x && x.sector);
+      return EXC_OLMOS.some((k) => t.indexOf(k) >= 0) ? "OLMOS" : "PIURA";
+    }
+    function excSecOk(x, sector) {
+      if (!x.sectores || !x.sectores.length) return true;
+      const s = excN(sector);
+      if (!s) return false;
+      return x.sectores.some((z) => {
+        const k = excN(z);
+        return !!k && (k === s || k.length >= 4 && s.length >= 4 && (s.indexOf(k) >= 0 || k.indexOf(s) >= 0));
+      });
+    }
+    function excParse(v) {
+      let arr = [];
+      try {
+        arr = JSON.parse(String(v === null || v === void 0 || v === "" ? "[]" : v));
+      } catch (e) {
+        arr = [];
+      }
+      return Array.isArray(arr) ? arr.filter((x) => x && typeof x === "object" && x.id && EXC_TIPOS[x.tipo] && excF(x.desde) && excF(x.hasta) && (x.sede === "PIURA" || x.sede === "OLMOS")) : [];
+    }
+    function crearExc(raw) {
+      const todas = _excOff() ? [] : excParse(raw && raw.excepciones_clima);
+      const lista = todas.filter((x) => !x.anulada);
+      function bloquea(s, ctx, campo) {
+        if (!lista.length || !ctx || !s) return null;
+        let sede = null;
+        for (const x of lista) {
+          if (s < x.desde || s > x.hasta) continue;
+          if (x.tipo === "REMOTO" && !campo) continue;
+          if (sede === null) sede = excSedeDe(ctx);
+          if (x.sede !== sede || !excSecOk(x, ctx.sector)) continue;
+          return x;
+        }
+        return null;
+      }
+      const enRango = (d, h) => lista.filter((x) => x.desde <= h && x.hasta >= d);
+      return { todas, lista, bloquea, enRango };
+    }
+    function excAplicar(listaIn, b, hoyS, ahoraTxt, por) {
+      const L = JSON.parse(JSON.stringify(listaIn || []));
+      const op = String(b.op || "registrar");
+      const dmyS = (s) => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+      const masDias = (s, n) => { const d = /* @__PURE__ */ new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+      if (op === "registrar") {
+        const tipo = String(b.tipo || "").trim().toUpperCase();
+        if (!EXC_TIPOS[tipo]) return { error: "Elige el tipo de excepci\xF3n." };
+        const sede = String(b.sede || "").trim().toUpperCase();
+        if (sede !== "PIURA" && sede !== "OLMOS") return { error: "Elige la sede." };
+        const desde = String(b.desde || "").trim(), hasta = String(b.hasta || desde).trim();
+        if (!excF(desde)) return { error: "Fecha de inicio no v\xE1lida." };
+        if (!excF(hasta)) return { error: "Fecha de fin no v\xE1lida." };
+        if (hasta < desde) return { error: "La fecha de fin es anterior al inicio." };
+        if (masDias(desde, 61) < hasta) return { error: "Una excepci\xF3n puede durar como m\xE1ximo 62 d\xEDas. Reg\xEDstrala por partes." };
+        if (desde > masDias(hoyS, 15)) return { error: "Solo se registran excepciones pasadas o de los pr\xF3ximos 15 d\xEDas." };
+        if (desde < "2026-01-01") return { error: "Fecha de inicio fuera del a\xF1o de evaluaci\xF3n." };
+        let sectores = Array.isArray(b.sectores) ? b.sectores : String(b.sectores || "").split(/[,;]/);
+        sectores = sectores.map((x) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean);
+        const vistos = {};
+        sectores = sectores.filter((x) => { const k = excN(x); if (vistos[k]) return false; vistos[k] = 1; return true; }).slice(0, 60);
+        const motivo = String(b.motivo || "").replace(/\s+/g, " ").trim().slice(0, 300);
+        if (motivo.length < 5) return { error: "Escribe el motivo (m\xEDnimo 5 caracteres)." };
+        const sustento = String(b.sustento || "").trim().slice(0, 500);
+        const igual = L.find((x) => !x.anulada && x.tipo === tipo && x.sede === sede && x.desde === desde && x.hasta === hasta && excN((x.sectores || []).join(",")) === excN(sectores.join(",")));
+        if (igual) return { error: "Esa excepci\xF3n ya est\xE1 registrada." };
+        const x = { id: "EXC-" + String(b.id_nuevo || "").replace(/[^\w-]/g, "").slice(0, 24), tipo, sede, sectores, desde, hasta, motivo, sustento, registrado: ahoraTxt, por };
+        if (x.id === "EXC-") return { error: "Falta el identificador." };
+        if (L.some((y) => y.id === x.id)) return { error: "Esa excepci\xF3n ya fue registrada." };
+        L.push(x);
+        return { lista: L, id: x.id, x, log: ["REGISTRADA", EXC_TIPOS[tipo] + " \xB7 " + sede + " \xB7 " + (sectores.length ? sectores.join(", ") : "todos los sectores") + " \xB7 " + dmyS(desde) + (hasta !== desde ? " al " + dmyS(hasta) : "") + " \xB7 " + motivo] };
+      }
+      if (op === "anular") {
+        const x = L.find((y) => y.id === String(b.id || ""));
+        if (!x || x.anulada) return { error: "No se encontr\xF3 la excepci\xF3n." };
+        const motivo = String(b.motivo || "").replace(/\s+/g, " ").trim().slice(0, 300);
+        if (motivo.length < 5) return { error: "Escribe por qu\xE9 se anula (m\xEDnimo 5 caracteres)." };
+        x.anulada = true;
+        x.anulado = ahoraTxt;
+        x.anulado_por = por;
+        x.anulado_motivo = motivo;
+        return { lista: L, id: x.id, x, log: ["ANULADA", EXC_TIPOS[x.tipo] + " \xB7 " + x.sede + " \xB7 " + dmyS(x.desde) + " \xB7 " + motivo] };
+      }
+      return { error: "Operaci\xF3n no v\xE1lida." };
+    }
     function ausParse(v) {
       let arr = [];
       try {
@@ -70834,13 +70933,19 @@ var require_cumpl_motor = __commonJS({
         });
         return best && tot * 2 > hab ? best : null;
       }
+      const hayEmerg = lista.some((a) => AUS_SIN_REEMP.indexOf(String(a.tipo || "").toUpperCase()) >= 0);   /* _KPI_EXCEP_CLIMA_V1 */
+      function emerg(u, s) {
+        if (!hayEmerg || !u) return null;
+        const a = ausencia(u, s);
+        return a && AUS_SIN_REEMP.indexOf(String(a.tipo || "").toUpperCase()) >= 0 && !reemp(a) ? a : null;
+      }
       function etiqueta(o, a) {
         o.cubre_a = String(titular(a).nombre || a.nombre || "");
         o.ausencia_tipo = String(a.tipo || "");
         o.ausencia_hasta = String(a.hasta || "");
         return o;
       }
-      return { todas, lista, vig, ausencia, reemp, titular, coberturas, duenoEn, cobCaso, semana, etiqueta };
+      return { todas, lista, vig, ausencia, reemp, titular, coberturas, duenoEn, cobCaso, semana, etiqueta, emerg, hayEmerg };
     }
     function ausAplicar(lista, b, usuarios, hoyS, ahoraTxt, por) {
       const L = JSON.parse(JSON.stringify(lista || []));
@@ -70871,8 +70976,9 @@ var require_cumpl_motor = __commonJS({
         if (hasta && !esF(hasta)) return { error: "Fecha de fin no valida." };
         if (hasta && hasta < desde) return { error: "La fecha de fin es anterior al inicio." };
         const rp = by[usr(b.reemplazo)];
-        if (!rp || !rp.activo) return { error: "Elige un reemplazo activo." };
-        if (rp.usuario === tit.usuario) return { error: "El reemplazo no puede ser la misma persona." };
+        const sinR = AUS_SIN_REEMP.indexOf(tipo) >= 0 && !String(b.reemplazo || "").trim();   /* _KPI_EXCEP_CLIMA_V1: emergencia personal sin reemplazo */
+        if (!sinR && (!rp || !rp.activo)) return { error: "Elige un reemplazo activo." };
+        if (!sinR && rp.usuario === tit.usuario) return { error: "El reemplazo no puede ser la misma persona." };
         const cruce = L.find((x) => !x.anulada && x.id !== (a && a.id) && usr(x.usuario) === tit.usuario && x.desde <= (hasta || "9999-12-31") && desde <= (x.hasta || "9999-12-31"));
         if (cruce) return { error: "Ya tiene una ausencia registrada que se cruza (" + dmyS(cruce.desde) + (cruce.hasta ? " al " + dmyS(cruce.hasta) : " en adelante") + ")." };
         const obs = String(b.obs || "").trim().slice(0, 300);
@@ -70890,10 +70996,10 @@ var require_cumpl_motor = __commonJS({
         a.tipo = tipo;
         a.desde = desde;
         a.hasta = hasta;
-        a.reemplazo = rp.usuario;
-        a.reemplazo_nombre = rp.nombre;
+        a.reemplazo = sinR ? "" : rp.usuario;
+        a.reemplazo_nombre = sinR ? "" : rp.nombre;
         a.obs = obs;
-        return { lista: L, id: a.id, a, log: [tit.usuario, op === "registrar" ? "REGISTRADA" : "EDITADA", tipo + " " + dmyS(desde) + (hasta ? " al " + dmyS(hasta) : " en adelante") + " \xB7 reemplazo: " + rp.nombre + (obs ? " \xB7 " + obs : "")] };
+        return { lista: L, id: a.id, a, log: [tit.usuario, op === "registrar" ? "REGISTRADA" : "EDITADA", tipo + " " + dmyS(desde) + (hasta ? " al " + dmyS(hasta) : " en adelante") + (sinR ? " \xB7 sin reemplazo" : " \xB7 reemplazo: " + rp.nombre) + (obs ? " \xB7 " + obs : "")] };
       }
       if (op === "reincorporar" || op === "anular") {
         const a = L.find((x) => x.id === String(b.id || ""));
@@ -70966,7 +71072,7 @@ var require_cumpl_motor = __commonJS({
         if (!c.fecha_envio_informe) return false;
         const base = c.fecha_reporte || c.fecha_registro;
         if (!base) return false;
-        const lim = sumarHabiles(base, plazoEn(cfg, "plazo_investigacion", ymd(c.fecha_registro)));
+        const lim = sumarHabiles(base, plazoEn(cfg, "plazo_investigacion", ymd(c.fecha_registro)), ctxC(c));
         return c.fecha_envio_informe <= lim;
       };
       const CAL_DIAS = calParseDias(cfg.dias), CAL_FER = {};
@@ -70977,35 +71083,62 @@ var require_cumpl_motor = __commonJS({
         _CANJ.trabaja.forEach((f) => { delete CAL_FER[f]; });
         _CANJ.descansa.forEach((f) => { CAL_FER[f] = 1; });
       }
-      function esHabil(f) {
+      const EXC = crearExc(cfg.raw || {});   /* _KPI_EXCEP_CLIMA_V1: ctx = { sector, empresa, u } del caso / usuario / programacion; sin ctx, el calendario de siempre */
+      function esHabil(f, ctx, campo) {
         if (CAL_DIAS.indexOf(f.getUTCDay()) < 0) return false;
-        return !CAL_FER[ymd(f)];
+        if (CAL_FER[ymd(f)]) return false;
+        if (ctx) {
+          const s = ymd(f);
+          if (EXC.bloquea(s, ctx, campo)) return false;
+          if (ctx.u && AUS.emerg(ctx.u, s)) return false;
+        }
+        return true;
       }
-      function limiteVisita(lunes, plazo) {
+      function limiteVisita(lunes, plazo, ctx, campo) {
         let cur = copia(lunes), g = 0;
-        while (!esHabil(cur) && g++ < 30) cur = sumar(cur, 1);
+        while (!esHabil(cur, ctx, campo) && g++ < 90) cur = sumar(cur, 1);
         const n = parseInt(plazo, 10) || 1;
-        return n > 1 ? sumarHabiles(cur, n - 1) : cur;
+        return n > 1 ? sumarHabiles(cur, n - 1, ctx, campo) : cur;
       }
-      function sumarHabiles(desde, n) {
+      function sumarHabiles(desde, n, ctx, campo) {
         let cur = copia(desde), cont = 0, guardia = 0;
         n = parseInt(n, 10) || 0;
-        while (cont < n && guardia < 90) {
+        const tope = ctx ? 200 : 90;
+        while (cont < n && guardia < tope) {
           cur = sumar(cur, 1);
-          if (esHabil(cur)) cont++;
+          if (esHabil(cur, ctx, campo)) cont++;
           guardia++;
         }
         return cur;
       }
-      function habilesEntre(a, b) {
+      function habilesEntre(a, b, ctx, campo) {
         if (b <= a) return 0;
         let cur = copia(a), n = 0, g = 0;
         while (cur < b && g < 400) {
           cur = sumar(cur, 1);
-          if (esHabil(cur)) n++;
+          if (esHabil(cur, ctx, campo)) n++;
           g++;
         }
         return n;
+      }
+      function ctxC(c) {
+        if (!c || !EXC.lista.length && !AUS.hayEmerg) return null;
+        return { sector: c.sector, empresa: c.empresa, u: AUS.hayEmerg ? usuarioPor(usuarios || [], c.supervisor || c.registrado_por) : null };
+      }
+      function campoBloqueado(u, lunes) {
+        if (!u || !EXC.lista.length) return null;
+        let hab = 0, bl = 0, x0 = null;
+        for (let i = 0; i < 7; i++) {
+          const d = sumar(lunes, i);
+          if (!esHabil(d)) continue;
+          hab++;
+          const x = EXC.bloquea(ymd(d), u, true);
+          if (x) {
+            bl++;
+            x0 = x0 || x;
+          }
+        }
+        return hab && bl * 2 > hab ? x0 : null;
       }
       function semaforo(limite, hoy) {
         const rest = hoy > limite ? -Math.max(1, habilesEntre(limite, hoy)) : habilesEntre(hoy, limite);
@@ -71077,15 +71210,15 @@ var require_cumpl_motor = __commonJS({
         if (!informeEntregado(c)) {
           etapa = "Investigaci\xF3n e informe";
           plazo = plazoEn(cfg, "plazo_investigacion", fReg);
-          limite = sumarHabiles(base, plazo);
+          limite = sumarHabiles(base, plazo, ctxC(c));
         } else if (!c.enlace_reporte) {
           etapa = "Carga de reporte/descargo";
           plazo = plazoEn(cfg, "plazo_documentos", fReg);
-          limite = sumarHabiles(base, plazo);
+          limite = sumarHabiles(base, plazo, ctxC(c));
         } else {
           etapa = "Cierre del caso";
           plazo = plazoEn(cfg, "plazo_cierre", fReg);
-          limite = sumarHabiles(base, plazo);
+          limite = sumarHabiles(base, plazo, ctxC(c));
         }
         let s = semaforo(limite, hoy);
         const avance = informeEntregado(c) && c.enlace_reporte ? 80 : informeEntregado(c) ? 50 : 20;
@@ -71138,8 +71271,8 @@ var require_cumpl_motor = __commonJS({
           const fi = fechaV(v.fecha_inicio), ff = fechaV(v.fecha_fin) || fi, finf = fechaV(v.fecha_informe);
           if (fi && ff && fi <= domingoPasado && ff >= lunesPasado || finf && finf >= lunesPasado && finf <= domingoPasado) reportaron[usr(v.supervisor)] = true;
         });
-        const limite = limiteVisita(lunesEsta, cfg.plazo_visita_dias);
-        const s = semaforo(limite, hoy);
+        const limiteGen = limiteVisita(lunesEsta, cfg.plazo_visita_dias);
+        const sGen = semaforo(limiteGen, hoy);
         sups.forEach((nombreSup) => {
           const key = usr(nombreSup);
           let ok = !!reportaron[key];
@@ -71152,6 +71285,9 @@ var require_cumpl_motor = __commonJS({
           if (aunNoEntraba(usuarioPor(usuarios, nombreSup), domPasadoDia)) return;
           if (ok) return;
           const tU = usuarioPor(usuarios, nombreSup), aS = tU ? AUS.semana(tU, lunesPasado, ymd, sumar) : null;
+          if (tU && campoBloqueado(tU, lunesPasado)) return;   /* _KPI_EXCEP_CLIMA_V1: semana sin campo (clima): no se pide el informe */
+          const limX = tU && EXC.lista.length ? limiteVisita(lunesEsta, cfg.plazo_visita_dias, tU, true) : null;
+          const limite = limX || limiteGen, s = limX ? semaforo(limX, hoy) : sGen;
           let rp = null;
           if (aS) {
             rp = AUS.reemp(aS);
@@ -71230,7 +71366,7 @@ var require_cumpl_motor = __commonJS({
           if (!AUS.duenoEn(c, u, ymd(fin))) return;
           cerrados++;
           sumaDias += dias(base, fin);
-          const lim = sumarHabiles(base, plazoEn(cfg, "plazo_cierre", ymd(c.fecha_registro)));
+          const lim = sumarHabiles(base, plazoEn(cfg, "plazo_cierre", ymd(c.fecha_registro)), ctxC(c));
           if (fin <= lim) enPlazo++;
           else fuera++;
         });
@@ -71256,13 +71392,13 @@ var require_cumpl_motor = __commonJS({
         if (lv) {
           for (; ; d = sumar(d, 7)) {
             const dom = sumar(d, 6);
-            const limV = limiteVisita(sumar(d, 7), cfg.plazo_visita_dias || 1);
+            const limV = limiteVisita(sumar(d, 7), cfg.plazo_visita_dias || 1, EXC.lista.length ? u : null, true);
             if (dom >= hoy || limV >= hoy) break;
             if (aunNoEntraba(u, dom)) continue;
-            const propia = propio && !AUS.semana(u, d, ymd, sumar) ? 1 : 0;
+            const propia = propio && !AUS.semana(u, d, ymd, sumar) && !campoBloqueado(u, d) ? 1 : 0;
             const titulares = [];
             cobV.forEach((a) => {
-              if (AUS.semana(AUS.titular(a), d, ymd, sumar) === a) titulares.push(AUS.titular(a));
+              if (AUS.semana(AUS.titular(a), d, ymd, sumar) === a && !campoBloqueado(AUS.titular(a), d)) titulares.push(AUS.titular(a));
             });
             const obl = propia + titulares.length;
             if (!obl) continue;
@@ -71500,6 +71636,7 @@ var require_cumpl_motor = __commonJS({
           }
           if (ok) return;
           if (aunNoEntraba(usuarioPor(usuarios, nombreSup), domDia)) return;
+          if (campoBloqueado(usuarioPor(usuarios, nombreSup), lunesPasado)) return;   /* _KPI_EXCEP_CLIMA_V1 */
           const tU = usuarioPor(usuarios, nombreSup), aS = tU ? AUS.semana(tU, lunesPasado, ymd, sumar) : null;
           if (aS) {
             const rp = AUS.reemp(aS);
@@ -71563,7 +71700,7 @@ var require_cumpl_motor = __commonJS({
           if (!map[sup]) map[sup] = { supervisor: supTxt, total: 0, cumplidos: 0, fueraPlazo: 0, pendientes: 0 };
           map[sup].total++;
           const estado = String(c.estado || "").toUpperCase();
-          const lim = sumarHabiles(fRep, plazoEn(cfg, "plazo_investigacion", ymd(c.fecha_registro)));
+          const lim = sumarHabiles(fRep, plazoEn(cfg, "plazo_investigacion", ymd(c.fecha_registro)), ctxC(c));
           const vencido = lim && hoy.getTime() > lim.getTime();
           if (estado.indexOf("RETRAS") !== -1) map[sup].fueraPlazo++;
           else if (c.fecha_envio_informe) {
@@ -71596,10 +71733,10 @@ var require_cumpl_motor = __commonJS({
         cumplPanel,
         getCumplimiento,
         getCumplimientoCasos,
-        _kpi: { esHabil, sumarHabiles, habilesEntre, AUS, esDelUsuario, concluido, casos, cfg, usuarios }
+        _kpi: { esHabil, sumarHabiles, habilesEntre, AUS, EXC, campoBloqueado, esDelUsuario, concluido, casos, cfg, usuarios }
       };
     }
-    module.exports = { crearMotor, canjesRefrescar, _canjesFijar: (t, d) => { _CANJ = { t: Date.now(), trabaja: t || [], descansa: d || [] }; }, plazosHist, plazoEn, crearAus, ausParse, ausAplicar, AUS_TIPOS, nombreMatch, calParseDias, calParseFeriados, _t: { parse, fechaV, semanaNum, semanaISO, hoyLima, ymd } };
+    module.exports = { crearMotor, canjesRefrescar, _canjesFijar: (t, d) => { _CANJ = { t: Date.now(), trabaja: t || [], descansa: d || [] }; }, plazosHist, plazoEn, crearAus, ausParse, ausAplicar, AUS_TIPOS, AUS_SIN_REEMP, EXC_TIPOS, excParse, excAplicar, crearExc, excSedeDe, nombreMatch, calParseDias, calParseFeriados, _t: { parse, fechaV, semanaNum, semanaISO, hoyLima, ymd } };
   }
 });
 
@@ -71611,8 +71748,21 @@ var require_cumpl_guardar = __commonJS({
     var TH = require_tablas_hoja();
     var CG = require_cv_guardar();
     var CAP = require_cap_guardar();
-    var ACCIONES = ["cumplJustificar", "cumplConfigGuardar", "cumplRestriccionLevantar", "cumplAusencia"];
+    var ACCIONES = ["cumplJustificar", "cumplConfigGuardar", "cumplRestriccionLevantar", "cumplAusencia", "cumplExcepcion"];
     var AUS_DUENOS = ["jtimoteo"];
+    var EXC_DUENOS = ["jtimoteo", "lcovenas"];   /* _KPI_EXCEP_CLIMA_V1: y los administradores con alcance GENERAL */
+    var EXC_ROLES = ["administrador", "jefa_rl"];
+    var EXC_DESC = "DIAS DE EXCEPCION POR CLIMA (sin acceso, remoto, suspension). Se editan SOLO desde Gestion Usuarios (no a mano)";
+    async function puedeExcepcion(pool, usuario, rol) {
+      const u = String(usuario || "").trim().toLowerCase();
+      if (EXC_DUENOS.indexOf(u) >= 0) return true;
+      if (EXC_ROLES.indexOf(String(rol || "").trim().toLowerCase()) < 0) return false;
+      try {
+        return (await require_sede().alcanceDe(pool, u)).alcance === "GENERAL";
+      } catch (e) {
+        return false;
+      }
+    }
     var PLAZOS_CASO = ["plazo_investigacion", "plazo_documentos", "plazo_cierre"];
     var CLAVES = ["cumpl_justif", "cumpl_restricc", "cumpl_config", "cumpl_historial"];
     var ADMIN = ["administrador", "administrador 01", "administrador 02", "coordinador", "jefa_rl"];
@@ -71930,6 +72080,46 @@ var require_cumpl_guardar = __commonJS({
           log = filaLog(ms, r.log[0], "AUSENCIA", "", "", r.log[1], "", r.a.hasta || "", "", "", "", u, r.log[2]);
           resp = { success: true, id: r.id, ausencias: r.lista };
           celdasPrueba = nueva;
+        } else if (accion === "cumplExcepcion") {   /* _KPI_EXCEP_CLIMA_V1 */
+          const u = usr(usuario);
+          if (!await puedeExcepcion(pool, u, rol)) {
+            await tx.rollback();
+            return rechazo("Solo Joel Timoteo, Eduardo Cove\xF1as o un administrador general (ambas sedes) registran d\xEDas de excepci\xF3n.");
+          }
+          const T = await TH.leer(pool, "cumpl_config");
+          if (!T) {
+            await tx.rollback();
+            return { status: 503, body: { success: false, error: "Tabla de configuracion aun no cargada" } };
+          }
+          const rr = await tx.request().query(`SELECT * FROM ${TH.ESQ.cumpl_config.tabla} ORDER BY fila`);
+          const filas = rr.recordset.map((x) => TH.aCeldas("cumpl_config", x));
+          let i = filas.findIndex((r2) => S(r2[0] === void 0 ? "" : r2[0]).trim() === "excepciones_clima");
+          if (i < 0) {
+            const nuevaF = ["excepciones_clima", "[]", EXC_DESC, ahora, "sistema"].map(CAP.comoHoja);
+            await CAP.agregarFilas(tx, "cumpl_config", [nuevaF]);
+            filas.push(nuevaF);
+            i = filas.length - 1;
+          }
+          const p = limaPartes(ms);
+          const r = MOTOR.excAplicar(MOTOR.excParse(S(filas[i][1] === void 0 ? "" : filas[i][1])), Object.assign({}, b, { id_nuevo: clave || String(ms) }), hoyYmd(ms), hoyYmd(ms) + " " + p2(p.h) + ":" + p2(p.mi), u);
+          if (r.error) {
+            await tx.rollback();
+            return rechazo(r.error);
+          }
+          const json = JSON.stringify(r.lista);
+          const nueva = filas[i].slice();
+          while (nueva.length < 5) nueva.push("");
+          nueva[1] = CAP.comoHoja(json);
+          nueva[3] = CAP.comoHoja(ahora);
+          nueva[4] = CAP.comoHoja(u);
+          await cambiarFila(tx, "cumpl_config", i + 1, nueva);
+          tocar.push("cumpl_config");
+          cuerpo.config = [{ clave: "excepciones_clima", valor: json }];
+          cuerpo.por = u;
+          cuerpo.fecha = ahora.toISOString();
+          log = filaLog(ms, u, "EXCEPCION CLIMA", "", "", r.log[0], "", r.x.hasta || "", "", "", "", u, r.log[1]);
+          resp = { success: true, id: r.id, excepciones: r.lista };
+          celdasPrueba = nueva;
         } else {
           if (ADMIN.indexOf(String(rol || "").trim().toLowerCase()) < 0) {
             await tx.rollback();
@@ -71971,7 +72161,7 @@ var require_cumpl_guardar = __commonJS({
         throw e;
       }
     }
-    module.exports = { ejecutar, encendido, paraMotor, configDe, restriccDe, usuarioPor, ymdParse, ACCIONES, CLAVES, filaLog };
+    module.exports = { ejecutar, encendido, paraMotor, configDe, restriccDe, usuarioPor, ymdParse, ACCIONES, CLAVES, filaLog, puedeExcepcion };
   }
 });
 
@@ -72363,6 +72553,8 @@ var require_kpi_motor = __commonJS({
   "shared/kpi-motor.js"(exports, module) {
     "use strict";
     var { plazoEn, nombreMatch } = require_cumpl_motor();
+    var EXC_TIPOS_K = require_cumpl_motor().EXC_TIPOS || {};   /* _KPI_EXCEP_CLIMA_V1 */
+    var dmy4 = (s) => s ? String(s).slice(8, 10) + "/" + String(s).slice(5, 7) + "/" + String(s).slice(0, 4) : "";
     var PERIODO = { ini: "2026-09-01", fin: "2026-12-31", curso_desde: "2026-12-01" };
     var VISORES = ["jtimoteo", "lcovenas"];
     var EDITORES = ["jtimoteo"];
@@ -72596,7 +72788,19 @@ var require_kpi_motor = __commonJS({
           sectores: enlace.eti_sectores.length ? enlace.eti_sectores : [p.tipo === "ASIST" ? "COORDINACI\xD3N RR.LL." : "SIN SECTOR"]
         };
       });
-      return { hoy: hoyS, periodo: PERIODO, rango: R, personas: salida, avisos };
+      const excepciones = M.EXC ? M.EXC.enRango(R.desde, R.hasta).map((x) => ({ id: x.id, tipo: x.tipo, tipo_txt: EXC_TIPOS_K[x.tipo] || x.tipo, sede: x.sede, sectores: x.sectores || [], desde: x.desde, hasta: x.hasta, motivo: x.motivo || "" })) : [];   /* _KPI_EXCEP_CLIMA_V1 */
+      return { hoy: hoyS, periodo: PERIODO, rango: R, personas: salida, avisos, excepciones };
+      function motivoCorre(base, limB, lim, ctx) {
+        if (!lim || !limB || lim.getTime() === limB.getTime()) return "";
+        const tipos = {};
+        for (let d = new Date(base.getTime() + DIA); d <= lim; d = new Date(d.getTime() + DIA)) {
+          const s = ymd(d), x = M.EXC && M.EXC.bloquea(s, ctx, false);
+          if (x) tipos[String(EXC_TIPOS_K[x.tipo] || x.tipo).toLowerCase()] = 1;
+          else if (ctx.u && M.AUS.emerg && M.AUS.emerg(ctx.u, s)) tipos["emergencia personal"] = 1;
+        }
+        const n = M.habilesEntre(limB, lim);
+        return "Plazo corrido: venc\xEDa el " + dm(ymd(limB)) + " y pasa al " + dm(ymd(lim)) + " (" + n + " d\xEDa" + (n === 1 ? "" : "s") + " no h\xE1bil" + (n === 1 ? "" : "es") + " por " + (Object.keys(tipos).join(", ") || "excepci\xF3n") + ")";
+      }
       function casosDe(p, u, desde) {
         const out = [];
         (M.casos || []).forEach((c) => {
@@ -72613,8 +72817,15 @@ var require_kpi_motor = __commonJS({
             out.push({ c, ref, base, lim5: M.sumarHabiles(base, 5), excluido: "Reportado durante su ausencia: lo atiende " + (r ? r.nombre : "el reemplazo") + ". No cuenta para su KPI." });
             return;
           }
-          const lim5 = M.sumarHabiles(base, 5), lim3 = M.sumarHabiles(base, 3);
-          const limInt = M.sumarHabiles(base, plazoEn(M.cfg, "plazo_investigacion", ymd(c.fecha_registro || base)));
+          const _em = M.AUS.emerg ? M.AUS.emerg(u, b) : null;   /* _KPI_EXCEP_CLIMA_V1 */
+          if (_em) {
+            out.push({ c, ref, base, lim5: M.sumarHabiles(base, 5), excluido: "Reportado durante su emergencia personal (" + dmy4(_em.desde) + (_em.hasta ? " al " + dmy4(_em.hasta) : " en adelante") + "). No cuenta para su KPI." });
+            return;
+          }
+          const _cx = M.EXC && (M.EXC.lista.length || M.AUS.hayEmerg) ? { sector: c.sector, empresa: c.empresa, u } : null;
+          const lim5 = M.sumarHabiles(base, 5, _cx), lim3 = M.sumarHabiles(base, 3, _cx);
+          const limInt = M.sumarHabiles(base, plazoEn(M.cfg, "plazo_investigacion", ymd(c.fecha_registro || base)), _cx);
+          const corre = _cx ? motivoCorre(base, M.sumarHabiles(base, 5), lim5, _cx) : "";
           const inf = E.informes && E.informes[String(c.nro)];
           let fi = null, fuente = "";
           const fUrl = fechaDeUrl(c.enlace_informe);
@@ -72654,7 +72865,7 @@ var require_kpi_motor = __commonJS({
               fuente = "";
             }
           }
-          out.push({ c, ref, base, lim5, lim3, limInt, fi, fuente, fSubida, cubre: !propio, sinFecha: !!(c.enlace_informe && !fi) });
+          out.push({ c, ref, base, lim5, lim3, limInt, fi, fuente, fSubida, cubre: !propio, sinFecha: !!(c.enlace_informe && !fi), corre });
         });
         return out;
       }
@@ -72718,6 +72929,7 @@ var require_kpi_motor = __commonJS({
               mensaje: "Caso N\xB0 " + c.nro + " (" + (c.nombre || "") + ") vence " + (rest === 0 ? "HOY" : "ma\xF1ana") + " (" + dm(ymd(x.lim5)) + ") y a\xFAn no tiene informe."
             });
           }
+          if (x.corre && e.detalle) e.detalle += " \xB7 " + x.corre;   /* _KPI_EXCEP_CLIMA_V1 */
           ev.push(e);
         });
         return {
@@ -72742,15 +72954,16 @@ var require_kpi_motor = __commonJS({
         ats.forEach((a) => {
           const f = String(a.fecha_atencion).slice(0, 10), fr = a.fecha_registro ? String(a.fecha_registro).slice(0, 10) : "";
           const fd0 = aFecha(f), hIni0 = String(a.hora_inicio || "").slice(0, 5);
-          const lim0 = !M.esHabil(fd0) || /^\d{2}:\d{2}$/.test(hIni0) && hIni0 > HORA_CIERRE ? ymd(M.sumarHabiles(fd0, 1)) : f;
+          const _ca = M.EXC && M.EXC.lista.length ? { sector: a.fundo || a.sector || "", empresa: a.empresa || "" } : null;   /* _KPI_EXCEP_CLIMA_V1 */
+          const lim0 = !M.esHabil(fd0, _ca) || /^\d{2}:\d{2}$/.test(hIni0) && hIni0 > HORA_CIERRE ? ymd(M.sumarHabiles(fd0, 1, _ca)) : f;
           if (!enR(lim0)) return;
           if (!fr) {
             sinHora++;
             return;
           }
           const fd = aFecha(f), hIni = String(a.hora_inicio || "").slice(0, 5), hReg = String(a.fecha_registro).slice(11, 16);
-          const pasaDia = !M.esHabil(fd) || /^\d{2}:\d{2}$/.test(hIni) && hIni > HORA_CIERRE;
-          const limite = pasaDia ? ymd(M.sumarHabiles(fd, 1)) : f;
+          const pasaDia = !M.esHabil(fd, _ca) || /^\d{2}:\d{2}$/.test(hIni) && hIni > HORA_CIERRE;
+          const limite = pasaDia ? ymd(M.sumarHabiles(fd, 1, _ca)) : f;
           if (fr === limite && hReg && hReg > HORA_CIERRE) {
             fuera.push({
               ref: "Atenci\xF3n N\xB0 " + a.nro + " (" + a.anio + ")",
@@ -72875,7 +73088,15 @@ var require_kpi_motor = __commonJS({
           if (((typeof process !== 'undefined' && process.env && process.env.ETI_RANGO) || '') !== 'off' && (tema === 'CAPACITACIONES ETI' || opcional) && fechas.length) {
             const ini = fechas[0];
             if (fin < desde || !enR(fin)) return;
-            const enRg = d => !!d && d >= ini && d <= fin;
+            let finE = fin, _xbR = null;   /* _KPI_EXCEP_CLIMA_V1: dias de excepcion dentro del rango -> 10 dias habiles mas para reprogramar */
+            if (M.EXC && M.EXC.lista.length && !opcional) {
+              const _cxR = { sector: g.sector, empresa: g.empresa || "" };
+              for (let _d = aFecha(ini); _d && ymd(_d) <= fin; _d = new Date(_d.getTime() + DIA)) {
+                const _x = M.EXC.bloquea(ymd(_d), _cxR, true);
+                if (_x) { _xbR = _x; const _l = ymd(M.sumarHabiles(aFecha(_x.hasta), 10, _cxR, true)); if (_l > finE) finE = _l; }
+              }
+            }
+            const enRg = d => !!d && d >= ini && d <= finE;
             const pref = opcional ? ['REFORZAMIENTO|', 'CAPACITACIONES ETI|'] : [tema + '|'];
             const diasReg = {};
             const lateProg = {}; (g.ejecuciones || []).forEach(x => { if (!x || !x.prog) return; const rr = x.real ? String(x.real).slice(0, 10) : ''; if (rr && !enRg(rr)) { if (lateProg[x.prog] !== false) lateProg[x.prog] = true; } else lateProg[x.prog] = false; });
@@ -72890,20 +73111,25 @@ var require_kpi_motor = __commonJS({
             if (ejecutada || nReg) {
               const realTarde = Object.keys(realDe).map(k => realDe[k]).filter(x => x > fin).sort()[0] || '';
               const fTarde = realTarde || fReg;
-              const tarde = !nReg && !!fTarde && fTarde > fin;
+              const tarde = !nReg && !!fTarde && fTarde > finE;
               if (tarde) e.real = fTarde;
               e.ok = !tarde;
               e.detalle = 'Programada ' + rTxt + (tarde ? ', ejecutada con retraso el ' + dm(fTarde) + ' (fuera del rango, sin reprogramación)' : ' · ejecutada' + (nReg ? ' (registros en ' + nReg + ' día(s) del rango)' : ''));
               if (opcional) e.detalle += ' · reforzamiento (opcional)';
               den++; if (e.ok) num++;
-            } else if (fin < hoyS) {
+            } else if (_xbR && fin < hoyS && hoyS <= finE) {   /* _KPI_EXCEP_CLIMA_V1 */
+              e.ok = null; e.pendiente = true; e.por_reprogramar = finE;
+              e.detalle = 'Programada ' + rTxt + ', con d\xEDas de excepci\xF3n (' + (EXC_TIPOS_K[_xbR.tipo] || _xbR.tipo) + '): por reprogramar hasta el ' + dmy4(finE) + '. No cuenta mientras tanto.';
+            } else if (finE < hoyS) {
               let _aus = null, _rmp = null;
               fechas.some(f => { const a = M.AUS && M.AUS.ausencia ? M.AUS.ausencia(u, f) : null, r = a && M.AUS.reemp(a); if (r) { _aus = a; _rmp = r; } return !!r; });
-              if (_rmp) { e.ok = null; e.detalle = 'Programada ' + rTxt + ' durante su ausencia (' + String(_aus.tipo || 'ausencia').toLowerCase() + '; reemplazo: ' + (_rmp.nombre || _rmp.usuario) + '). No cuenta para su KPI.'; }
+              const _emR = !_rmp && M.AUS.emerg ? fechas.map(f => M.AUS.emerg(u, f)).filter(Boolean)[0] : null;   /* _KPI_EXCEP_CLIMA_V1 */
+              if (_emR) { e.ok = null; e.detalle = 'Programada ' + rTxt + ' durante su emergencia personal. No cuenta para su KPI.'; }
+              else if (_rmp) { e.ok = null; e.detalle = 'Programada ' + rTxt + ' durante su ausencia (' + String(_aus.tipo || 'ausencia').toLowerCase() + '; reemplazo: ' + (_rmp.nombre || _rmp.usuario) + '). No cuenta para su KPI.'; }
               else if (opcional) { e.ok = null; e.detalle = 'Reforzamiento ' + rTxt + ' no realizado: es opcional, no suma ni resta.'; }
               else {
                 e.ok = false; den++;
-                e.detalle = 'Programada ' + rTxt + ' y no registrada como ejecutada' + (sustento ? '' : ' (sin reprogramación)');
+                e.detalle = 'Programada ' + rTxt + ' y no registrada como ejecutada' + (sustento ? '' : ' (sin reprogramación)') + (_xbR ? ' · tenía días de excepción (' + (EXC_TIPOS_K[_xbR.tipo] || _xbR.tipo) + ') y no se reprogramó dentro de los 10 días hábiles (hasta el ' + dmy4(finE) + ')' : '');
                 let sl = null; fechas.forEach(f => { sl = solDe(f) || sl; });
                 if (sl) e.detalle += String(sl.estado).toUpperCase() === 'PENDIENTE' ? ' · el ' + dm(String(sl.fecha).slice(0, 10)) + ' informó el motivo (' + (sl.motivo || '') + ') y pidió reprogramar: cuenta como no ejecutada hasta que el administrador asigne la nueva fecha' : ' · informó el motivo (' + (sl.motivo || '') + ')';
                 avisos.push({ clave: 'venc:eti:' + g.id + ':' + fin, codigo: 'K3', tipo: 'VENCIDO', mensaje: tema + ' programada ' + rTxt + ' (' + (g.sector || '') + ') no fue registrada como ejecutada.' });
@@ -72925,6 +73151,16 @@ var require_kpi_motor = __commonJS({
               ev.push(e);
               return;
             }
+            const _em = M.AUS.emerg ? M.AUS.emerg(u, f) : null;   /* _KPI_EXCEP_CLIMA_V1 */
+            if (_em && !ejec.has(f) && !globalEjec) {
+              e.ok = null;
+              e.detalle = "Programada el " + dm(f) + " durante su emergencia personal. No cuenta para su KPI.";
+              ev.push(e);
+              return;
+            }
+            const _cxE = { sector: g.sector, empresa: g.empresa || "" }, _xb = M.EXC && M.EXC.lista.length && !opcional ? M.EXC.bloquea(f, _cxE, true) : null;
+            const limR = _xb ? ymd(M.sumarHabiles(aFecha(_xb.hasta), 10, _cxE, true)) : "";
+            const finR = limR > fin ? limR : fin;
             if (sustento) e.sustento = sustento;
             const realEseDia = !!hechasReal[tema + "|" + f];
             const hecha = ejec.has(f) || realEseDia || globalEjec && f <= hoyS;
@@ -72932,13 +73168,19 @@ var require_kpi_motor = __commonJS({
               if (realDe[f]) {
                 e.real = realDe[f];
               }
-              const tarde = realDe[f] ? realDe[f] > fin && !realEseDia : !ejec.has(f) && !realEseDia && fReg && fReg > fin;
+              const tarde = realDe[f] ? realDe[f] > finR && !realEseDia : !ejec.has(f) && !realEseDia && fReg && fReg > finR;
               e.ok = !tarde;
               e.detalle = tarde ? "Programada el " + dm(f) + ", ejecutada reci\xE9n el " + dm(realDe[f] || fReg) + " (fuera de la fecha programada)" : "Programada el " + dm(f) + " \xB7 ejecutada" + (realDe[f] || fReg ? " (registro del " + dm(realDe[f] || fReg) + ")" : "");
               if (hechasReal[tema + "|" + f] === "rrll" && !ejec.has(f)) e.detalle += " \xB7 acta en el m\xF3dulo Capacitaciones del Sistema RR.LL.";
               if (opcional) e.detalle += " \xB7 reforzamiento (opcional)";
+              if (_xb && e.ok && (realDe[f] || fReg) > fin) e.detalle += " \xB7 reprogramada por excepci\xF3n (" + (EXC_TIPOS_K[_xb.tipo] || _xb.tipo) + "), dentro del plazo hasta el " + dmy4(limR);
               den++;
               if (e.ok) num++;
+            } else if (_xb && f < hoyS && hoyS <= limR) {   /* _KPI_EXCEP_CLIMA_V1 */
+              e.ok = null;
+              e.pendiente = true;
+              e.por_reprogramar = limR;
+              e.detalle = "Programada el " + dm(f) + ", d\xEDa con excepci\xF3n (" + (EXC_TIPOS_K[_xb.tipo] || _xb.tipo) + "): por reprogramar hasta el " + dmy4(limR) + ". No cuenta mientras tanto.";
             } else if (f < hoyS) {
               if (opcional) {
                 e.ok = null;
@@ -72947,6 +73189,7 @@ var require_kpi_motor = __commonJS({
                 e.ok = false;
                 den++;
                 e.detalle = "Programada el " + dm(f) + " y no registrada como ejecutada" + (sustento ? "" : " (sin reprogramaci\xF3n)");
+                if (_xb) e.detalle += " \xB7 ten\xEDa excepci\xF3n (" + (EXC_TIPOS_K[_xb.tipo] || _xb.tipo) + ") y no se reprogram\xF3 dentro de los 10 d\xEDas h\xE1biles (hasta el " + dmy4(limR) + ")";
                 const sl = solDe(f);
                 if (sl) e.detalle += String(sl.estado).toUpperCase() === "PENDIENTE" ? " \xB7 el " + dm(String(sl.fecha).slice(0, 10)) + " inform\xF3 el motivo (" + (sl.motivo || "") + ") y pidi\xF3 reprogramar: cuenta como no ejecutada hasta que el administrador asigne la nueva fecha" : " \xB7 inform\xF3 el motivo (" + (sl.motivo || "") + ")";
                 avisos.push({
@@ -73515,7 +73758,7 @@ var require_kpi_db = __commonJS({
     async function atenciones(pool) {
       const ini = new Date(Date.parse(K.PERIODO.ini + "T00:00:00Z") - 25 * 864e5).toISOString().slice(0, 10);
       const r = await pool.request().input("ini", sql.Date, ini).query(`
-    SELECT a.anio, a.nro, CONVERT(CHAR(10), a.fecha_atencion, 120) AS fecha_atencion, a.hora_inicio, a.usuario_sistema, a.supervisor, a.estado, a.nombre,
+    SELECT a.anio, a.nro, CONVERT(CHAR(10), a.fecha_atencion, 120) AS fecha_atencion, a.hora_inicio, a.usuario_sistema, a.supervisor, a.estado, a.nombre, a.empresa, a.fundo,
            CONVERT(CHAR(16), r.fecha_registro, 120) AS fecha_registro,
            a.remitido_a, CONVERT(CHAR(16), a.remitido_en, 120) AS remitido_en   /* _KPI_A2_V1 */
     FROM dbo.Atenciones a LEFT JOIN dbo.KPI_AtRegistro r ON r.anio = a.anio AND r.nro = a.nro
@@ -74100,7 +74343,7 @@ var require_cumpl = __commonJS({
         }
         return;
       }
-      if (["cumplPendientes", "cumplPanel", "getCumplimiento", "cumplAusencias", "getCumplimientoCasos", "cumplCompararCanjes"].indexOf(accion) < 0) {
+      if (["cumplPendientes", "cumplPanel", "getCumplimiento", "cumplAusencias", "getCumplimientoCasos", "cumplCompararCanjes", "cumplExcepciones"].indexOf(accion) < 0) {
         context.res = { status: 404, body: { success: false, error: "Accion desconocida: " + accion } };
         return;
       }
@@ -74120,6 +74363,28 @@ var require_cumpl = __commonJS({
           return;
         }
         if (sdC.m !== "TODO") cS = recorteCumpl(c, sdC, [_etiU, t && t.usuario, b.usuario]);
+        if (accion === "cumplExcepciones") {   /* _KPI_EXCEP_CLIMA_V1: lista de dias de excepcion (cada sede ve solo la suya) */
+          const rolT = String(t && t.rol || "").trim().toLowerCase(), uT = String(t && t.usuario || "").trim().toLowerCase();
+          if (!t || !(["jtimoteo", "lcovenas"].indexOf(uT) >= 0 || ["administrador", "coordinador", "jefa_rl"].indexOf(rolT) >= 0)) {
+            context.res = { status: 403, body: { success: false, error: "Sin permiso" } };
+            return;
+          }
+          const MX = require_cumpl_motor(), poolX = await getPool();
+          let exL = MX.excParse(c.D.config && c.D.config.raw && c.D.config.raw.excepciones_clima);
+          if (sdC.m !== "TODO") exL = exL.filter((x) => x.sede === sdC.m);
+          const sectores = { PIURA: [], OLMOS: ["Bomarea", "Pirona", "Mosqueta", "Hefei", "Lefkada"] };
+          try {
+            sectores.PIURA = (await require_db().pgDirecto().query("SELECT DISTINCT btrim(nombre::text) AS n FROM rl.inv_sectores WHERE coalesce(btrim(nombre::text), '') <> '' AND lower(coalesce(activo::text, 'true')) NOT IN ('false', '0', 'no') ORDER BY 1")).rows.map((x) => x.n);
+          } catch (eSx) {
+            sectores.PIURA = [];
+          }
+          if (sdC.m === "OLMOS") sectores.PIURA = [];
+          if (sdC.m === "PIURA") sectores.OLMOS = [];
+          let puede = false;
+          try { puede = await require_cumpl_guardar().puedeExcepcion(poolX, uT, rolT); } catch (eP) { puede = false; }
+          context.res = { status: 200, body: { success: true, hoy: _t.ymd(_t.hoyLima()), excepciones: exL, tipos: MX.EXC_TIPOS, sectores, sedes: sdC.m === "TODO" ? ["PIURA", "OLMOS"] : [sdC.m], puede_registrar: puede, sede: sdC.m, fuente: "azure" } };
+          return;
+        }
         if (accion === "cumplAusencias") {
           const rolT = String(t && t.rol || "").trim().toLowerCase();
           if (!t || !(String(t.usuario || "").trim().toLowerCase() === "jtimoteo" || ["administrador", "coordinador", "jefa_rl"].indexOf(rolT) >= 0)) {
@@ -81970,6 +82235,7 @@ var require_kpi = __commonJS({
           delete d.avisos;
           if (fS) {   /* _SEDE_KPI_V1 */
             d.personas = (d.personas || []).filter(deSede);
+            d.excepciones = (d.excepciones || []).filter((x) => x.sede === fS.modo);   /* _KPI_EXCEP_CLIMA_V1 */
             const perL = c.B.personas || [];   /* la alerta es de la sede de su persona (por usuario; si no trae usuario, por su nombre); sin persona = Piura */
             al = al.filter((a) => { const u = String(a.usuario || "").trim().toLowerCase(), pa = u ? perL.filter((x) => x.usuario === u)[0] : null;
               if (pa) return fS.persona(pa); if (u) return fS.persona({ usuario: u, nombre: a.nombre }); if (String(a.nombre || "").trim()) return fS.nombre(a.nombre); return fS.modo === "PIURA"; });
@@ -82023,7 +82289,7 @@ var require_kpi = __commonJS({
           if (fS) {   /* _SEDE_KPI_V1: del cierre guardado, solo las personas de la sede */
             const per = (inf.personas || []).filter(deSede);
             if (!per.length) return res(200, { success: false, sede: fS.modo, sin_personal: true, error: "El cierre de " + mes + " no tiene personal de la sede " + NOM_SEDE(fS.modo) });
-            return res(200, Object.assign({ success: true }, inf, { personas: per, serie: serieSede(inf.serie, mapaU(per)), sede: fS.modo }));
+            return res(200, Object.assign({ success: true }, inf, { personas: per, serie: serieSede(inf.serie, mapaU(per)), sede: fS.modo, excepciones: (inf.excepciones || []).filter((x) => x.sede === fS.modo) }));
           }
           return res(200, Object.assign({ success: true }, inf));
         }
@@ -88567,6 +88833,7 @@ var require_ausencia_bloqueo = __commonJS({
       const a = A && A.ausencia({ usuario: u }, hoy);
       if (!a) return null;
       const tipo = String(a.tipo || "").toUpperCase();
+      if (tipo === "EMERGENCIA PERSONAL") return null;   /* _KPI_EXCEP_CLIMA_V1: no bloquea el ingreso */
       const mensaje = "Estás " + (QUE[tipo] || "con una ausencia registrada") + " del " + dmy(a.desde) + (a.hasta ? " al " + dmy(a.hasta) : " en adelante") +
         ". Mientras dure no puedes ingresar al Sistema RR.LL. Si necesitas ingresar, comunícate con Joel Timoteo.";
       return { tipo, desde: String(a.desde || ""), hasta: String(a.hasta || ""), mensaje };

@@ -139,6 +139,8 @@ def resp_azure(url, post=''):
     if '/api/cumpl/guardar/' in url:
         acc = url.split('/api/cumpl/guardar/')[1].split('?')[0]
         CUMPLW['llamadas'].append(acc); CUMPLW['cuerpos'].append(post)
+        if acc == 'cumplExcepcion':   # _KPI_EXCEP_CLIMA_V1
+            return {'success': True, 'fuente': 'azure', 'id': 'EXC-2', 'excepciones': [{'id': 'EXC-1', 'tipo': 'SIN_ACCESO', 'sede': 'PIURA', 'sectores': ['San Vicente'], 'desde': '2026-12-21', 'hasta': '2026-12-26', 'motivo': 'Lluvias, via cortada', 'sustento': 'https://x/foto.jpg', 'registrado': '2026-12-24 09:00', 'por': 'jtimoteo'}, {'id': 'EXC-0', 'tipo': 'REMOTO', 'sede': 'PIURA', 'sectores': [], 'desde': '2026-12-10', 'hasta': '2026-12-10', 'motivo': 'Prueba anulada', 'registrado': '2026-12-11 09:00', 'por': 'lcovenas', 'anulada': True, 'anulado': '2026-12-11 10:00', 'anulado_por': 'jtimoteo', 'anulado_motivo': 'error de fecha'}]}
         if acc == 'cumplAusencia':
             if CUMPLW.get('rechazo'): return {'success': False, 'error': 'Ya tiene una ausencia registrada que se cruza (15/09/2026 en adelante).'}
             return {'success': True, 'fuente': 'azure', 'id': 'AUS-2', 'ausencias': AUS_LISTA + [{'id': 'AUS-2', 'usuario': 'baja2', 'nombre': 'X', 'tipo': 'VACACIONES', 'desde': '2026-10-01', 'hasta': '2026-10-15', 'reemplazo': 'jtimoteo', 'reemplazo_nombre': 'JOEL'}]}
@@ -147,6 +149,8 @@ def resp_azure(url, post=''):
         acc = url.split('/api/cumpl/')[1].split('?')[0]
         CUMPL['llamadas'].append(acc)
         if acc == 'cumplAusencias': return {'success': True, 'hoy': '2026-09-27', 'ausencias': AUS_LISTA, 'fuente': 'azure'}
+        if acc == 'cumplExcepciones': return {'success': True, 'hoy': '2026-12-24', 'fuente': 'azure', 'puede_registrar': True, 'sedes': ['PIURA', 'OLMOS'], 'sede': 'TODO',   # _KPI_EXCEP_CLIMA_V1
+            'tipos': {'SIN_ACCESO': 'Sin acceso a campo', 'REMOTO': 'Trabajo remoto', 'SUSPENSION': 'Suspensión de labores'}, 'sectores': {'PIURA': ['Limones', 'San Vicente'], 'OLMOS': ['Bomarea']}, 'excepciones': [{'id': 'EXC-1', 'tipo': 'SIN_ACCESO', 'sede': 'PIURA', 'sectores': ['San Vicente'], 'desde': '2026-12-21', 'hasta': '2026-12-26', 'motivo': 'Lluvias, via cortada', 'sustento': 'https://x/foto.jpg', 'registrado': '2026-12-24 09:00', 'por': 'jtimoteo'}, {'id': 'EXC-0', 'tipo': 'REMOTO', 'sede': 'PIURA', 'sectores': [], 'desde': '2026-12-10', 'hasta': '2026-12-10', 'motivo': 'Prueba anulada', 'registrado': '2026-12-11 09:00', 'por': 'lcovenas', 'anulada': True, 'anulado': '2026-12-11 10:00', 'anulado_por': 'jtimoteo', 'anulado_motivo': 'error de fecha'}]}
         if acc == 'cumplHistorial': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'SUPABASE'}], 'fuente': 'azure'}   # _CUMPL_HIST_SB_V1
         if acc == 'cumplJustificaciones': return {'success': True, 'data': [{'fecha': '2026-12-07', 'actividad': 'SUPABASE'}], 'fuente': 'azure'}   # _CUMPL_LECT_SB_V1
         if acc == 'cumplConfigListar': return dict(resp_google('cumplConfigListar'), fuente='azure')
@@ -192,6 +196,13 @@ def resp_azure(url, post=''):
             d = {'success': True, 'fuente': 'azure', 'puedeEditar': True, 'calculado': '2026-12-12T20:00:00.000Z', 'hoy': '2026-12-12', 'periodo': {'ini': '2026-10-01', 'fin': '2027-03-31'},
                  'rango': {'desde': '2026-10-01', 'hasta': '2026-12-12'}, 'personas': per, 'alertas': [], 'definiciones': [], 'cierres': [], 'hora_cierre': '23:59'}
             if SEDEP['kpi']: d['sede'] = SEDEP['kpi']
+            if SEDEP.get('kpi_exc'):   # _KPI_EXCEP_CLIMA_V1
+                d['rango'] = {'desde': '2026-12-01', 'hasta': '2026-12-24'}
+                d['excepciones'] = [{'id': 'EXC-1', 'tipo': 'SIN_ACCESO', 'tipo_txt': 'Sin acceso a campo', 'sede': 'PIURA', 'sectores': ['San Vicente'], 'desde': '2026-12-21', 'hasta': '2026-12-26', 'motivo': 'Lluvias'}]
+                d['personas'] = [{'usuario': 'ptamayo', 'nombre': 'POOL TAMAYO RODRIGUEZ', 'empresa': 'RAPEL', 'puesto': 'Supervisor GH', 'tipo': 'SUP', 'dni': '1', 'nota': None, 'cumpl': None, 'peso_evaluado': 0, 'complementarios': [], 'sectores': ['SAN VICENTE'],
+                    'ausencias': [{'tipo': 'EMERGENCIA PERSONAL', 'desde': '2026-12-21', 'hasta': '2026-12-23', 'reemplazo': ''}],
+                    'kpis': [{'codigo': 'K3', 'corto': 'Capacitaciones ETI', 'texto': 'Ejecutar el 95%', 'peso': 0.25, 'meta': 0.95, 'unidad': 'capacitaciones', 'estado': 'sin_datos', 'num': 0, 'den': 0,
+                              'evidencia': [{'ref': 'INGRESOS MASIVOS · SAN VICENTE', 'fecha': '2026-12-22', 'ok': None, 'pendiente': True, 'por_reprogramar': '2027-01-08', 'detalle': 'Programada el 22/12, día con excepción (Sin acceso a campo): por reprogramar hasta el 08/01/2027. No cuenta mientras tanto.'}]}]}]
             return d
         if acc == 'serie': return {'success': True, 'desde': '2026-10-01', 'hasta': '2026-12-12', 'serie': [], 'parcial': False, 'calculados': 0}
         if acc == 'capPlanListar': return {'success': True, 'plan': [], 'personas': per}
@@ -2932,6 +2943,34 @@ with sync_playwright() as pw:
     SEDEP['kpi'] = None
     pk.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pk.close()
 
+    # ───────── _KPI_EXCEP_CLIMA_V1 (24-dic-2026): pestaña Excepciones por clima en KPIs ─────────
+    pk = ctx.new_page(); errk = []
+    pk.on('pageerror', lambda e: errk.append(str(e)[:300]))
+    pk.on('dialog', lambda d: d.accept('Se registro por error') if d.type == 'prompt' else d.accept())
+    SEDEP['kpi_exc'] = True; CUMPL['llamadas'].clear(); CUMPLW['llamadas'].clear(); CUMPLW['cuerpos'].clear(); RED['google'].clear()
+    pk.goto(BASE + 'frontend/pages/kpis.html', wait_until='load'); pk.wait_for_timeout(3000)
+    r = pk.evaluate("""async () => { const b = document.querySelector('#tabs [data-t="s-excep"]'); if (!b) return 'SIN_PESTANA'; const orden = Array.from(document.querySelectorAll('#tabs button')).map(x => x.dataset.t).join(',');
+      b.click(); await new Promise(z => setTimeout(z, 1500));
+      return document.getElementById('s-excep').classList.contains('on') + ' || ' + document.getElementById('exResumen').innerText.replace(/\\s+/g, ' ') + ' || ' + document.getElementById('exLista').innerText.replace(/\\s+/g, ' ') + ' || ' + !!document.getElementById('exGuardar') + ' || ' + document.getElementById('exSede').options.length + ' || ' + orden; }""")
+    ok('KPIs: pestaña 🌧️ Excepciones (antes de Cómo se mide) con el resumen del periodo, la lista con estados y el formulario para quien puede registrar',
+       r.startswith('true || ') and 'Sin acceso a campo' in r and '12/2026' in r and 'VIGENTE' in r and 'ANULADA' in r and 'error de fecha' in r and ' || true || 2 || ' in r and r.endswith('s-excep,s-reglas') and 'cumplExcepciones' in CUMPL['llamadas'], r[:500])
+    r = pk.evaluate("""async () => { document.getElementById('exMotivo').value = ''; document.getElementById('exGuardar').click(); await new Promise(z => setTimeout(z, 400)); return document.getElementById('msg').innerText; }""")
+    ok('KPIs: sin motivo la excepción no se envía', CUMPLW['llamadas'] == [] and 'motivo' in r, r)
+    r = pk.evaluate("""async () => { const g = (i) => document.getElementById(i); g('exTipo').value = 'REMOTO'; g('exTipo').onchange(); g('exSede').value = 'PIURA'; g('exSede').onchange(); g('exTodos').checked = false; g('exTodos').onchange();
+      document.querySelector('.exSec[value="Limones"]').checked = true; g('exDesde').value = '2026-12-21'; g('exHasta').value = '2026-12-22'; g('exMotivo').value = 'Lluvias, trabajo desde casa';
+      const ef = g('exEfecto').innerText; g('exGuardar').click(); g('exGuardar').click(); await new Promise(z => setTimeout(z, 1500)); return g('msg').innerText + ' || ' + ef; }""")
+    cu = ''.join(CUMPLW['cuerpos'])
+    ok('KPIs: registrar excepción va a Supabase UNA vez (doble clic) con tipo, sede, sectores, fechas, motivo y huella; NO por Google',
+       CUMPLW['llamadas'] == ['cumplExcepcion'] and '"op":"registrar"' in cu and '"tipo":"REMOTO"' in cu and '"sede":"PIURA"' in cu and '"sectores":["Limones"]' in cu and '"desde":"2026-12-21"' in cu and '"hasta":"2026-12-22"' in cu and '"client_id":"exc-' in cu and 'Excepción registrada' in r and 'computadora' in r and not RED['google'], cu[:400] + ' | ' + r)
+    CUMPLW['llamadas'].clear(); CUMPLW['cuerpos'].clear()
+    pk.evaluate("() => document.querySelector('.exAnular[data-id=\"EXC-1\"]').click()"); pk.wait_for_timeout(1200)
+    cu = ''.join(CUMPLW['cuerpos'])
+    ok('KPIs: anular una excepción pide motivo y lo envía', CUMPLW['llamadas'] == ['cumplExcepcion'] and '"op":"anular"' in cu and '"id":"EXC-1"' in cu and '"motivo":"Se registro por error"' in cu, cu[:300])
+    r = pk.evaluate("""async () => { window._kpi.ir('s-tablero'); document.querySelector('tr.fila').click(); await new Promise(z => setTimeout(z, 500)); return document.getElementById('detalle').innerText.replace(/\\s+/g, ' '); }""")
+    ok('KPIs: en el detalle, la emergencia personal sale "sin reemplazo (esos días no cuentan)" y lo que queda por reprogramar con 🌧️', 'sin reemplazo (esos días no cuentan)' in r.lower() and '🌧️' in r and 'por reprogramar hasta el 08/01/2027' in r, r[:600])
+    ok('KPIs: pestaña Excepciones sin errores de JavaScript', not errk, '; '.join(errk[:3]))
+    SEDEP['kpi_exc'] = False; pk.close()
+
     # ───────── CALCULO REMUNERATIVO y LOGIN ─────────
     # ── Login: pedir acceso temporal fuera de horario va a Azure con las horas pedidas (_USR_AZURE_V1) ──
     pag = ctx.new_page(); errores = []
@@ -2974,6 +3013,10 @@ with sync_playwright() as pw:
     ok('Usuarios: registrar ausencia va a Azure UNA vez (doble clic), con titular, reemplazo y huella, NO por Google y sin aviso a Google (_SIN_AVISO_COLA_V1)', CUMPLW['llamadas'] == ['cumplAusencia'] and '"op":"registrar"' in cu and '"titular":"baja"' in cu and '"reemplazo":"jtimoteo"' in cu and '"client_id":"aus-' in cu and 'cumplAusencia' not in RED['google'] and 'cvAplicarDesdeAzure' not in RED['google'], ','.join(CUMPLW['llamadas']) + ' | ' + cu[:200] + ' | google: ' + ','.join(RED['google']))
     r = pag.evaluate("() => document.getElementById('tbAus').innerText")
     ok('Usuarios: tras guardar, la tarjeta muestra la nueva ausencia PROGRAMADA', 'PROGRAMADA' in r, r[:300].replace('\n', ' '))
+    CUMPLW['llamadas'].clear(); CUMPLW['cuerpos'].clear()   # _KPI_EXCEP_CLIMA_V1: emergencia personal sin reemplazo
+    r = pag.evaluate("async () => { _ausAbrir('baja'); const o = Array.from(document.querySelectorAll('#aus_tipo option')).some(x => x.value === 'EMERGENCIA PERSONAL'); sv('aus_tipo','EMERGENCIA PERSONAL'); sv('aus_reemp',''); sv('aus_desde','2026-12-21'); sv('aus_hasta','2026-12-23'); sv('aus_obs','casa inundada'); await _ausGuardarForm(); return o + ' || ' + ((document.getElementById('_toast') || {}).innerText || ''); }")
+    cu = ''.join(CUMPLW['cuerpos'])
+    ok('Usuarios: emergencia personal SIN reemplazo sí se guarda (_KPI_EXCEP_CLIMA_V1)', r.startswith('true') and CUMPLW['llamadas'] == ['cumplAusencia'] and '"tipo":"EMERGENCIA PERSONAL"' in cu and '"reemplazo":""' in cu, r + ' | ' + cu[:200])
     CUMPLW['llamadas'].clear(); CUMPLW['cuerpos'].clear()
     pag.evaluate("() => { _ausAbrir('ptamayo'); _ausReincorporar('AUS-1'); }"); pag.wait_for_timeout(900)
     cu = ''.join(CUMPLW['cuerpos'])

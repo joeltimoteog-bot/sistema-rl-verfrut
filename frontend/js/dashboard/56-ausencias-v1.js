@@ -10,7 +10,7 @@
 (function () {
   var AZ = 'https://rl-fn-verfrut.azurewebsites.net/api/cumpl/';
   function esDueno() { try { return String((USER && USER.usuario) || '').trim().toLowerCase() === 'jtimoteo'; } catch (e) { return false; } }   /* se evalua al usarse: USER puede cargarse despues */
-  var TIPO = { 'VACACIONES': '🏖️ Vacaciones', 'DESCANSO MEDICO': '🏥 Descanso médico', 'ACCIDENTE': '🚑 Accidente', 'LICENCIA': '📄 Licencia', 'OTRO': '📌 Otro' };
+  var TIPO = { 'VACACIONES': '🏖️ Vacaciones', 'DESCANSO MEDICO': '🏥 Descanso médico', 'ACCIDENTE': '🚑 Accidente', 'LICENCIA': '📄 Licencia', 'OTRO': '📌 Otro', 'EMERGENCIA PERSONAL': '🏠 Emergencia personal' };   /* _KPI_EXCEP_CLIMA_V1 */
   var A = { lista: [], hoy: '', cargado: false, titular: null, editId: null };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dmy(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
@@ -40,7 +40,7 @@
     var us = String(u.usuario || '').toLowerCase(), out = [];
     A.lista.forEach(function (a) {
       var e = estado(a); if (e !== 'VIGENTE' && e !== 'PROGRAMADA') return;
-      if (String(a.usuario).toLowerCase() === us) out.push('<span class="bg" style="background:' + (e === 'VIGENTE' ? '#fef3c7;color:#92400e' : '#e0f2fe;color:#075985') + ';display:inline-block;margin:1px 0">' + esc(TIPO[a.tipo] || a.tipo) + (e === 'PROGRAMADA' ? ' desde ' + dmy(a.desde) : '') + (a.hasta ? ' hasta ' + dmy(a.hasta) : '') + '</span><br><span style="font-size:11px;color:#64748b">reemplazo: ' + esc(a.reemplazo_nombre || nombreDe(a.reemplazo)) + '</span>');
+      if (String(a.usuario).toLowerCase() === us) out.push('<span class="bg" style="background:' + (e === 'VIGENTE' ? '#fef3c7;color:#92400e' : '#e0f2fe;color:#075985') + ';display:inline-block;margin:1px 0">' + esc(TIPO[a.tipo] || a.tipo) + (e === 'PROGRAMADA' ? ' desde ' + dmy(a.desde) : '') + (a.hasta ? ' hasta ' + dmy(a.hasta) : '') + '</span><br><span style="font-size:11px;color:#64748b">' + (a.reemplazo ? 'reemplazo: ' + esc(a.reemplazo_nombre || nombreDe(a.reemplazo)) : 'sin reemplazo') + '</span>');
       if (String(a.reemplazo).toLowerCase() === us) out.push('<span class="bg" style="background:#ede9fe;color:#5b21b6;display:inline-block;margin:1px 0">🔄 ' + (e === 'VIGENTE' ? 'Cubre a ' : 'Cubrirá a ') + esc(a.nombre || nombreDe(a.usuario)) + '</span>');
     });
     return out.join('<br>');
@@ -54,7 +54,7 @@
     card.style.display = ls.length || esDueno() ? 'block' : 'none';
     tb.innerHTML = ls.length ? ls.map(function (a) {
       var e = estado(a), col = e === 'VIGENTE' ? '#d1fae5;color:#065f46' : e === 'PROGRAMADA' ? '#e0f2fe;color:#075985' : '#f1f5f9;color:#64748b';
-      return '<tr><td><b>' + esc(a.nombre || nombreDe(a.usuario)) + '</b></td><td>' + esc(TIPO[a.tipo] || a.tipo) + (a.obs ? '<br><span style="font-size:11px;color:#64748b">' + esc(a.obs) + '</span>' : '') + '</td><td>' + dmy(a.desde) + '</td><td>' + (a.hasta ? dmy(a.hasta) : '<i style="color:#64748b">sin fecha</i>') + '</td><td>' + esc(a.reemplazo_nombre || nombreDe(a.reemplazo)) + '</td><td><span class="bg" style="background:' + col + '">' + e + '</span></td><td>' + (esDueno() ? '<button class="btn-a be" onclick="_ausAbrir(\'' + esc(a.usuario) + '\')">Gestionar</button>' : '') + '</td></tr>';
+      return '<tr><td><b>' + esc(a.nombre || nombreDe(a.usuario)) + '</b></td><td>' + esc(TIPO[a.tipo] || a.tipo) + (a.obs ? '<br><span style="font-size:11px;color:#64748b">' + esc(a.obs) + '</span>' : '') + '</td><td>' + dmy(a.desde) + '</td><td>' + (a.hasta ? dmy(a.hasta) : '<i style="color:#64748b">sin fecha</i>') + '</td><td>' + (a.reemplazo ? esc(a.reemplazo_nombre || nombreDe(a.reemplazo)) : '<i style="color:#64748b">sin reemplazo</i>') + '</td><td><span class="bg" style="background:' + col + '">' + e + '</span></td><td>' + (esDueno() ? '<button class="btn-a be" onclick="_ausAbrir(\'' + esc(a.usuario) + '\')">Gestionar</button>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="7" class="empty">Nadie ausente. Para registrar una ausencia usa el botón 🔄 Ausencia en la fila del usuario.</td></tr>';
   }
   window._ausAbrir = function (usuario) {
@@ -74,7 +74,7 @@
     var ls = A.lista.filter(function (a) { return String(a.usuario).toLowerCase() === A.titular && !a.anulada; }).sort(function (x, y) { return String(y.desde).localeCompare(String(x.desde)); });
     box.innerHTML = ls.length ? '<div style="font-size:11px;font-weight:700;color:#0a2463;letter-spacing:1px;margin-bottom:6px">AUSENCIAS REGISTRADAS</div>' + ls.map(function (a) {
       var e = estado(a);
-      return '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:220px;font-size:12.5px"><b>' + esc(TIPO[a.tipo] || a.tipo) + '</b> · ' + dmy(a.desde) + ' → ' + (a.hasta ? dmy(a.hasta) : 'sin fecha fin') + ' · reemplazo: <b>' + esc(a.reemplazo_nombre) + '</b> <span class="bg" style="background:#f1f5f9;color:#334155">' + e + '</span></span>' +
+      return '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:220px;font-size:12.5px"><b>' + esc(TIPO[a.tipo] || a.tipo) + '</b> · ' + dmy(a.desde) + ' → ' + (a.hasta ? dmy(a.hasta) : 'sin fecha fin') + (a.reemplazo ? ' · reemplazo: <b>' + esc(a.reemplazo_nombre) + '</b>' : ' · sin reemplazo') + ' <span class="bg" style="background:#f1f5f9;color:#334155">' + e + '</span></span>' +
         (e !== 'TERMINADA' ? '<button class="btn-a be" onclick="_ausEditar(\'' + a.id + '\')">✏️ Editar</button><button class="btn-a" style="background:#d1fae5;color:#065f46" onclick="_ausReincorporar(\'' + a.id + '\')">✅ Se reincorporó</button>' : '') +
         '<button class="btn-a" style="background:#fee2e2;color:#991b1b" onclick="_ausAnular(\'' + a.id + '\')">🗑️ Anular</button></div>';
     }).join('') : '';
@@ -101,11 +101,11 @@
   window._ausGuardarForm = async function () {
     var b = { tipo: v('aus_tipo'), reemplazo: v('aus_reemp'), desde: v('aus_desde'), hasta: v('aus_hasta'), obs: v('aus_obs').trim() };
     if (!b.tipo) { mostrarToast('❌ Elige el motivo', 'error'); return; }
-    if (!b.reemplazo) { mostrarToast('❌ Elige quién lo reemplaza', 'error'); return; }
+    if (!b.reemplazo && b.tipo !== 'EMERGENCIA PERSONAL') { mostrarToast('❌ Elige quién lo reemplaza', 'error'); return; }   /* _KPI_EXCEP_CLIMA_V1: la emergencia personal puede ir sin reemplazo */
     if (!b.desde) { mostrarToast('❌ Indica la fecha de inicio', 'error'); return; }
     if (b.hasta && b.hasta < b.desde) { mostrarToast('❌ La fecha fin es anterior al inicio', 'error'); return; }
     if (A.editId) { b.op = 'editar'; b.id = A.editId; } else { b.op = 'registrar'; b.titular = A.titular; }
-    var ok = await guardar(b, A.editId ? 'Ausencia actualizada' : 'Ausencia registrada: sus pendientes pasan a ' + nombreDe(b.reemplazo));
+    var ok = await guardar(b, A.editId ? 'Ausencia actualizada' : (b.reemplazo ? 'Ausencia registrada: sus pendientes pasan a ' + nombreDe(b.reemplazo) : 'Emergencia personal registrada: esos días no cuentan en su KPI'));
     if (ok) { ['aus_desde', 'aus_hasta', 'aus_obs'].forEach(function (id) { sv(id, ''); }); sv('aus_tipo', ''); sv('aus_reemp', ''); document.getElementById('ausBtnG').textContent = '💾 Registrar ausencia'; }
   };
   window._ausReincorporar = async function (id) {
