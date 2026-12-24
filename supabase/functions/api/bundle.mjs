@@ -63849,6 +63849,34 @@ var require_stats_pizarron = __commonJS({
   FROM Atenciones WITH (NOLOCK)
   WHERE detalle_documento IS NOT NULL AND detalle_documento != ''
   GROUP BY detalle_documento, supervisor, empresa, anio, ${SD_FO}, ${SD_US}`;
+    /* _STATS_PG_V1 (23-dic-2026, Fase 4): las dos consultas del pizarron escritas directo en Postgres. Medido en produccion:
+       la de tipos bajaba de 885 ms (promedio real) a 333 ms y la de estados de 580 a 274 ms. La lentitud era agrupar
+       columnas citext; aqui se agrupa por lower(texto), que da EXACTAMENTE los mismos grupos que citext, y se muestra uno
+       de los textos del grupo (citext tambien muestra uno cualquiera). Si la consulta nueva falla se usan las de siempre.
+       Interruptor: secreto STATS_PG=off. */
+    var SD_FO_PG = "CASE WHEN upper(btrim(coalesce(fundo::text, ''))) IN ('BOMAREA', 'PIRONA', 'MOSQUETA', 'HEFEI', 'LEFKADA') THEN 1 ELSE 0 END";
+    var SD_US_PG = "lower(btrim(coalesce(usuario_sistema::text, '')))";
+    var Q_BASE_PG = `
+  WITH h AS (SELECT (now() AT TIME ZONE 'America/Lima')::date AS hoy)
+  SELECT min(supervisor::text) AS supervisor, min(empresa::text) AS empresa, min(estado::text) AS estado, anio, mes,
+    ${SD_FO_PG} AS sd_fo, ${SD_US_PG} AS sd_us,
+    SUM(CASE WHEN fecha_atencion::date = h.hoy THEN 1 ELSE 0 END)::int AS hoy,
+    SUM(CASE WHEN EXTRACT(YEAR FROM fecha_atencion) = EXTRACT(YEAR FROM h.hoy) AND EXTRACT(MONTH FROM fecha_atencion) = EXTRACT(MONTH FROM h.hoy) THEN 1 ELSE 0 END)::int AS este_mes,
+    SUM(CASE WHEN EXTRACT(YEAR FROM fecha_atencion) = EXTRACT(YEAR FROM h.hoy) THEN 1 ELSE 0 END)::int AS este_anio,
+    COUNT(*)::int AS n
+  FROM rl.atenciones, h
+  GROUP BY lower(supervisor::text), lower(empresa::text), lower(estado::text), anio, mes, 6, 7`;
+    var Q_TIPO_PG = `
+  SELECT min(detalle_documento::text) AS tipo, min(supervisor::text) AS supervisor, min(empresa::text) AS empresa, anio,
+    ${SD_FO_PG} AS sd_fo, ${SD_US_PG} AS sd_us, COUNT(*)::int AS n
+  FROM rl.atenciones
+  WHERE detalle_documento IS NOT NULL AND detalle_documento::text <> ''
+  GROUP BY lower(detalle_documento::text), lower(supervisor::text), lower(empresa::text), anio, 5, 6`;
+    async function consultarPg() {
+      const pg = require_db().pgDirecto();
+      const [b, t] = await Promise.all([pg.query(Q_BASE_PG), pg.query(Q_TIPO_PG)]);
+      return [b.rows, t.rows];
+    }
     var REFRESCO_MIN_MS = 1e4;
     function invalidar() {
       _gen++;
@@ -63874,8 +63902,15 @@ var require_stats_pizarron = __commonJS({
       const gen = _gen;
       _enCurso = (async () => {
         const t0 = Date.now();
-        const [b, t] = await Promise.all([pool.request().query(Q_BASE), pool.request().query(Q_TIPO)]);
-        const a = { ts: Date.now(), ms: Date.now() - t0, base: b.recordset, tipo: t.recordset };
+        let filas = null, via = "tsql";
+        if (String(process.env.STATS_PG || "").toLowerCase() !== "off") {
+          try { filas = await consultarPg(); via = "pg"; } catch (ePg) { console.warn("[stats-pizarron] _STATS_PG_V1 fallo, se usa la consulta de siempre: " + (ePg && ePg.message)); filas = null; }
+        }
+        if (!filas) {
+          const [b, t] = await Promise.all([pool.request().query(Q_BASE), pool.request().query(Q_TIPO)]);
+          filas = [b.recordset, t.recordset];
+        }
+        const a = { ts: Date.now(), ms: Date.now() - t0, via, base: filas[0], tipo: filas[1] };
         _agg = a;
         if (gen !== _gen) a.ts = Date.now() - TTL_MS + REFRESCO_MIN_MS;
         return a;
