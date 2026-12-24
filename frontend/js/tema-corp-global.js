@@ -147,7 +147,27 @@
   function lumRel(c) { var a = c.slice(0, 3).map(function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * a[0] + .7152 * a[1] + .0722 * a[2]; }
   function contr(a, b) { var l1 = lumRel(a), l2 = lumRel(b); return (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05); }
   function grad(bi) { var m = String(bi).match(/rgba?\([^)]+\)|#[0-9a-f]{6}/gi); if (!m) return null; var cs = m.map(function (x) { if (x[0] === '#') { var n = parseInt(x.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1]; } return rgbDe(x); }).filter(function (c) { return c && c[3] > .35; }); if (!cs.length) return null; var r = [0, 0, 0]; cs.forEach(function (c) { r[0] += c[0]; r[1] += c[1]; r[2] += c[2]; }); return [Math.round(r[0] / cs.length), Math.round(r[1] / cs.length), Math.round(r[2] / cs.length), 1]; }
-  function fondo(el) { while (el && el !== document.documentElement) { var cs = getComputedStyle(el), c = rgbDe(cs.backgroundColor); if (c && c[3] > .35) return c; if (cs.backgroundImage && cs.backgroundImage !== 'none') { if (/url\(/.test(cs.backgroundImage)) return null; var g = grad(cs.backgroundImage); if (g) return g; } el = el.parentElement; } var b = rgbDe(getComputedStyle(document.body).backgroundColor); return b && b[3] > .35 ? b : [238, 241, 245, 1]; }
+  /* _CONTRASTE_LIVIANO_V1 (23-dic-2026, Fase 3): misma revision de contraste, mas liviana. (1) Durante una pasada se recuerda el
+     fondo ya calculado de cada elemento (antes se volvia a subir por todos los padres en cada texto: en un equipo lento eran
+     ~1 s al abrir el Panel); cambiar el color del texto no cambia ningun fondo, por eso el resultado es el mismo. (2) La pasada se
+     hace en tramos de ~12 ms para no congelar la pantalla, en el mismo orden de siempre. (3) Lo que pinta la pagina despues se
+     revisa sin repetir nodos que ya estan dentro de otro pendiente. Volver a lo de antes: localStorage.rl_contraste_liviano = 'off' */
+  var LIVIANO = true; try { LIVIANO = localStorage.getItem('rl_contraste_liviano') !== 'off'; } catch (e) {}
+  var MEMO = null;
+  function fondo(el) {
+    var cam = [], fin;
+    while (el && el !== document.documentElement) {
+      if (MEMO && MEMO.has(el)) { fin = MEMO.get(el); break; }
+      var cs = getComputedStyle(el), c = rgbDe(cs.backgroundColor), r;
+      if (c && c[3] > .35) r = c;
+      else if (cs.backgroundImage && cs.backgroundImage !== 'none') { if (/url\(/.test(cs.backgroundImage)) r = null; else { var g = grad(cs.backgroundImage); if (g) r = g; } }
+      if (r !== undefined) { if (MEMO) MEMO.set(el, r); fin = r; break; }
+      cam.push(el); el = el.parentElement;
+    }
+    if (fin === undefined) { var b = rgbDe(getComputedStyle(document.body).backgroundColor); fin = b && b[3] > .35 ? b : [238, 241, 245, 1]; }
+    if (MEMO) for (var k = 0; k < cam.length; k++) MEMO.set(cam[k], fin);
+    return fin;
+  }
   function hsl(c) { var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), h = 0, s = 0, l = (mx + mn) / 2; if (mx !== mn) { var d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; }
   function ajustar(el) {
     try {
@@ -162,11 +182,22 @@
       el.style.setProperty('color', nuevo, 'important'); el.setAttribute('data-cg-c', '1');
     } catch (e) {}
   }
-  function contraste(raiz) { try { var r = raiz || document.body; if (!r || !r.querySelectorAll) return; if (r.nodeType === 1) ajustar(r); var l = r.querySelectorAll('*'); for (var i = 0; i < l.length && i < 6000; i++) ajustar(l[i]); } catch (e) {} }
+  function contraste(raiz) {
+    try {
+      var r = raiz || document.body; if (!r || !r.querySelectorAll) return;
+      if (!LIVIANO) { if (r.nodeType === 1) ajustar(r); var l0 = r.querySelectorAll('*'); for (var j = 0; j < l0.length && j < 6000; j++) ajustar(l0[j]); return; }
+      var l = r.querySelectorAll('*'), n = Math.min(l.length, 6000), i = -1, memo = new Map();
+      (function tramo() {
+        var t0 = Date.now(); MEMO = memo;
+        try { while (i < n && Date.now() - t0 < 12) { if (i < 0) { if (r.nodeType === 1) ajustar(r); } else ajustar(l[i]); i++; } } catch (e) {} finally { MEMO = null; }
+        if (i < n) setTimeout(tramo, 0);
+      })();
+    } catch (e) {}
+  }
   var pend = [], tmr = null;
   function vigilar() {
     try {
-      new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes && m.addedNodes.forEach(function (n) { if (n.nodeType === 1) pend.push(n); }); if (m.type === 'attributes' && m.target.nodeType === 1 && !m.target.hasAttribute('data-cg-c')) pend.push(m.target); }); if (!tmr) tmr = setTimeout(function () { var l = pend.splice(0, 400); tmr = null; l.forEach(function (n) { if (n.isConnected) contraste(n); }); }, 350); })
+      new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes && m.addedNodes.forEach(function (n) { if (n.nodeType === 1) pend.push(n); }); if (m.type === 'attributes' && m.target.nodeType === 1 && !m.target.hasAttribute('data-cg-c')) pend.push(m.target); }); if (!tmr) tmr = setTimeout(function () { var l = pend.splice(0, 400); tmr = null; if (LIVIANO) { var vis = new Set(); l = l.filter(function (n) { if (!n.isConnected || vis.has(n)) return false; vis.add(n); return true; }); l = l.filter(function (n) { for (var k = 0; k < l.length; k++) if (l[k] !== n && l[k].contains(n)) return false; return true; }); } l.forEach(function (n) { if (n.isConnected) contraste(n); }); }, 350); })
         .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     } catch (e) {}
   }
