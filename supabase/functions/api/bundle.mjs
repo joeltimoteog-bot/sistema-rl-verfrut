@@ -62996,6 +62996,97 @@ var require_atenciones_batch = __commonJS({
   }
 });
 
+// salud-log/index.js
+var require_salud_log = __commonJS({
+  "salud-log/index.js"(exports, module) {
+    /* _SALUD_SUPABASE_V1 (23-dic-2026, opcion B aprobada por Joel): el registro de errores y lentitud que anota cada
+       navegador (salud.js) se guarda en Supabase (tabla rl.salud_log) y ya no en la hoja LOG_ERRORES de Google.
+       · POST saludlog/registrar: lo manda salud.js en lotes (hasta 50). Funciona tambien en la pantalla de ingreso
+         (sin sesion), por eso tiene topes: 50 registros por envio, textos recortados y un limite de envios por equipo.
+         Responde {ok:true} igual que Google; si algo falla responde {ok:false} y salud.js lo manda a Google como antes.
+       · POST saludlog/leer: SOLO el Apps Script con la clave interna (x-functions-key): devuelve las filas en el mismo
+         orden de columnas de LOG_ERRORES para la alerta de cada 10 min y el resumen diario de las 7:05.
+       · Se borran solas las filas de mas de 90 dias. Sin datos de trabajadores: usuario del sistema, pagina, accion, tiempo.
+       Interruptor: secreto SALUD_LOG=off -> registrar responde ok:false (todo vuelve a Google sin publicar nada). */
+    var { pgDirecto } = require_db();
+    var tx = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").slice(0, n);
+    var _cupo = new Map();
+    var _ultLimpieza = 0;
+    function cupoOk(ip) {
+      const ahora = Date.now(), k = String(ip || "?").slice(0, 60);
+      let c = _cupo.get(k);
+      if (!c || ahora - c.t > 6e4) c = { t: ahora, n: 0 };
+      c.n++;
+      _cupo.set(k, c);
+      if (_cupo.size > 5e3) _cupo.clear();
+      return c.n <= 20;
+    }
+    function ipDe(req) {
+      const h = req.headers || {};
+      return String(h["x-forwarded-for"] || h["cf-connecting-ip"] || h["x-real-ip"] || "").split(",")[0].trim();
+    }
+    async function registrar(req) {
+      if (String(process.env.SALUD_LOG || "").toLowerCase() === "off") return { ok: false, error: "apagado" };
+      let b = req.body;
+      if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = null; } }
+      const regs = b && Array.isArray(b.registros) ? b.registros.slice(0, 50) : null;
+      if (!regs) return { ok: false, error: "Sin registros" };
+      if (!regs.length) return { ok: true, guardados: 0 };
+      if (!cupoOk(ipDe(req))) return { ok: false, error: "demasiados envios, se reintentara" };
+      const cols = 10, vals = [], filas = [];
+      regs.forEach((r, i) => {
+        r = r && typeof r === "object" ? r : {};
+        const ms = r.ms === "" || r.ms == null || !isFinite(Number(r.ms)) ? null : Math.max(-1, Math.min(2147483647, Math.round(Number(r.ms))));
+        vals.push(tx(r.f, 40), "cliente", tx(r.u, 60).toLowerCase().trim(), tx(r.p, 60), tx(r.t, 30), tx(r.a, 80), ms, r.on !== false, tx(r.d, 300), tx(r.nav, 80));
+        const o = i * cols;
+        filas.push("(" + Array.from({ length: cols }, (_, j) => "$" + (o + j + 1)).join(", ") + ")");
+      });
+      const pg = pgDirecto();
+      await pg.query("INSERT INTO rl.salud_log (fecha_cliente, origen, usuario, pagina, tipo, accion, ms, en_linea, detalle, navegador) VALUES " + filas.join(", "), vals);
+      if (Date.now() - _ultLimpieza > 36e5) {
+        _ultLimpieza = Date.now();
+        pg.query("DELETE FROM rl.salud_log WHERE fecha < now() - interval '90 days'").catch(() => {});
+      }
+      return { ok: true, guardados: regs.length };
+    }
+    async function leer(req) {
+      let b = req.body;
+      if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } }
+      b = b || {};
+      const d = new Date(b.desde), h = b.hasta ? new Date(b.hasta) : new Date(Date.now() + 6e4);
+      if (isNaN(d.getTime()) || isNaN(h.getTime())) return { ok: false, error: "Fechas invalidas" };
+      const max = Math.max(1, Math.min(20000, parseInt(b.max, 10) || 8000));
+      const r = await pgDirecto().query(
+        "SELECT fecha, fecha_cliente, origen, usuario, pagina, tipo, accion, ms, en_linea, detalle, navegador FROM rl.salud_log WHERE fecha >= $1 AND fecha < $2 ORDER BY fecha LIMIT " + max,
+        [d.toISOString(), h.toISOString()]
+      );
+      const filas = (r.rows || []).map((x) => [
+        new Date(x.fecha).toISOString(), x.fecha_cliente || "", x.origen || "cliente", x.usuario || "", x.pagina || "", x.tipo || "",
+        x.accion || "", x.ms == null ? "" : Number(x.ms), x.en_linea === false ? "NO" : "SI", x.detalle || "", x.navegador || ""
+      ]);
+      return { ok: true, filas, completo: filas.length < max };
+    }
+    module.exports = async function(context, req) {
+      const out = (status, body) => {
+        context.res = { status, headers: { "Content-Type": "application/json" }, body };
+      };
+      const accion = String(context.bindingData.accion || "");
+      try {
+        if (accion === "registrar") return out(200, await registrar(req));
+        if (accion === "leer") {
+          if (!require_auth().esLlamadaInterna(req)) return out(401, { ok: false, error: "Solo para el servidor" });
+          return out(200, await leer(req));
+        }
+        return out(404, { ok: false, error: "Accion desconocida" });
+      } catch (e) {
+        context.log.warn("[salud-log] " + (e && e.message));
+        return out(200, { ok: false, error: "No se pudo guardar, se reintentara" });
+      }
+    };
+    module.exports._prueba = { registrar, leer, cupoOk };
+  }
+});
+
 // atenciones-subsidio/index.js
 var require_at_subsidio = __commonJS({
   "atenciones-subsidio/index.js"(exports, module) {
@@ -88275,6 +88366,7 @@ var require_rutas_edge = __commonJS({
       { fn: "atenciones-batch", ruta: "atenciones/batch", metodos: ["POST"], llave: true, h: require_atenciones_batch() },
       { fn: "atenciones-by-dni", ruta: "atenciones/by-dni", metodos: ["GET", "POST"], llave: false, h: require_atenciones_by_dni() },
       { fn: "atenciones-subsidio", ruta: "atenciones/subsidio", metodos: ["GET"], llave: false, h: require_at_subsidio() },   /* _SUBSIDIO_PANEL_V1 */
+      { fn: "salud-log", ruta: "saludlog/{accion}", metodos: ["POST"], llave: false, h: require_salud_log() },   /* _SALUD_SUPABASE_V1 */
       { fn: "atenciones-create", ruta: "atenciones", metodos: ["POST"], llave: true, h: require_atenciones_create() },
       { fn: "atenciones-depurar", ruta: "mantenimiento/atenciones/{accion}", metodos: ["GET", "POST"], llave: true, h: require_atenciones_depurar() },
       { fn: "atenciones-editar", ruta: "atenciones/editar", metodos: ["POST"], llave: false, h: require_atenciones_editar() },

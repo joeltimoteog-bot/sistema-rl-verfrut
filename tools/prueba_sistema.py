@@ -388,6 +388,11 @@ def enrutar(route):
             return route.fulfill(status=404, body="<html><script>window['ppConfig'] = {productName: 'x'}</script>Not Found</html>", headers={'content-type': 'text/html', 'access-control-allow-origin': '*'})
         time.sleep(0.15)
         return route.fulfill(status=200, body=json.dumps(resp_google(a)), headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
+    if 'azurewebsites.net/api/saludlog/' in url:   # _SALUD_SUPABASE_V1: el registro de errores de salud.js (no cuenta como consulta del sistema)
+        RED.setdefault('saludlog', []).append(req.post_data or '')
+        if req.method == 'OPTIONS':
+            return route.fulfill(status=204, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
+        return route.fulfill(status=200, body=json.dumps({'ok': True, 'guardados': 1}), headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
     if 'azurewebsites.net' in url:
         RED['azure'].append(urllib.parse.urlparse(url).path)
         if req.method != 'OPTIONS' and '/api/auth/' not in url: (SEDEV['at'] if re.search(r'/api/atenciones(/|\?|$)', url) else SEDEV['cab']).append(req.headers.get('x-rl-sede', ''))   # _SEDE_AT_GENERAL_V1: las atenciones se anotan aparte   # _SEDE_VISTA_V1

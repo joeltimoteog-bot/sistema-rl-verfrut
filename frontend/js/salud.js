@@ -3,7 +3,7 @@
    ---------------------------------------------------------------------------
    1) REGISTRO DE ERRORES: cada falla, corte o demora (> 10 s) de una llamada a
       Google o Azure, y cada error de JavaScript, se anota en una cola local y
-      se envia en lote cada ~60 s a la hoja LOG_ERRORES (accion saludLog).
+      se envia en lote cada ~60 s a Supabase (rl.salud_log; si falla, a la hoja LOG_ERRORES de Google, accion saludLog).
       Si el servidor esta caido, la cola espera y se envia despues: asi queda
       registrada tambien la caida. NO se envian datos del trabajador (ni DNI,
       ni cuerpo de la consulta): solo usuario, pagina, accion, tiempo y error.
@@ -21,6 +21,10 @@ window._SALUD_V1 = true;
 
 var GAS_URL   = 'https://script.google.com/macros/s/AKfycbxZP3UGad-XwRl7sCYmTxeex57b1hEfmqslhe5x0IOzzvpbEbM4VYFR2d52b_YMB1lyyA/exec';
 var COLA_KEY  = 'rl_salud_cola';
+/* _SALUD_SUPABASE_V1 (23-dic-2026, opcion B): el registro va a Supabase (tabla rl.salud_log). Si Supabase no lo acepta,
+   el mismo lote se manda a Google como antes, asi no se pierde nada. Volver a Google: localStorage.rl_salud_destino = 'google'. */
+var SB_LOG_URL = 'https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/saludlog/registrar';
+function destinoGoogle() { try { return localStorage.getItem('rl_salud_destino') === 'google'; } catch (e) { return false; } }
 var MAX_COLA  = 100;      // tope local
 var POR_ENVIO = 40;       // registros por envio
 var LENTO_MS  = 10000;    // mas de 10 s = lento
@@ -114,14 +118,24 @@ function enviar(keepalive) {
     _enviando = true;
     guardarCola(c.slice(lote.length));   /* _SALUD_V2: antes el lote quedaba en cola mientras Google respondia (3-18 s) y al cambiar de pagina se reenviaba -> registros duplicados */
     var devolver = function () { if (!keepalive) { try { guardarCola(lote.concat(leerCola())); } catch (e) {} } };
-    _f.call(window, GAS_URL, op)
+    var aGoogle = function () {
+      return _f.call(window, GAS_URL, op)
+        .then(function (r) { return r.text(); })
+        .then(function (txt) {
+          var ok = false;
+          try { ok = JSON.parse(txt).ok === true; } catch (e) {}
+          if (!ok) devolver();
+        });
+    };
+    var envio = destinoGoogle() ? aGoogle() : _f.call(window, SB_LOG_URL, op)   /* _SALUD_SUPABASE_V1 */
       .then(function (r) { return r.text(); })
       .then(function (txt) {
         var ok = false;
         try { ok = JSON.parse(txt).ok === true; } catch (e) {}
+        if (!ok && !keepalive) return aGoogle();
         if (!ok) devolver();
-      })
-      .catch(devolver)
+      }, function () { if (!keepalive) return aGoogle(); });
+    envio.catch(devolver)
       .then(function () { _enviando = false; });
   } catch (e) { _enviando = false; }
 }
