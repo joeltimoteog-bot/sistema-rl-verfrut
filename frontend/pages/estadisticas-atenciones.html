@@ -269,6 +269,14 @@ let _scope = 'mias';        // mias | todas
 let _esAdmin = false;
 let _soloMias = true;     // al cargar pedimos solo las atenciones del usuario (rapido)
 let _cargoTodas = false;  // true cuando ya bajamos el historico completo (admin)
+/* _BS_ADMIN_STATS_V1 (24-dic-2026, decision de Joel): un ADMINISTRADOR de Bienestar Social ve las estadisticas de SU gente
+   (todas las atenciones de Bienestar de su sede; con alcance GENERAL, Piura y Olmos) y puede elegir un supervisor para ver
+   sus atenciones del ano. El servidor decide que filas salen (area y sede): esta pagina solo deja de ocultarlas.
+   jtimoteo y los demas usuarios: sin cambios. Apagar en un navegador: localStorage.rl_bs_admin_stats = 'off' */
+const _ROLES_ADM_BS = ['administrador', 'administrador 01', 'administrador 02', 'coordinador', 'jefa_rl'];
+let _areaVista = '';      // TODO | BIENESTAR | RRLL (lo dice el servidor con con_area=1)
+let _esBsAdmin = false;
+let _bsAuto = false;      // ya se paso solo a la vista de su gente una vez
 
 const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 const MESES_L = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -378,12 +386,13 @@ async function cargarDatos(){
 
     while(seguir && pagina <= 20){   // tope duro de 30 páginas (30k filas) por seguridad
       const _url = AZURE_FN_BASE + '/atenciones?limit=' + LIM + '&page=' + pagina +
-                   _qUser +
+                   _qUser + (pagina === 1 ? '&con_area=1' : '') +   /* _BS_ADMIN_STATS_V1 */
                    '&code=' + encodeURIComponent(AZURE_FN_KEY_ATLIST);
       const resp = await fetch(_url);
       if(!resp.ok){ if(pagina===1){ console.warn('[estadisticas] Supabase status', resp.status, '- fallback a GAS'); } break; }
       const json = await resp.json();
       if(!(json && json.success && Array.isArray(json.data))){ break; }
+      if(pagina === 1 && json.area_vista) _areaVista = String(json.area_vista).toUpperCase();   /* _BS_ADMIN_STATS_V1 */
       json.data.forEach(a=>_fld.forEach(c=>{ if(a[c]) a[c]=String(a[c]).slice(0,10); }));
       // Datos vienen ordenados por fecha_atencion DESC: 2026 va primero.
       // Guardamos solo filas del anio actual; si ya aparecio un anio menor, cortamos.
@@ -419,8 +428,20 @@ async function cargarDatos(){
 
   // Solo 'jtimoteo' (administrador) puede ver estadísticas generales (Todas)
   _esAdmin = (norm(USER.usuario) === 'JTIMOTEO');
+  /* _BS_ADMIN_STATS_V1: administrador de Bienestar -> puede ver a su gente (el boton dice "Mi área (Bienestar)") */
+  var _bsOff = false; try { _bsOff = localStorage.getItem('rl_bs_admin_stats') === 'off'; } catch (e) {}
+  _esBsAdmin = !_esAdmin && !_bsOff && _areaVista === 'BIENESTAR' && _ROLES_ADM_BS.indexOf(String(USER.rol || '').trim().toLowerCase()) >= 0;
+  if (_esBsAdmin) {
+    _esAdmin = true;
+    var _bT = document.getElementById('scopeTodas'); if (_bT) _bT.textContent = 'Mi área (Bienestar)';
+  }
   document.getElementById('scopeWrap').style.display = _esAdmin ? 'flex' : 'none';
 
+  if (_esBsAdmin && !_bsAuto && _scope === 'mias' && !_cargoTodas) {   // entra directo a la vista de su gente
+    _bsAuto = true;
+    setScope('todas');
+    return;
+  }
   aplicarScope();
 }
 

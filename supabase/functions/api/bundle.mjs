@@ -64790,6 +64790,13 @@ var require_atenciones_list = __commonJS({
           "SELECT * FROM Atenciones WHERE " + where.join(" AND ") + " ORDER BY fecha_atencion DESC, id DESC OFFSET " + off + " ROWS FETCH NEXT " + lim + " ROWS ONLY"
         );
         const filas = result.recordset || [];
+        /* _BS_ADMIN_STATS_V1 (24-dic-2026, decision de Joel): con con_area=1 la respuesta dice de que area ve el usuario
+           (TODO / BIENESTAR / RRLL). Solo informa: no cambia que filas salen. Lo usa Mis Estadisticas para que un administrador
+           de Bienestar vea las estadisticas de su gente (el filtro de area y de sede del servidor se aplica igual). */
+        let areaVista = "";
+        if (String(q.con_area || "") === "1" && authUser && authUser.usuario) {
+          try { areaVista = await SD.modoArea(pool, authUser); } catch (e) { areaVista = ""; }
+        }
         let total;
         if (where.length === 1) {
           try {
@@ -64815,6 +64822,8 @@ var require_atenciones_list = __commonJS({
             total,
             ...ahora ? { ahora: new Date(ahora).toISOString() } : {},
             /* _AT_CAMBIOS_V1 */
+            ...areaVista ? { area_vista: areaVista } : {},
+            /* _BS_ADMIN_STATS_V1 */
             pagina: pag,
             limite: lim
           }

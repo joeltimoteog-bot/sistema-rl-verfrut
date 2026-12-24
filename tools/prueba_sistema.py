@@ -2833,6 +2833,35 @@ with sync_playwright() as pw:
     pc.goto(BASE + 'frontend/pages/estadisticas-atenciones.html', wait_until='load'); pc.wait_for_timeout(3000)
     r = pc.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); const c = document.getElementById('sedeModCtl'); return (typeof window.RLSedeVista) + '|' + (c ? c.tagName + ':' + c.value : 'sin selector'); }")
     ok('Estadisticas de atenciones: carga sede-vista (la sede elegida viaja en cada consulta) y tiene el selector de sede', r == 'object|SELECT:OLMOS', r)
+    # _BS_ADMIN_STATS_V1 (24-dic-2026): administrador de Bienestar ve las estadisticas de su gente (el servidor filtra area y sede)
+    pc.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
+    BSE = """async (q) => { const f0 = window.fetch, u0 = USER, urls = []; const Y = new Date().getFullYear();
+      window.fetch = async (url, op) => { url = String(url); if (!/\\/atenciones(\\?|$)/.test(url)) return f0(url, op); urls.push(url);
+        const area = q.area, propias = url.indexOf('usuario=') >= 0;
+        const fila = (i, sup, usu) => ({ id: i, nro: i, dni: '4000000' + i, nombre: 'T' + i, anio: Y, mes: 3, fecha_atencion: Y + '-03-0' + i, supervisor: sup, usuario_sistema: usu, detalle_documento: 'CITT', estado: 'EN PROCESO', empresa: 'RAPEL' });
+        const data = propias ? [] : [fila(1, 'MURIEL MECHATO', 'mmechato'), fila(2, 'MURIEL MECHATO', 'mmechato'), fila(3, 'OTRA BIENESTAR', 'obien')];
+        const body = Object.assign({ success: true, data: data, total: data.length }, url.indexOf('con_area=1') >= 0 && area ? { area_vista: area } : {});
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      try { USER = Object.assign({}, u0, { usuario: q.u, nombre: q.u.toUpperCase(), rol: q.rol });
+        _scope = 'mias'; _soloMias = true; _cargoTodas = false; _bsAuto = false; _areaVista = ''; document.getElementById('scopeTodas').textContent = 'Todas';
+        document.getElementById('scopeMias').classList.add('on'); document.getElementById('scopeTodas').classList.remove('on');
+        await cargarDatos(); await new Promise(z => setTimeout(z, 1500));
+        let sup = '';
+        if (q.sup) { const s = document.getElementById('fSupervisor'); const o = Array.from(s.options).map(x => x.value); sup = o.filter(x => x).join(',');
+          s.value = 'MURIEL MECHATO'; aplicarFiltros(); sup += '>' + FILT.length; }
+        return [document.getElementById('scopeWrap').style.display, document.getElementById('scopeTodas').textContent, _scope, RAW.length, urls.length,
+          urls.some(x => x.indexOf('usuario=') < 0 && x.indexOf('desde=' + Y + '-01-01') >= 0), sup].join('|');
+      } finally { window.fetch = f0; USER = u0; _scope = 'mias'; _soloMias = true; _bsAuto = false; } }"""
+    r = pc.evaluate(BSE, {'u': 'bsadm', 'rol': 'administrador', 'area': 'BIENESTAR', 'sup': True})
+    p_ = r.split('|')
+    ok('Mis Estadisticas, admin de Bienestar: entra directo a "Mi área (Bienestar)" con las atenciones del año de su gente (pide el año sin filtrar por su usuario)', p_[:4] == ['flex', 'Mi área (Bienestar)', 'todas', '3'] and p_[5] == 'true', r)
+    ok('Mis Estadisticas, admin de Bienestar: puede elegir un supervisor (Muriel Mechato) y ve solo sus atenciones del año', p_[6].startswith('MURIEL MECHATO') and p_[6].endswith('>2') and 'OTRA BIENESTAR' in p_[6], r)
+    r = pc.evaluate(BSE, {'u': 'rladm', 'rol': 'administrador', 'area': 'RRLL', 'sup': False})
+    ok('Mis Estadisticas, admin de RR.LL.: sin cambios (solo sus atenciones, sin boton, no pide el año completo)', r.split('|')[:4] == ['none', 'Todas', 'mias', '0'] and r.split('|')[5] == 'false', r)
+    r = pc.evaluate(BSE, {'u': 'mmechato', 'rol': 'supervisor', 'area': 'BIENESTAR', 'sup': False})
+    ok('Mis Estadisticas, supervisor de Bienestar: sin cambios (solo sus 2 atenciones, sin boton, no pide el año completo)', r.split('|')[:4] == ['none', 'Todas', 'mias', '2'] and r.split('|')[5] == 'false', r)
+    r = pc.evaluate(BSE, {'u': 'bsadm', 'rol': 'administrador', 'area': '', 'sup': False})
+    ok('Mis Estadisticas: si el servidor no informa el area (version anterior o falla), el admin de Bienestar queda como antes', r.split('|')[:4] == ['none', 'Todas', 'mias', '0'] and r.split('|')[5] == 'false', r)
     ok('Consulta masiva, Estadisticas de atenciones y Horas sin errores de JavaScript', not errc, '; '.join(errc[:3]))
     pc.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }"); pc.close()
 
