@@ -64,8 +64,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // CARGA RÁPIDA: pinta al instante desde la copia local y refresca en fondo
   try { const s = JSON.parse(localStorage.getItem('inv_sectores_v1') || 'null'); if (Array.isArray(s) && s.length) { window.invSectores = s; _invPintarSectores(); } } catch(e) {}
   try { const s = JSON.parse(localStorage.getItem('inv_supervisores_v1') || 'null'); if (Array.isArray(s) && s.length) { window.invSupervisores = s; _invPintarSupervisores(); } } catch(e) {}
-  cargarSectoresInv(true);
-  cargarSupervisoresInv(true);
+  /* _INV_SIN_GOOGLE_LISTAS_V1 (24-dic-2026): con el inventario por eventos (lo normal), las pestanas antiguas que usan estas
+     listas estan ocultas: ya no se piden a Google (tardaban 11-12 s). Con localStorage.rl_inv_eventos = 'off', como antes. */
+  var _invEvOn = true; try { _invEvOn = localStorage.getItem('rl_inv_eventos') !== 'off'; } catch (e) {}
+  if (!_invEvOn) { cargarSectoresInv(true); cargarSupervisoresInv(true); }
   cargarDatos();
 });
 

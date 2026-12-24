@@ -1983,7 +1983,13 @@ with sync_playwright() as pw:
     # ───────── INVENTARIO ─────────
     pag = ctx.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
+    RED['google'].clear()
     pag.goto(BASE + 'frontend/pages/inventario.html', wait_until='load'); pag.wait_for_timeout(3000)
+    ok('Inventario por eventos: al abrir ya NO pide a Google las listas de sectores y supervisores (_INV_SIN_GOOGLE_LISTAS_V1)', 'invListarSectores' not in RED['google'] and 'invListarSupervisores' not in RED['google'], ','.join(RED['google']))
+    pag.evaluate("() => localStorage.setItem('rl_inv_eventos', 'off')"); RED['google'].clear()
+    pag.reload(wait_until='load'); pag.wait_for_timeout(2500)
+    ok('Inventario: con rl_inv_eventos=off (pantalla anterior) las listas se piden como antes', 'invListarSectores' in RED['google'] and 'invListarSupervisores' in RED['google'], ','.join(RED['google']))
+    pag.evaluate("() => localStorage.removeItem('rl_inv_eventos')"); pag.reload(wait_until='load'); pag.wait_for_timeout(3000)
     for acc in ['invGetAll', 'invRegistrarIngreso', 'invRegistrarEntrega', 'invEliminarIngreso']:
         r = pag.evaluate(CARRERA, {'action': acc, 'x': acc})
         ok('Inventario ' + acc, r['r'] == 'OK', f"{r['r']} {r['ms']} ms")
