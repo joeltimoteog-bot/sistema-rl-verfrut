@@ -3010,6 +3010,22 @@ with sync_playwright() as pw:
     ok('KPIs: pestaña Excepciones sin errores de JavaScript', not errk, '; '.join(errk[:3]))
     SEDEP['kpi_exc'] = False; pk.close()
 
+    # ───────── _NUCLEO_PARTES_V1 (24-dic-2026): el nucleo del panel en 5 partes, mismo orden; interruptor al archivo unico ─────────
+    FN_NUC = "['escH','forzarActualizacionDash','guardarAt','refrescarAtencionesHoy','ir','preloadData','guardarCaso','generarInformeVisita','hoy','v'].map(n => n + ':' + typeof window[n]).join(',')"
+    pn = ctx.new_page(); errn = []
+    pn.on('pageerror', lambda e: errn.append(str(e)[:200]))
+    pn.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pn.wait_for_timeout(2500)
+    r = pn.evaluate("() => (window.RL_NUCLEO_MODO || '') + ' | ' + Array.from(document.scripts).map(s => s.src.split('/').pop().split('?')[0]).filter(x => x.indexOf('04-nucleo') === 0).join(',') + ' | ' + " + FN_NUC)
+    ok('Panel: el nucleo carga en 5 partes en orden y sus funciones existen (_NUCLEO_PARTES_V1)', r.startswith('partes | 04-nucleo-p1.js,04-nucleo-p2.js,04-nucleo-p3.js,04-nucleo-p4.js,04-nucleo-p5.js | ') and 'undefined' not in r, r)
+    r2 = pn.evaluate("() => forzarActualizacionDash.toString().length")
+    pn.evaluate("() => localStorage.setItem('rl_nucleo_partes', 'off')"); pn.reload(wait_until='load'); pn.wait_for_timeout(2500)
+    r3 = pn.evaluate("() => (window.RL_NUCLEO_MODO || '') + ' | ' + Array.from(document.scripts).map(s => s.src.split('/').pop().split('?')[0]).filter(x => x.indexOf('04-nucleo') === 0).join(',') + ' | ' + " + FN_NUC)
+    r4 = pn.evaluate("() => forzarActualizacionDash.toString().length")
+    ok('Panel: con rl_nucleo_partes=off carga el archivo unico de siempre, con las mismas funciones (y la misma version de forzarActualizacionDash)', r3.startswith('unico | 04-nucleo-dashboard.js | ') and r3.split(' | ')[2] == r.split(' | ')[2] and r2 == r4, r3 + ' || ' + str(r2) + ' vs ' + str(r4))
+    pn.evaluate("() => localStorage.removeItem('rl_nucleo_partes')")
+    ok('Panel en partes: sin errores de JavaScript', not errn, '; '.join(errn[:3]))
+    pn.close()
+
     # ───────── CALCULO REMUNERATIVO y LOGIN ─────────
     # ── Login: pedir acceso temporal fuera de horario va a Azure con las horas pedidas (_USR_AZURE_V1) ──
     pag = ctx.new_page(); errores = []

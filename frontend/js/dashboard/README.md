@@ -58,3 +58,11 @@ Cada archivo es un bloque <script> que antes vivia dentro de dashboard.html, ext
 60-at-tipo-lic-v1.js                        9058 bytes  linea 17781
 61-envio-informe-v1.js                      9523 bytes  linea 17962
 62-remitir-v1.js                            (nuevo 25-oct-2026) _KPI_A2_V1: boton Remitido a en Mis Atenciones (KPI A2)
+
+## _NUCLEO_PARTES_V1 (24-dic-2026): el nucleo en 5 partes
+
+`dashboard.html` carga `04-nucleo-p1.js` a `04-nucleo-p5.js`, en el mismo lugar y orden. Son el `04-nucleo-dashboard.js` partido en el inicio de una sentencia de primer nivel, sin cambiar nada: unidas, son identicas al original. Se verifico con acorn que ninguna parte usa al cargar algo declarado en una parte posterior.
+
+- Interruptor: `localStorage.rl_nucleo_partes = 'off'` vuelve a cargar `04-nucleo-dashboard.js`.
+- **Mientras existan los dos, cualquier cambio al nucleo se hace en la parte que corresponde Y en `04-nucleo-dashboard.js`.** Cuando las partes lleven 1-2 semanas estables, se retira el archivo unico y el interruptor.
+- Paso siguiente (fase 3): cargar las partes de modulos (Casos, Visitas, Exportar...) al abrirlos.

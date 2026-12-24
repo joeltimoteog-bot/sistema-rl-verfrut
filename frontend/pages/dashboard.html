@@ -1332,7 +1332,7 @@ h3{font-size:16px !important}
 <!-- MODAL FUSIÓN DE BUSES -->
 
 
-<script src="../js/dashboard/04-nucleo-dashboard.js?v=26"></script>
+<script>/* _NUCLEO_PARTES_V1 (24-dic-2026): el nucleo del panel se carga en 5 partes, en el mismo lugar y orden (paso previo a cargar cada modulo al abrirlo). Interruptor: localStorage.rl_nucleo_partes = 'off' -> archivo unico de siempre. */(function(){var off=false;try{off=localStorage.getItem('rl_nucleo_partes')==='off';}catch(e){}var L=off?['04-nucleo-dashboard.js?v=26']:['04-nucleo-p1.js?v=1','04-nucleo-p2.js?v=1','04-nucleo-p3.js?v=1','04-nucleo-p4.js?v=1','04-nucleo-p5.js?v=1'];window.RL_NUCLEO_MODO=off?'unico':'partes';for(var i=0;i<L.length;i++)document.write('<script src="../js/dashboard/'+L[i]+'"><\/script>');})();</script>
 <script src="../js/aviso-cambio-servidor.js?v=1"></script>  <!-- _AVISO_SUPABASE_V1: bienvenida y aviso del cambio de servidor, una sola vez por usuario -->
 <!-- FIREBASE SDK (módulo separado para exponer funciones al script principal) -->
 <script type="module" src="../js/dashboard/05-firebase-modulo.js?v=1"></script>
