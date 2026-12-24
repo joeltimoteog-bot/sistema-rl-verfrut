@@ -1,3 +1,6 @@
+# _FASE0_BLINDAJE_V1 (23-dic-2026): script de la etapa de Azure (Azure se dio de baja el 06-dic-2026). Ya no se usa: puede pisar
+# las llaves de Supabase con valores viejos, cambiar de base o publicar en Azure. El servidor se publica con .\desplegar-servidor.ps1
+Write-Host 'ALTO: este script es de la etapa de Azure (dada de baja el 06-dic-2026) y ya no se usa. No se hizo nada. El servidor se publica con .\desplegar-servidor.ps1' -ForegroundColor Red; return
 # ═══════════════════════════════════════════════════════════════════════════
 #  subir-fase3.ps1 — _FASE3_V1 (05-nov-2026)
 #  1) Llaves de funcion de Azure -> secreto RL_FN_KEYS en Supabase (no se muestran)
