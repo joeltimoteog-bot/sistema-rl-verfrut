@@ -600,16 +600,20 @@ with sync_playwright() as pw:
     # ── Mis Atenciones: refresco solo con lo que cambio (_AT_CAMBIOS_V1) ──
     def completas(): return [u for u in ATC['urls'] if 'cambiosDesde=' not in u]
     def cambios(): return [u for u in ATC['urls'] if 'cambiosDesde=' in u and 'cambiosDesde=2999' not in u]
+    pag.evaluate("async () => { while (typeof _refAtEnCurso !== 'undefined' && _refAtEnCurso) { try { await _refAtEnCurso; } catch (e) {} } }")   # _PRUEBA_AT_ESPERA_V1: espera un refresco de fondo en curso (si no, la prueba toma sus URLs)
     pag.evaluate("() => { _atCur.t = null; }"); ATC['urls'].clear(); ATC['data'] = []; ATC['total'] = None
     pag.evaluate("async () => { await refrescarAtencionesHoy('prueba 1'); }")
     ok('Mis Atenciones: la 1ra vez toma la hora de Azure (limit=1) y hace la carga completa de 2 dias', any('cambiosDesde=2999' in u and 'limit=1&' in u for u in ATC['urls']) and len(completas()) >= 1, str(len(completas())) + ' completas | ' + ' '.join(u.split('?')[1][:60] for u in ATC['urls'])[:300])
+    pag.evaluate("async () => { while (typeof _refAtEnCurso !== 'undefined' && _refAtEnCurso) { try { await _refAtEnCurso; } catch (e) {} } }")   # _PRUEBA_AT_ESPERA_V1: espera un refresco de fondo en curso (si no, la prueba toma sus URLs)
     ATC['urls'].clear()
     r = pag.evaluate("async () => await refrescarAtencionesHoy('prueba 2')")
     ok('Mis Atenciones: luego pide SOLO lo que cambio (sin carga completa) y con 2 min de margen', r is False and len(cambios()) == 1 and not completas() and 'cambiosDesde=2026-10-02T04%3A58%3A00.000Z' in cambios()[0], str(r) + ' | ' + ' '.join(u.split('?')[1][:90] for u in ATC['urls']))
+    pag.evaluate("async () => { while (typeof _refAtEnCurso !== 'undefined' && _refAtEnCurso) { try { await _refAtEnCurso; } catch (e) {} } }")   # _PRUEBA_AT_ESPERA_V1: espera un refresco de fondo en curso (si no, la prueba toma sus URLs)
     hoyS = time.strftime('%Y-%m-%d'); ATC['urls'].clear()
     ATC['data'] = [{'id': 77, 'nro': 7777, 'dni': '33333333', 'nombre': 'CAMBIO NUEVO', 'fecha_atencion': hoyS + 'T00:00:00.000Z', 'supervisor': 'X', 'estado': 'FINALIZADO'}]
     r = pag.evaluate("async () => { await refrescarAtencionesHoy('prueba 3'); const a = (CACHE.atenciones || []).find(x => String(x.nro) === '7777'); return a ? a.estado + '|' + a.fecha_atencion : 'no esta'; }")
     ok('Mis Atenciones: un cambio llega a la lista (con la fecha normalizada) sin recargar los 2 dias', r == 'FINALIZADO|' + hoyS and not completas() and 'cambiosDesde=2026-10-02T05%3A01%3A00.000Z' in ''.join(cambios()), r + ' | ' + ' '.join(u.split('?')[1][:90] for u in ATC['urls']))
+    pag.evaluate("async () => { while (typeof _refAtEnCurso !== 'undefined' && _refAtEnCurso) { try { await _refAtEnCurso; } catch (e) {} } }")   # _PRUEBA_AT_ESPERA_V1: espera un refresco de fondo en curso (si no, la prueba toma sus URLs)
     ATC['urls'].clear(); ATC['total'] = 5000
     pag.evaluate("async () => { await refrescarAtencionesHoy('prueba 4'); }")
     ok('Mis Atenciones: si hay demasiados cambios (mas de 1000), hace la carga completa como antes', len(completas()) >= 1, str(len(completas())) + ' completas')
