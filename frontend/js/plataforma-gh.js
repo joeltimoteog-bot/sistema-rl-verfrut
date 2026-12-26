@@ -144,6 +144,24 @@
     b.querySelector('[data-gh="rrll"]').addEventListener('click', irRRLL);
     /* el sistema activo no navega (evita volver a la pantalla de ingreso) */
     Array.prototype.forEach.call(b.querySelectorAll('nav a.on'), function (a) { a.addEventListener('click', function (e) { e.preventDefault(); }); });
+    /* _GH_PASE_V1 (26-dic-2026): de Capacitaciones a Evaluaciones ETI (y al reves) la barra lleva el pase de sesion, igual que las
+       tarjetas del ingreso; sin pase (o si el servidor no responde en 6 s) abre como antes. Apagar: localStorage.rl_gh_pase='off' */
+    Array.prototype.forEach.call(b.querySelectorAll('nav a[href*="/frontend/eti/"]:not(.on)'), function (a) {
+      a.addEventListener('click', function (e) {
+        var apagado = false; try { apagado = localStorage.getItem('rl_gh_pase') === 'off'; } catch (x) {}
+        var tk = ''; try { tk = sessionStorage.getItem('eti_rl_token') || sessionStorage.getItem('eti_token') || sessionStorage.getItem('rl_token') || ''; } catch (x) {}
+        if (apagado || !tk || !window.fetch || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        var dest = a.getAttribute('href'), fin = false;
+        var ir = function (pase) { if (fin) return; fin = true; try { document.body.style.cursor = ''; } catch (x) {} location.href = dest + (pase ? '#sso2=' + pase : ''); };
+        var nom = ''; try { var u = JSON.parse(sessionStorage.getItem('eti_session') || sessionStorage.getItem('user') || 'null'); nom = String((u && (u.nombre || u.name)) || '').trim(); } catch (x) {}
+        try { document.body.style.cursor = 'progress'; } catch (x) {}
+        setTimeout(function () { ir(''); }, 6000);
+        fetch('https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/auth/sso?forceFunctionRegion=sa-east-1', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tk }, body: JSON.stringify({ accion: 'emitir', nombre: nom })
+        }).then(function (r) { return r.json(); }).then(function (j) { ir(j && j.success && j.pase ? j.pase : ''); }, function () { ir(''); });
+      });
+    });
   }
 
   /* _GH_SEDE_V1 (26-nov-2026, pedido de Joel): en Evaluacion ETI y Capacitaciones ETI la barra dice a que sede ingreso el usuario

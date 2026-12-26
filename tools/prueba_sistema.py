@@ -3451,6 +3451,11 @@ for _app in ('capacitaciones', 'evaluaciones'):
 _mr = (RAIZ / 'frontend/js/mensajes-rl.js').read_text(encoding='utf-8')
 ok('Mensajes: la ventana del sistema queda por encima de los cuadros abiertos (z-index 2147483500)', '.appmsys-overlay{z-index:2147483500!important}' in _mr)
 
+_pg2 = (RAIZ / 'frontend/js/plataforma-gh.js').read_text(encoding='utf-8')
+ok('ETI: la barra de Capacitaciones/Evaluaciones pide el pase de sesion al cambiar de sistema (accion emitir con el token de ETI) y sin pase abre como antes (_GH_PASE_V1)',
+   '_GH_PASE_V1' in _pg2 and "accion: 'emitir'" in _pg2 and "'#sso2=' + pase" in _pg2 and "sessionStorage.getItem('eti_rl_token') || sessionStorage.getItem('eti_token')" in _pg2 and "rl_gh_pase" in _pg2
+   and all('plataforma-gh.js?v=4' in (RAIZ / 'frontend/eti' / _a / 'index.html').read_text(encoding='utf-8') for _a in ('capacitaciones', 'evaluaciones')))
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:
