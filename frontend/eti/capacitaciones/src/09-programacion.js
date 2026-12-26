@@ -411,7 +411,7 @@ window.desvincularProg = function() {
 };
 
 window.eliminarProg = async function(id) {
-  if(!confirm('¿Eliminar esta programación?')) return;
+  if(!await rlConfirmar('¿Eliminar esta programación?')) return;
   try { await deleteDoc(doc(db, COL_PROG, id)); showToast('🗑 Programación eliminada'); }
   catch(e) { showToast('Error', true); }
 };

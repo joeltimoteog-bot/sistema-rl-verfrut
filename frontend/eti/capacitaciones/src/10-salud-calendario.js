@@ -147,7 +147,7 @@ window.verProgDia = function(fechaStr) {
       : rg.fechas.map(f=>formatDateDisplay(f)).join(', ') + ` (${rg.dias} fechas designadas)`;
     return `${e.label} — ${p.supervisor} · ${p.tema}\n   Sector: ${p.sector||''} · Fechas: ${rango}`;
   }).join('\n\n');
-  alert(`📅 Programaciones del ${formatDateDisplay(fechaStr)}:\n\n${detalle}`);
+  rlAvisar(`📅 Programaciones del ${formatDateDisplay(fechaStr)}:\n\n${detalle}`);
 };
 
 // ════════════════════════════════════════════════

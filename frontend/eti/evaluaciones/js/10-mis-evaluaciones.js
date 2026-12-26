@@ -393,7 +393,7 @@ table{${pca}}</style></head><body>
     if(M.hasta>=hoyI()){toast('El rango no puede incluir hoy. Ajusta la fecha "hasta" a un día anterior.','e');return;}
     const F=filas(M.desde,M.hasta), n=F.reduce((a,r)=>a+r.n,0); if(!n){toast('No hay evaluaciones en el rango','i');return;}
     const sects=[...new Set(F.map(r=>r.sector||''))];
-    const ok=await new Promise(res=>{if(typeof confMod!=='function'){res(confirm('¿Eliminar '+n+' evaluados?'));return;}confMod('🧹 ¿Eliminar TODO el rango '+fF(M.desde)+' – '+fF(M.hasta)+'?','Se eliminarán '+n+' evaluado(s) de '+F.length+' registro(s) ('+sects.filter(Boolean).length+' sector(es)) en Supabase y su copia de respaldo. No se puede deshacer.',()=>res(true));setTimeout(()=>{const b=document.getElementById('mov');const chk=setInterval(()=>{if(!b.classList.contains('open')){clearInterval(chk);res(false);}},300);},500);});
+    const ok=await new Promise(res=>{if(typeof confMod!=='function'){rlConfirmar('¿Eliminar '+n+' evaluados?').then(res);return;}confMod('🧹 ¿Eliminar TODO el rango '+fF(M.desde)+' – '+fF(M.hasta)+'?','Se eliminarán '+n+' evaluado(s) de '+F.length+' registro(s) ('+sects.filter(Boolean).length+' sector(es)) en Supabase y su copia de respaldo. No se puede deshacer.',()=>res(true));setTimeout(()=>{const b=document.getElementById('mov');const chk=setInterval(()=>{if(!b.classList.contains('open')){clearInterval(chk);res(false);}},300);},500);});
     if(!ok) return;
     let i=0; for(const sec of sects){i++; try{await window.etiAdminCambio({desde:M.desde,hasta:M.hasta,sector:sec},null,'Eliminando '+(sec||'sin sector')+' ('+i+'/'+sects.length+')');}catch(e){console.error(e);} }
     toast('🧹 Limpieza terminada. Verifica Indicadores y Tráfico.','s'); cargarTodos();

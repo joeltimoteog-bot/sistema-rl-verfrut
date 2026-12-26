@@ -3270,7 +3270,7 @@ with sync_playwright() as pw:
             conv = ['frontend/js/acceso-ui.js', 'frontend/pages/kpi_plan.js', 'frontend/js/kpi-excepciones.js', 'frontend/pages/monitor.html', 'frontend/pages/seguimiento-equipo.html', 'frontend/pages/usuarios.html']
             quedan = [c for c in conv if re.search(r'(?<![\w.$])(?:window\.)?(alert|confirm|prompt)\(', (RAIZ / c).read_text(encoding='utf-8'))]
             carga = {h: (RAIZ / ('frontend/pages/' + h)).read_text(encoding='utf-8') for h in ['dashboard.html', 'kpis.html', 'monitor.html', 'seguimiento-equipo.html', 'usuarios.html']}
-            sin = [h for h, t in carga.items() if 'mensajes-rl.js?v=3' not in t or 'modal-system.js' not in t or t.index('modal-system.js') > t.index('mensajes-rl.js?v=3')]
+            sin = [h for h, t in carga.items() if 'mensajes-rl.js?v=4' not in t or 'modal-system.js' not in t or t.index('modal-system.js') > t.index('mensajes-rl.js?v=4')]
             ok('Mensajes (tanda 2): Accesos, KPI (plan y excepciones), Monitor, Seguimiento del equipo y Usuarios sin ventanas del navegador, y cada pagina carga modal-system antes de mensajes-rl', not quedan and not sin, 'quedan: ' + ','.join(quedan) + ' | sin carga: ' + ','.join(sin))
             r = pag.evaluate("""async () => { const pr = rlPedir('¿Qué día regresó? (aaaa-mm-dd)', '2026-12-26'); await new Promise(z => setTimeout(z, 300)); const ov = document.querySelector('.appmsys-overlay'); const inp = ov && ov.querySelector('input'); const v0 = inp ? inp.value : null; if (inp) inp.value = '2026-12-27'; const b = ov && ov.querySelector('.appmsys-btn-primary'); if (b) b.click(); const r1 = await pr;
                 const pr2 = rlPedir('Motivo', ''); await new Promise(z => setTimeout(z, 300)); const ov2 = document.querySelector('.appmsys-overlay'); const c = ov2 && ov2.querySelector('.appmsys-btn-gray'); if (c) c.click(); const r2 = await pr2; return { v0, r1, r2 }; }""")
@@ -3279,14 +3279,14 @@ with sync_playwright() as pw:
             ok('Mensajes: con una pregunta abierta, un segundo clic no abre otra (como el navegador) y al cerrarla se puede volver a preguntar', r == {'r1': True, 'r2': False, 'n': 1, 'n3': 1, 'r3': False}, json.dumps(r))
             nat = []   # _MENSAJES_RL_V1 tanda 3: en todo el sistema ya no quedan ventanas del navegador (salvo modal-system/mensajes-rl, que son el respaldo, y el archivo 86 que no se carga)
             for fp in sorted((RAIZ / 'frontend').rglob('*')):
-                if fp.suffix not in ('.js', '.html') or '/lib/' in str(fp) or 'eti' in fp.relative_to(RAIZ / 'frontend').parts[:1] or fp.name in ('modal-system.js', 'mensajes-rl.js', '86-auto-actualizar-v1.js'): continue   # frontend/eti: copia de ETI (fase 1); sus ventanas se cambian en la fase 3
+                if fp.suffix not in ('.js', '.html') or '/lib/' in str(fp) or fp.name in ('modal-system.js', 'mensajes-rl.js', '86-auto-actualizar-v1.js'): continue   # frontend/eti: copia de ETI (fase 1); sus ventanas se cambian en la fase 3
                 for nl, ln in enumerate(fp.read_text(encoding='utf-8', errors='ignore').split('\n'), 1):
                     t = ln.strip()
                     if t.startswith(('/*', '*', '//', '<!--')): continue
                     m = re.search(r'(?<![\w.$])(?:window\.)?(alert|confirm|prompt)\(', ln)
                     if m and not any(0 <= ln.find(c) < m.start() for c in ('/*', '//')) and not re.match(r'\s*[A-ZÁÉÍÓÚ]+:', ln): nat.append(fp.name + ':' + str(nl))
             pags = ['almuerzos.html', 'capacitaciones.html', 'inventario.html', 'horas.html', 'e360-informe.html', 'informe-gerencial.html', 'monitor.html', 'dashboard.html', 'usuarios.html', 'programacion-eti.html']
-            sin = [h for h in pags if 'mensajes-rl.js?v=3' not in (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8') or (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('modal-system.js') > (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('mensajes-rl.js?v=3')]
+            sin = [h for h in pags if 'mensajes-rl.js?v=4' not in (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8') or (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('modal-system.js') > (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('mensajes-rl.js?v=4')]
             ok('Mensajes (tanda 3): ningun modulo usa ya alert/confirm/prompt del navegador y las paginas que los usaban cargan modal-system + mensajes-rl', not nat and not sin, 'quedan: ' + ', '.join(nat[:12]) + ' | sin carga: ' + ','.join(sin))
         pag.close()
 
@@ -3441,6 +3441,15 @@ ok('ETI (fase 2): el ingreso (tarjetas ETI), la barra de modulos y los Informes 
    and not re.search(r'sistemarrll\.com/(sistema-eti|eti-evaluacion-verfrut)/', _idx + _pgh + _inf))
 _rx = re.search(r"var SIS = (/.*?/)\.test\(ruta\) \? 'eval' : \((/.*?/)\.test", _pgh)
 ok('ETI (fase 2): la barra reconoce Capacitaciones tambien en la direccion nueva (y Evaluaciones sigue reconocida)', _rx and '\\/eti\\/capacitaciones' in _rx.group(2) and 'evaluacion' in _rx.group(1))
+
+# _ETI_UNIDO_V1 fase 3: Capacitaciones y Evaluaciones ETI cargan las ventanas del sistema (modal-system + mensajes-rl) antes de su codigo
+for _app in ('capacitaciones', 'evaluaciones'):
+    _h = (RAIZ / 'frontend/eti' / _app / 'index.html').read_text(encoding='utf-8')
+    _a, _b = _h.find('frontend/js/modal-system.js'), _h.find('frontend/js/mensajes-rl.js?v=4')
+    _c = _h.find('script.js?v=') if _app == 'capacitaciones' else _h.find('js/01-nucleo-evaluaciones.js')
+    ok('ETI (fase 3): ' + _app + ' carga modal-system y mensajes-rl antes de su codigo', 0 < _a < _b < _c, str((_a, _b, _c)))
+_mr = (RAIZ / 'frontend/js/mensajes-rl.js').read_text(encoding='utf-8')
+ok('Mensajes: la ventana del sistema queda por encima de los cuadros abiertos (z-index 2147483500)', '.appmsys-overlay{z-index:2147483500!important}' in _mr)
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]

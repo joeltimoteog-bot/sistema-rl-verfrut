@@ -2048,13 +2048,13 @@ function updP3(){
 // ══════════════════════════════════════════
 // CÁLCULO FINAL
 // ══════════════════════════════════════════
-function calcular(){
+async function calcular(){
   const inc=S.rutas.filter((_,i)=>calcPct(i)<100).length;
-  if(inc>0){if(!confirm(`${inc} ruta(s) sin completar. ¿Calcular con datos disponibles?`))return;}
+  if(inc>0){if(!await rlConfirmar(`${inc} ruta(s) sin completar. ¿Calcular con datos disponibles?`))return;}
   if(S.rutas.findIndex(r=>!r.nom.trim())>=0){toast('Hay rutas sin nombre','e');return;}
   /* _SEXO_V1: aviso si falta o no cuadra hombres/mujeres (no bloquea) */
   {const mal=S.rutas.filter(r=>{const ne=r.nev||maxEv(r.tot||50);return r.hom==null||r.muj==null||(r.hom+r.muj)!==ne;}).map(r=>r.nom||'(sin nombre)');
-   if(mal.length&&!confirm('Falta o no cuadra el número de HOMBRES y MUJERES en: '+mal.join(', ')+'.\n\n¿Calcular de todas formas? (Puedes cancelar y completarlo)'))return;}
+   if(mal.length&&!await rlConfirmar('Falta o no cuadra el número de HOMBRES y MUJERES en: '+mal.join(', ')+'.\n\n¿Calcular de todas formas? (Puedes cancelar y completarlo)'))return;}
 
   const rRes=S.rutas.map((ruta,ri)=>{
     const ne=ruta.nev||maxEv(ruta.tot||50);

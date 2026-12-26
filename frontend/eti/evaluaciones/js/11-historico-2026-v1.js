@@ -75,7 +75,7 @@
     if (docs[EMPL_0710] && !(docs[EMPL_0710].rutas || []).some(function (r) { return /LOMA NEGRA/i.test(r.nom); })) plan.push({ op: 'agregarRuta', id: EMPL_0710, motivo: '07-oct Aproa empleados: ruta LOMA NEGRA restaurada desde la hoja de respaldo' });
     console.table(plan.map(function (p) { return { operacion: p.op, registro: p.id || '(nuevo)', detalle: p.motivo }; }));
     if (!aplicar) { console.log('Simulación: no se cambió nada. Para aplicar: await etiHistorico2026(true)'); return { simulacion: true, plan: plan, notas: log }; }
-    if (!confirm('Se aplicarán ' + plan.length + ' cambios en Supabase y en su copia (con respaldo). ¿Continuar?')) return { cancelado: true };
+    if (!await rlConfirmar('Se aplicarán ' + plan.length + ' cambios en Supabase y en su copia (con respaldo). ¿Continuar?')) return { cancelado: true };
     descargar('respaldo-eti-historico-' + new Date().toISOString().slice(0, 19).replace(/:/g, '') + '.json', { generado: new Date().toISOString(), por: quien, firebase: docs, azure: az.filas || [] });
     var D = fbdb.collection('evaluaciones_depuradas'), hecho = [];
     for (var i = 0; i < plan.length; i++) {

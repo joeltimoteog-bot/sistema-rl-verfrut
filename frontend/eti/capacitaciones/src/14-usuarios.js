@@ -153,7 +153,7 @@ window.resetPassUsuario = async function(id) {
 
 window.eliminarUsuario = async function(id) {
   if(usuarioActual?.rol !== 'admin') return;
-  if(!confirm('¿Eliminar esta cuenta de acceso? El supervisor y su historial se conservan.')) return;
+  if(!await rlConfirmar('¿Eliminar esta cuenta de acceso? El supervisor y su historial se conservan.')) return;
   try { await deleteDoc(doc(db, COL_USERS, id)); showToast('🗑 Cuenta eliminada'); }
   catch(e) { showToast('Error', true); }
 };

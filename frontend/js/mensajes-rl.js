@@ -8,6 +8,9 @@
   'use strict';
   if (window.rlConfirmar && window.rlAvisar && window.rlPedir) return;
   var abierta = false;   /* como las ventanas del navegador: mientras hay una pregunta abierta, un segundo clic no abre otra (devuelve Cancelar) */
+  try {   /* v4: la ventana del sistema queda por encima de los cuadros que ya estan abiertos (algunos usan z-index 2147483000) */
+    if (!document.getElementById('rlMsgZ')) { var st = document.createElement('style'); st.id = 'rlMsgZ'; st.textContent = '.appmsys-overlay{z-index:2147483500!important}'; (document.head || document.documentElement).appendChild(st); }
+  } catch (e) {}
   function nativo() { try { return localStorage.getItem('rl_mensajes_nativos') === 'on'; } catch (e) { return false; } }
   window.rlAvisar = function (msg) {
     try { if (!nativo() && typeof window.appAlert === 'function') return Promise.resolve(window.appAlert(String(msg))).then(function () { return true; }, function () { return true; }); } catch (e) {}

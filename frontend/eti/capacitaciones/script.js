@@ -1015,7 +1015,7 @@ window.guardarEnvio=async function() {
 // ─── ELIMINAR ─────────────────────────────────────────────────
 window.eliminarRegistro=async function(id) {
   if(usuarioActual?.rol!=='admin'){showToast('Solo administradores pueden eliminar.',true);return;}
-  if(!confirm('¿Eliminar este registro? Esta acción no se puede deshacer.'))return;
+  if(!await rlConfirmar('¿Eliminar este registro? Esta acción no se puede deshacer.'))return;
   try{
     await deleteDoc(doc(db,COL,id));
     showToast('🗑 Registro eliminado.');
@@ -1024,8 +1024,8 @@ window.eliminarRegistro=async function(id) {
 
 async function borrarTodo() {
   if(usuarioActual?.rol!=='admin')return;
-  if(!confirm('⚠️ ¿BORRAR TODOS los registros? Esta acción es IRREVERSIBLE.'))return;
-  if(!confirm('Confirma nuevamente: se eliminarán TODOS los registros de la nube.'))return;
+  if(!await rlConfirmar('⚠️ ¿BORRAR TODOS los registros? Esta acción es IRREVERSIBLE.'))return;
+  if(!await rlConfirmar('Confirma nuevamente: se eliminarán TODOS los registros de la nube.'))return;
   try{
     const snap=await getDocs(collection(db,COL));
     await _prog(_T('eliminar'), async () => { for(const d of snap.docs) await _fsDeleteDoc(doc(db,COL,d.id)); });   /* _PROGRESO_ETI_V1: un solo circulo */
@@ -1171,7 +1171,7 @@ window.toggleSup = async function(id, estado) {
 
 window.eliminarSup = async function(id) {
   if(usuarioActual?.rol!=='admin') { showToast('Solo administradores', true); return; }
-  if(!confirm('¿Eliminar este supervisor? El historial de capacitaciones se conserva.')) return;
+  if(!await rlConfirmar('¿Eliminar este supervisor? El historial de capacitaciones se conserva.')) return;
   try { await deleteDoc(doc(db, COL_SUPS, id)); showToast('🗑 Supervisor eliminado'); }
   catch(e) { showToast('Error', true); }
 };
@@ -1591,7 +1591,7 @@ window.desvincularProg = function() {
 };
 
 window.eliminarProg = async function(id) {
-  if(!confirm('¿Eliminar esta programación?')) return;
+  if(!await rlConfirmar('¿Eliminar esta programación?')) return;
   try { await deleteDoc(doc(db, COL_PROG, id)); showToast('🗑 Programación eliminada'); }
   catch(e) { showToast('Error', true); }
 };
@@ -1909,7 +1909,7 @@ window.verProgDia = function(fechaStr) {
       : rg.fechas.map(f=>formatDateDisplay(f)).join(', ') + ` (${rg.dias} fechas designadas)`;
     return `${e.label} — ${p.supervisor} · ${p.tema}\n   Sector: ${p.sector||''} · Fechas: ${rango}`;
   }).join('\n\n');
-  alert(`📅 Programaciones del ${formatDateDisplay(fechaStr)}:\n\n${detalle}`);
+  rlAvisar(`📅 Programaciones del ${formatDateDisplay(fechaStr)}:\n\n${detalle}`);
 };
 
 // ════════════════════════════════════════════════
@@ -2608,7 +2608,7 @@ window.resetPassUsuario = async function(id) {
 
 window.eliminarUsuario = async function(id) {
   if(usuarioActual?.rol !== 'admin') return;
-  if(!confirm('¿Eliminar esta cuenta de acceso? El supervisor y su historial se conservan.')) return;
+  if(!await rlConfirmar('¿Eliminar esta cuenta de acceso? El supervisor y su historial se conservan.')) return;
   try { await deleteDoc(doc(db, COL_USERS, id)); showToast('🗑 Cuenta eliminada'); }
   catch(e) { showToast('Error', true); }
 };

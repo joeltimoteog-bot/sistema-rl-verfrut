@@ -5,6 +5,8 @@
 <meta charset="UTF-8">
 <script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes del Monitor RR.LL. -->
 <script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/login-comun.js?v=1"></script>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/modal-system.js?v=1"></script>  <!-- _MENSAJES_RL_V1 (26-dic, ETI fase 3): ventanas del sistema -->
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/mensajes-rl.js?v=4"></script>
 <script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/coberturas-lector.js?v=1"></script> <!-- _COBERTURAS_ETI_V1 (18-oct): reemplazos registrados en el RR.LL. --> <!-- _LOGIN_COMUN_V1 (18-oct): misma contrasena que el Sistema RR.LL. (Azure + respaldo Google) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sistema ETI – Evaluación de Conocimiento de Buenas Prácticas Sociales y Laborales</title>
@@ -1029,7 +1031,7 @@ input.psel{-moz-appearance:textfield;appearance:textfield;cursor:text;}
 </div>
 
 <script src="js/25-prog-eti-sb-v1.js?v=3"></script>  <!-- _PROG_ETI_SB_V1 (20-dic-2026): programaciones_eti en Supabase (Firestore de respaldo). Volver: localStorage.eti_prog_motor='firestore' -->
-<script src="js/01-nucleo-evaluaciones.js?v=15"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 1029) -->
+<script src="js/01-nucleo-evaluaciones.js?v=16"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 1029) -->
 <script src="js/00-sedes-eti.js?v=5"></script>  <!-- _ETI_SEDES_V1 (21-nov): fuente unica de sedes, sectores y razones sociales (Piura / Olmos) -->
 <!-- Sistema ETI v3 — actualizado 2026-07-13 -->
 <style id="temaV2">
@@ -1522,16 +1524,16 @@ body.side-open #gDock,body.side-open #gFab,body.side-open #chat-fab{display:none
 <script src="eti-alerta-ruta.js?v=1"></script>  <!-- _ETI_ALERTA_RUTA_V1 (20-oct): alerta por ruta/tema + correo automatico al cerrar la sesion QR -->
 <script src="respuestas-auditoria.js?v=9"></script>  <!-- _RESPUESTAS_AUDITORIA_V1 (18-oct): evidencia de respuestas por evaluacion (Excel + hojas PDF), solo admin, solo lectura -->
 <script src="js/09-trafico-vivo.js?v=3"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7652) -->
-<script src="js/10-mis-evaluaciones.js?v=11"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7958) -->
-<script src="js/11-historico-2026-v1.js?v=3"></script>  <!-- _HISTORICO_2026_V1 (03-nov): depuracion del historico 19-jun/14-oct, solo admin desde consola -->
+<script src="js/10-mis-evaluaciones.js?v=12"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7958) -->
+<script src="js/11-historico-2026-v1.js?v=4"></script>  <!-- _HISTORICO_2026_V1 (03-nov): depuracion del historico 19-jun/14-oct, solo admin desde consola -->
 <script src="js/12-informe-auditoria-v1.js?v=8"></script>  <!-- _INFORME_AUDITORIA_V1 (03-nov) v2: abre el Reporte e Informe GH-04 oficiales por empresa, supervisor y sector (solo admin) -->
 <script src="js/13-menu-depurado-v1.js?v=1"></script>  <!-- _MENU_DEPURADO_V1 (03-nov): oculta entradas repetidas del menu (menu completo: localStorage eti_menu_completo=on) -->
 <script src="js/14-informe-eti-v1.js?v=3"></script>  <!-- _INFORME_ETI_V1 (05-nov): informe INF-SC-GH-03 con fotos, guardado en Supabase, aviso al culminar y correccion (jtimoteo/lcastillo) -->
-<script src="js/15-encuesta-sat-v1.js?v=4"></script>  <!-- _ENCUESTA_SAT_V1 (05-nov): encuesta de satisfaccion por QR (encuesta.html), resultados por capacitador/tema/sector -->
+<script src="js/15-encuesta-sat-v1.js?v=5"></script>  <!-- _ENCUESTA_SAT_V1 (05-nov): encuesta de satisfaccion por QR (encuesta.html), resultados por capacitador/tema/sector -->
 <script src="js/16-alertas-ref-v1.js?v=8"></script>  <!-- _ALERTAS_REF_V1 (06-nov): alertas de reforzamiento por ruta y tema con seguimiento (pendiente / reforzado / superada) -->
 <script src="js/17-informe-ciclo-v1.js?v=9"></script>  <!-- _INFORME_CICLO_V1 (06-nov): informes de cierre de ciclo ETI por sector y general (Word) -->
 <script src="js/18-aviso-reprog-v1.js?v=2"></script>  <!-- _AVISO_REPROG_V1 (06-nov): aviso "Fechas cambiadas" del Check List al supervisor -->
-<script src="js/19-centro-informes-v1.js?v=14"></script>  <!-- _CENTRO_INFORMES_V1 (10-nov): menu ordenado + Centro de informes + Expediente de auditoria por sector (menu anterior: localStorage eti_menu_clasico=on) -->
+<script src="js/19-centro-informes-v1.js?v=15"></script>  <!-- _CENTRO_INFORMES_V1 (10-nov): menu ordenado + Centro de informes + Expediente de auditoria por sector (menu anterior: localStorage eti_menu_clasico=on) -->
 <script src="js/20-informe-capacitaciones-v1.js?v=6"></script>  <!-- _INFORME_CAP_V1 (10-nov): Informe de Capacitaciones ETI mensual, por ciclo y cierre de año (general o por sector) desde Supabase -->
 <script src="js/21-informe-evaluaciones-v1.js?v=8"></script>  <!-- _INFORME_EVAL_V1 (10-nov): Informe de Evaluaciones ETI mensual, por ciclo y cierre de año (general o por sector) con los calculos del cierre de ciclo -->
 <script src="js/22-ux-base-v1.js?v=1"></script>  <!-- _UX_BASE_V1 (10-nov): ventanas que no se cortan en celular (solo CSS) -->

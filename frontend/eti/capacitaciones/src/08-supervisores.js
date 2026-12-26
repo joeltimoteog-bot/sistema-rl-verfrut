@@ -113,7 +113,7 @@ window.toggleSup = async function(id, estado) {
 
 window.eliminarSup = async function(id) {
   if(usuarioActual?.rol!=='admin') { showToast('Solo administradores', true); return; }
-  if(!confirm('¿Eliminar este supervisor? El historial de capacitaciones se conserva.')) return;
+  if(!await rlConfirmar('¿Eliminar este supervisor? El historial de capacitaciones se conserva.')) return;
   try { await deleteDoc(doc(db, COL_SUPS, id)); showToast('🗑 Supervisor eliminado'); }
   catch(e) { showToast('Error', true); }
 };

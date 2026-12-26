@@ -178,7 +178,7 @@
       '<button class="enc-b" id="enc-cop">🔗 Copiar enlace</button><button class="enc-b r" id="enc-cer">⏹ Cerrar encuesta</button></div>' +
       '<p style="font-size:.82rem;color:#64748B;margin:.8rem 0 0">💡 Al terminar la charla, muestra este QR. Si alguien no tiene celular, puede responder en el tuyo: al final toca <b>"Va a responder otra persona"</b>.</p></div></div>';
     $('enc-imp').onclick = function () { imprimir(doc, u); };
-    $('enc-cop').onclick = function () { try { navigator.clipboard.writeText(u); aviso('🔗 Enlace copiado', 's'); } catch (e) { prompt('Copia el enlace:', u); } };
+    $('enc-cop').onclick = function () { try { navigator.clipboard.writeText(u); aviso('🔗 Enlace copiado', 's'); } catch (e) { rlPedir('Copia el enlace:', u); } };
     $('enc-cer').onclick = function () { estado(doc, 'cerrada').then(function () { aviso('⏹ Encuesta cerrada', 's'); ir('mis'); }); };
     var cuenta = function () { consultar('encuestas_sat', [['ses', '==', doc.id]]).then(function (L) { var c = $('enc-cont'); if (c) c.textContent = '✅ ' + L.length + ' respuesta' + (L.length === 1 ? '' : 's'); }).catch(function () {}); };
     cuenta(); if (timer) clearInterval(timer); timer = setInterval(cuenta, 10000);

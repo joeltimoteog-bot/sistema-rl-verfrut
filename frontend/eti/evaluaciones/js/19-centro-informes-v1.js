@@ -158,7 +158,7 @@
     return '<div class="ci-pasos"><b style="color:#475569;margin-right:.3rem">Así se trabaja:</b>' + L.map(function (x, i) { return '<span><i>' + (i + 1) + '</i><b>' + x[0] + '</b> <small style="color:#64748B">' + x[1] + '</small></span>'; }).join('<span class="f">→</span>') + '</div>';
   }
   function abrirCentro() {
-    if (!puedeCentro()) { try { alert('El Centro de informes es solo para la Coordinación de Relaciones Laborales y la Analista de Gestión Humana.'); } catch (e) {} return; }   /* _CENTRO_SOLO_EDITORES_V1 */
+    if (!puedeCentro()) { try { rlAvisar('El Centro de informes es solo para la Coordinación de Relaciones Laborales y la Analista de Gestión Humana.'); } catch (e) {} return; }   /* _CENTRO_SOLO_EDITORES_V1 */
     var ed = esEditor(), adm = esAdmin(), c = [];
     if (window._ETI_EN_RL) return abrirCentroRL();   /* _ETI_EN_RL: abierto dentro de Programacion ETI (Sistema RR.LL.) */
     c.push(tarjeta(1, '#0E2A5C', 'Informe Check List · GH-03', 'Informe oficial de cada sesión de evaluación, con fotos. El sistema llena los cuadros.', ed ? 'Supervisor lo emite · administración lo revisa' : 'Tú', 'Al terminar cada evaluación',

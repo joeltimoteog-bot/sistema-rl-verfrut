@@ -147,7 +147,7 @@ window.guardarEnvio=async function() {
 // ─── ELIMINAR ─────────────────────────────────────────────────
 window.eliminarRegistro=async function(id) {
   if(usuarioActual?.rol!=='admin'){showToast('Solo administradores pueden eliminar.',true);return;}
-  if(!confirm('¿Eliminar este registro? Esta acción no se puede deshacer.'))return;
+  if(!await rlConfirmar('¿Eliminar este registro? Esta acción no se puede deshacer.'))return;
   try{
     await deleteDoc(doc(db,COL,id));
     showToast('🗑 Registro eliminado.');
@@ -156,8 +156,8 @@ window.eliminarRegistro=async function(id) {
 
 async function borrarTodo() {
   if(usuarioActual?.rol!=='admin')return;
-  if(!confirm('⚠️ ¿BORRAR TODOS los registros? Esta acción es IRREVERSIBLE.'))return;
-  if(!confirm('Confirma nuevamente: se eliminarán TODOS los registros de la nube.'))return;
+  if(!await rlConfirmar('⚠️ ¿BORRAR TODOS los registros? Esta acción es IRREVERSIBLE.'))return;
+  if(!await rlConfirmar('Confirma nuevamente: se eliminarán TODOS los registros de la nube.'))return;
   try{
     const snap=await getDocs(collection(db,COL));
     await _prog(_T('eliminar'), async () => { for(const d of snap.docs) await _fsDeleteDoc(doc(db,COL,d.id)); });   /* _PROGRESO_ETI_V1: un solo circulo */
