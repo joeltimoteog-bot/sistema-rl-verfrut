@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/rl-edge.js?v=1"></script>  <!-- _EDGE_V1 (05-nov): servidor en Supabase con respaldo a Azure (debe ir primero) -->
+<meta charset="UTF-8">
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes del Monitor RR.LL. -->
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/login-comun.js?v=1"></script>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/coberturas-lector.js?v=1"></script> <!-- _COBERTURAS_ETI_V1 (18-oct): reemplazos registrados en el RR.LL. --> <!-- _LOGIN_COMUN_V1 (18-oct): misma contrasena que el Sistema RR.LL. (Azure + respaldo Google) -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sistema ETI – Evaluación de Conocimiento de Buenas Prácticas Sociales y Laborales</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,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">
+<meta name="theme-color" content="#003DA5">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+<!-- _LIBS_LOCALES_V1 (08-oct-2026): si el servidor externo falla, se usa la copia de lib/ -->
+<script>if(!(window.firebase))document.write('<script src="lib/firebase-app-compat.js"><\/script>');</script>
+<script>if(!(window.firebase&&firebase.firestore))document.write('<script src="lib/firebase-firestore-compat.js"><\/script>');</script>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/eti-supabase.js?v=4"></script>  <!-- _ETI_SUPABASE_V4 (15-nov): Supabase manda, Firestore de respaldo. V1 (05-nov): copia cada escritura de Firestore tambien a Supabase -->
+<script>if(!(window.firebase&&firebase.database))document.write('<script src="lib/firebase-database-compat.js"><\/script>');</script>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/progreso.js?v=6"></script>  <!-- _PROGRESO_ETI_V1 (02-oct): circulo "Guardando…" y ✓ al guardar/actualizar/eliminar -->
+<script>try{ if (window.RLProgreso && RLProgreso.firestoreCompat) RLProgreso.firestoreCompat(firebase); }catch(e){}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>if(!(window.Chart))document.write('<script src="lib/chart.umd.js"><\/script>');</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>if(!(window.XLSX))document.write('<script src="lib/xlsx.full.min.js"><\/script>');</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>window.qrcode||document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"><\/script>');</script>
+<script>if(!(window.qrcode))document.write('<script src="lib/qrcode.js"><\/script>');</script>
+<style>
+:root{
+  /* _IMAGEN_V1: el logo vivia repetido 9 veces en el HTML. Ahora se define
+     una sola vez aqui y las 9 apariciones lo toman de esta variable. */
+  --logo: url("data:image/png;base64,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");
+  /* _IMAGEN_V1: foto de portada del login. Para poner una foto real de campo
+     o planta, se reemplaza none por url("...") y aparece sola. */
+  --hero-foto: none;
+  /* ── PALETA OFICIAL UNIFRUTTI GROUP ── */
+  --navy:  #003DA5;   /* azul Unifrutti del logo */
+  --navy2: #002B7A;   /* azul oscuro hover/dark */
+  --navy3: #0050C8;   /* azul medio secundario */
+  --accent:#C8102E;   /* rojo Unifrutti del logo */
+  --acdim: #A00D24;   /* rojo oscuro hover/dark */
+  --red:   #C8102E;   /* rojo corporativo (alertas) */
+  --green: #007A3D;   /* verde aprobado (semáforo) */
+  --gdim:  #005C2E;   /* verde oscuro (semáforo) */
+  --surf:  #F5F7FA;   /* fondo claro suave */
+  --surf2: #E8EEF8;   /* fondo azul muy suave */
+  --text:  #1A2340;   /* texto principal — azul muy oscuro */
+  --text2: #4A5A80;   /* texto secundario — azul medio */
+  --bdr:   #C0CEEA;   /* borde azul claro */
+  --white: #FFFFFF;
+  --sh:    0 4px 24px rgba(0,61,165,.12);
+  --shlg:  0 12px 48px rgba(0,61,165,.20);
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+/* ── TAHOMA como fuente base en todo el sistema ── */
+body{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;background:var(--surf);color:var(--text);min-height:100vh;overflow-x:hidden;}
+.screen{display:none;min-height:100vh;flex-direction:column;}
+.screen.active{display:flex;}
+
+/* HEADER */
+.hdr{background:var(--navy);padding:0 1.5rem;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:200;box-shadow:0 2px 14px rgba(0,0,0,.3);}
+.logo{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.05rem;font-weight:800;color:#fff;letter-spacing:.07em;}
+.logo span{color:#C8102E;}
+.hbadge{font-size:.68rem;background:var(--accent);color:#fff;font-weight:700;padding:2px 9px;border-radius:20px;}
+
+/* STEPPER */
+.stbar{background:var(--navy2);padding:.65rem 1.5rem;display:flex;align-items:center;gap:.4rem;overflow-x:auto;flex-shrink:0;}
+.si{display:flex;align-items:center;gap:.3rem;white-space:nowrap;}
+.sd{width:23px;height:23px;border-radius:50%;background:rgba(255,255,255,.1);color:rgba(255,255,255,.3);font-size:.68rem;font-weight:800;display:flex;align-items:center;justify-content:center;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;flex-shrink:0;}
+.sd.done{background:var(--gdim);color:#fff;}
+.sd.active{background:var(--accent);color:#fff;}
+.sl{font-size:.72rem;color:rgba(255,255,255,.28);font-weight:500;}
+.sl.active{color:#FFAEBA;font-weight:700;}
+.sl.done{color:rgba(255,255,255,.48);}
+.ssep{color:rgba(255,255,255,.13);font-size:.85rem;flex-shrink:0;}
+
+/* MENÚ */
+#sm{background:var(--navy);}
+.mhero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:3rem 2rem;text-align:center;position:relative;overflow:hidden;}
+.mhero::before{content:'';position:absolute;width:600px;height:600px;background:radial-gradient(circle,rgba(0,61,165,.07) 0%,transparent 70%);top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;}
+.mey{font-size:.72rem;font-weight:500;letter-spacing:.2em;color:#FF8C9C;text-transform:uppercase;margin-bottom:1rem;}
+.mt{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:clamp(1.9rem,5vw,3rem);font-weight:800;color:#fff;line-height:1.1;margin-bottom:.7rem;}
+.mt span{color:#FF7080;}
+.ms{color:rgba(255,255,255,.42);font-size:.9rem;margin-bottom:2.5rem;max-width:400px;}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.85rem;width:100%;max-width:820px;}
+.mc{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:1.7rem 1.3rem;cursor:pointer;transition:all .22s;text-align:left;position:relative;overflow:hidden;}
+.mc::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,61,165,.08),transparent);opacity:0;transition:opacity .22s;}
+.mc:hover{transform:translateY(-3px);border-color:rgba(0,61,165,.28);}
+.mc:hover::before{opacity:1;}
+.mci{font-size:1.8rem;margin-bottom:.8rem;display:block;}
+.mct{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:.95rem;font-weight:700;color:#fff;margin-bottom:.3rem;}
+.mcd{font-size:.77rem;color:rgba(255,255,255,.38);line-height:1.5;}
+.mc.pri{background:var(--accent);border-color:var(--accent);}
+.mc.pri .mct{color:#fff;}
+.mc.pri .mcd{color:rgba(255,255,255,.75);}
+.mc.pri:hover{background:var(--acdim);}
+.mfoot{padding:1.3rem;text-align:center;color:rgba(255,255,255,.18);font-size:.72rem;}
+
+/* WIZARD */
+.wwrap{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:2rem 1.2rem;overflow-y:auto;}
+.wcard{background:#fff;border-radius:18px;box-shadow:var(--shlg);width:100%;max-width:660px;overflow:hidden;}
+.whdr{background:var(--navy);padding:1.6rem 2rem;}
+.wstep{font-size:.68rem;font-weight:700;letter-spacing:.15em;color:#FF8C9C;text-transform:uppercase;margin-bottom:.3rem;}
+.wtit{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.35rem;font-weight:800;color:#fff;}
+.wsub{font-size:.82rem;color:rgba(255,255,255,.42);margin-top:.25rem;}
+.wbody{padding:1.7rem 2rem;}
+.wfoot{padding:1.2rem 2rem;border-top:1px solid var(--surf2);display:flex;justify-content:space-between;align-items:center;gap:.8rem;flex-wrap:wrap;}
+
+/* TIPO PERSONAL */
+.tgrid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:1.1rem;}
+.tbtn{border:2px solid var(--bdr);border-radius:12px;padding:.9rem;cursor:pointer;text-align:center;transition:all .2s;background:var(--surf);}
+.tbtn:hover{border-color:var(--accent);background:rgba(200,16,46,.05);}
+.tbtn.sel{border-color:var(--accent);background:rgba(200,16,46,.08);}
+.tbtn-ico{font-size:1.5rem;display:block;margin-bottom:.35rem;}
+.tbtn-lbl{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:.82rem;font-weight:700;color:var(--navy);}
+.tbtn-sub{font-size:.71rem;color:var(--text2) !important;margin-top:.18rem;}
+.tbtn.sel .tbtn-lbl{color:var(--navy) !important;}
+.tbtn.sel .tbtn-sub{color:var(--navy3) !important;}
+
+/* FORM */
+.fg{display:flex;flex-direction:column;gap:.35rem;margin-bottom:1rem;}
+.fl{font-size:.77rem;font-weight:600;color:var(--text2);letter-spacing:.04em;}
+.req{color:var(--red);}
+.fc{background:#ffffff;border:1.5px solid var(--bdr);border-radius:9px;padding:.62rem .88rem;color:#1a1a1a;font-size:10pt;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;transition:border-color .18s,box-shadow .18s;width:100%;}
+.fc:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,61,165,.13);}
+/* ── Estilos globales para selects nativos ── */
+select{
+  background-color:#ffffff !important;
+  color:#1a1a1a !important;
+  font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif !important;
+  font-size:10pt !important;
+}
+select option{
+  background-color:#ffffff !important;
+  color:#1a1a1a !important;
+  font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif !important;
+  font-size:10pt !important;
+}
+select optgroup{
+  background-color:#f0f0f0 !important;
+  color:#003DA5 !important;
+  font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif !important;
+  font-size:10pt !important;
+  font-weight:bold !important;
+}
+select:focus{
+  outline:2px solid #003DA5 !important;
+  background-color:#ffffff !important;
+}
+.fh{font-size:.72rem;color:var(--text2);}
+.ibox{background:rgba(0,61,165,.07);border:1px solid rgba(0,61,165,.22);border-radius:10px;padding:.85rem 1.05rem;margin-bottom:1rem;}
+.ibt{font-size:.7rem;font-weight:700;color:var(--acdim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:.25rem;}
+.ibv{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.5rem;font-weight:800;color:var(--text);}
+.ibs{font-size:.72rem;color:var(--text2);margin-top:.1rem;}
+
+/* ACORDEÓN */
+.aclist{display:flex;flex-direction:column;gap:.65rem;}
+.ac{border:1.5px solid var(--bdr);border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 2px 10px rgba(26,35,64,.06);}
+.ac.open{border-color:var(--accent);}
+.ac.done{border-color:var(--gdim);}
+.achdr{display:grid;grid-template-columns:36px 1fr auto auto;align-items:center;gap:.65rem;padding:.8rem 1rem;cursor:pointer;background:var(--surf);transition:background .18s;}
+.ac.open .achdr{background:rgba(200,16,46,.05);}
+.ac.done .achdr{background:rgba(62,207,142,.05);}
+.acnum{width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.ac.done .acnum{background:var(--gdim);color:#fff;}
+.acinfo{min-width:0;}
+.acname{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.86rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.acmeta{font-size:.69rem;color:var(--text2);margin-top:.08rem;}
+.acarr{font-size:.78rem;color:var(--text2);transition:transform .2s;flex-shrink:0;}
+.ac.open .acarr{transform:rotate(180deg);}
+.acbody{display:none;border-top:1px solid var(--bdr);}
+.ac.open .acbody{display:block;}
+.acpbar{height:4px;background:var(--surf2);}
+.acpfill{height:100%;background:linear-gradient(90deg,var(--accent),var(--acdim));transition:width .35s;}
+.ac.done .acpfill{background:linear-gradient(90deg,var(--green),var(--gdim));}
+
+/* CAMPOS RUTA */
+.rfields{padding:.9rem 1rem;background:var(--surf);display:grid;grid-template-columns:1fr 90px 115px 1fr;gap:.55rem;align-items:end;border-bottom:1px solid var(--bdr);}
+.total-eval-banner{background:var(--navy);border-radius:10px;padding:.65rem 1rem;margin-bottom:.75rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;}
+.teb-item{text-align:center;}
+.teb-label{font-size:.62rem;color:rgba(255,255,255,.45);font-weight:600;text-transform:uppercase;letter-spacing:.06em;}
+.teb-val{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.3rem;font-weight:800;color:#FF99A8;}
+.teb-sep{color:rgba(255,255,255,.2);font-size:1.2rem;}
+.teb-eq{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:.8rem;font-weight:700;color:rgba(255,255,255,.55);}
+
+/* CUESTIONARIO */
+.cqwrap{padding:0 1rem 1.1rem;}
+.secblk{margin-top:.9rem;border-radius:9px;overflow:hidden;border:1px solid var(--bdr);}
+.sbhdr{background:var(--navy3);padding:.5rem .9rem;display:flex;align-items:center;justify-content:space-between;}
+.sbt{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.74rem;color:#fff;letter-spacing:.07em;text-transform:uppercase;}
+.sbm{font-size:.67rem;color:rgba(255,255,255,.45);}
+.sbody{background:#fff;}
+
+/* FILA PREGUNTA */
+.prow{display:flex;align-items:flex-start;gap:.5rem;padding:.5rem .8rem;border-bottom:1px solid var(--surf2);}
+.prow:last-child{border-bottom:none;}
+.pnum{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:800;font-size:.72rem;color:var(--navy3);min-width:20px;padding-top:.15rem;flex-shrink:0;}
+.ptxt{font-size:.78rem;color:var(--text2);line-height:1.45;flex:1;}
+.pmx{display:inline-block;margin-left:.3rem;background:rgba(26,35,64,.07);border-radius:5px;padding:1px 5px;font-size:.64rem;font-weight:700;color:var(--navy3);}
+.psel-wrap{display:flex;flex-direction:column;gap:.28rem;flex-shrink:0;}
+
+/* SELECT PUNTAJE */
+.psel{border:1.5px solid var(--bdr);border-radius:7px;padding:.32rem .45rem;font-size:.8rem;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;color:#333333;background:#ffffff;cursor:pointer;transition:border-color .15s,background .15s,color .15s;width:88px;text-align:center;}
+.psel:focus{outline:none;border-color:var(--navy3);background:#ffffff;color:var(--navy);}
+.psel.scored{background:#ffffff !important;border-color:var(--navy3);color:var(--navy) !important;font-weight:600;}
+.psel.smax{background:rgba(0,122,61,.08) !important;border-color:var(--gdim);color:var(--gdim) !important;font-weight:700;}
+.psel.perr{border-color:var(--red) !important;background:rgba(200,16,46,.07) !important;}
+input.psel::-webkit-outer-spin-button,input.psel::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+input.psel{-moz-appearance:textfield;appearance:textfield;cursor:text;}
+/* Forzar color de texto en option del select nativo */
+.psel option{color:#333333;background:#ffffff;}
+
+/* SUBTOTAL SECCION */
+.strow{background:var(--surf2);padding:.42rem .9rem;display:flex;align-items:center;justify-content:space-between;border-top:1.5px solid var(--bdr);}
+.stlbl{font-size:.72rem;font-weight:600;color:var(--text2);}
+.stval{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:800;font-size:.86rem;}
+
+/* RESULTADOS */
+.rlayout{flex:1;padding:2rem 1.7rem;max-width:1100px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:1.7rem;}
+.ptit{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.3rem;font-weight:800;color:var(--text);}
+.psub{font-size:.82rem;color:var(--text2);margin-top:.15rem;}
+.rhdr{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:.85rem;}
+.kstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.85rem;}
+.kcard{background:#fff;border-radius:12px;padding:1.1rem 1rem;box-shadow:var(--sh);position:relative;overflow:hidden;}
+.kcard::after{content:'';position:absolute;left:0;top:0;bottom:0;width:3.5px;background:var(--accent);border-radius:3px 0 0 3px;}
+.kcard.kg::after{background:var(--green);}
+.kcard.kr::after{background:var(--red);}
+.klbl{font-size:.67rem;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;}
+.kval{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.75rem;font-weight:800;color:var(--text);margin:.2rem 0 .08rem;}
+.ksub{font-size:.71rem;color:var(--text2);}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(248px,1fr));gap:.85rem;}
+.scard{background:#fff;border-radius:12px;padding:1.1rem;box-shadow:var(--sh);}
+.scdhdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:.65rem;}
+.scdname{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.82rem;color:var(--text);}
+.scdpct{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.15rem;font-weight:800;color:var(--gdim);}
+.scdpct.r{color:var(--red);}
+.btrk{height:7px;background:var(--surf2);border-radius:20px;overflow:hidden;margin-bottom:.42rem;}
+.bfil{height:100%;border-radius:20px;background:linear-gradient(90deg,var(--green),var(--gdim));transition:width .8s cubic-bezier(.23,1,.32,1);}
+.bfil.r{background:linear-gradient(90deg,var(--red),#c04040);}
+.scdmeta{display:flex;justify-content:space-between;font-size:.69rem;color:var(--text2);}
+.bdg{display:inline-block;font-size:.65rem;font-weight:700;letter-spacing:.05em;padding:2px 8px;border-radius:20px;text-transform:uppercase;}
+.bg{background:rgba(62,207,142,.12);color:var(--gdim);}
+.br{background:rgba(200,16,46,.12);color:var(--red);}
+.rhrow{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.8rem;}
+
+/* TABLA RUTAS */
+.rtbl{width:100%;border-collapse:collapse;font-size:.76rem;background:#fff;border-radius:12px;overflow:hidden;box-shadow:var(--sh);}
+.rtbl th{background:var(--navy);color:#fff;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.66rem;letter-spacing:.06em;padding:.58rem .8rem;text-align:left;white-space:nowrap;}
+.rtbl td{padding:.55rem .8rem;border-bottom:1px solid var(--surf2);vertical-align:middle;}
+.rtbl tr:last-child td{border:none;}
+.cpill{background:var(--navy);color:var(--accent);font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.65rem;padding:2px 7px;border-radius:5px;}
+
+/* REPORTE */
+.rbox{background:var(--navy);border-radius:14px;padding:1.7rem;color:#fff;position:relative;overflow:hidden;}
+.rbox::before{content:'';position:absolute;top:-50px;right:-50px;width:170px;height:170px;background:radial-gradient(circle,rgba(200,16,46,.08),transparent 70%);pointer-events:none;}
+.rtit{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:.88rem;font-weight:800;color:#FF99A8;letter-spacing:.1em;text-transform:uppercase;margin-bottom:.9rem;}
+.rcont{font-family:'Cascadia Mono',Consolas,'Courier New',monospace;font-size:10pt;line-height:1.6;color:rgba(255,255,255,.78);white-space:pre-wrap;}
+.ract{display:flex;gap:.65rem;margin-top:1.2rem;flex-wrap:wrap;}
+
+/* DASHBOARD */
+.dlayout{flex:1;padding:2rem 1.7rem;max-width:1060px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:1.7rem;}
+.grow{display:grid;grid-template-columns:165px 1fr 76px 104px;align-items:center;gap:.85rem;background:#fff;border-radius:9px;padding:.78rem 1rem;box-shadow:0 2px 8px rgba(0,0,0,.05);}
+.gname{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:700;font-size:.8rem;color:var(--text);}
+.gtrk{height:9px;background:var(--surf2);border-radius:20px;overflow:hidden;}
+.gfil{height:100%;border-radius:20px;background:linear-gradient(90deg,var(--green),var(--gdim));transition:width .8s;}
+.gfil.r{background:linear-gradient(90deg,var(--red),#c04040);}
+.gpct{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:800;font-size:.88rem;text-align:right;}
+.gpct.gn{color:var(--gdim);}
+.gpct.rd{color:var(--red);}
+.demp{text-align:center;padding:3.5rem;color:var(--text2);font-size:.87rem;}
+
+/* BTN */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.32rem;padding:.62rem 1.25rem;border-radius:9px;border:none;cursor:pointer;font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:.78rem;font-weight:700;letter-spacing:.04em;transition:all .18s;}
+/* Primario: amarillo sobre azul oscuro — siempre visible */
+.bpri{background:var(--accent);color:#fff;}
+.bpri:hover{background:var(--acdim);transform:translateY(-1px);}
+/* Outline: borde gris, texto oscuro — para fondos claros */
+.bout{background:transparent;border:1.5px solid var(--bdr);color:var(--text2);}
+.bout:hover{background:var(--surf2);}
+/* Ghost header: solo para botones EN el header oscuro */
+.bgho{background:rgba(255,255,255,.1);color:rgba(255,255,255,.75);border:1px solid rgba(255,255,255,.18);}
+.bgho:hover{background:rgba(255,255,255,.18);color:#fff;}
+/* Secundario: para fondos claros (dashboard, resultados) — texto oscuro */
+.bsec{background:var(--surf2);color:var(--text);border:1.5px solid var(--bdr);}
+.bsec:hover{background:var(--bdr);color:var(--text);}
+/* Secundario oscuro: solo dentro del reporte box (fondo navy) */
+.bsec-dark{background:rgba(255,255,255,.12);color:rgba(255,255,255,.85);border:1px solid rgba(255,255,255,.2);}
+.bsec-dark:hover{background:rgba(255,255,255,.2);color:#fff;}
+/* Peligro */
+.bdng{background:rgba(200,16,46,.1);color:var(--red);border:1.5px solid rgba(200,16,46,.28);}
+.bdng:hover{background:rgba(200,16,46,.2);}
+.bsm{padding:.38rem .8rem;font-size:.72rem;border-radius:7px;}
+.bbl{width:100%;}
+
+/* MODAL */
+.mov{position:fixed;inset:0;background:rgba(26,35,64,.72);display:none;align-items:center;justify-content:center;z-index:999;backdrop-filter:blur(4px);}
+.mov.open{display:flex;}
+.mdl{background:#fff;border-radius:17px;padding:1.7rem;max-width:430px;width:90%;box-shadow:var(--shlg);animation:mIn .22s ease;}
+@keyframes mIn{from{transform:scale(.95) translateY(8px);opacity:0;}to{transform:scale(1) translateY(0);opacity:1;}}
+.mtit{font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-size:1.05rem;font-weight:800;color:var(--text);margin-bottom:.42rem;}
+.mbdy{font-size:.83rem;color:var(--text2);line-height:1.6;margin-bottom:1.2rem;}
+.mact{display:flex;gap:.65rem;justify-content:flex-end;}
+
+/* TOAST */
+.tc{position:fixed;top:70px;right:1.2rem;z-index:9999;display:flex;flex-direction:column;gap:.48rem;}
+.tst{background:var(--navy);color:#fff;padding:.68rem .95rem;border-radius:9px;font-size:.78rem;box-shadow:var(--shlg);display:flex;align-items:center;gap:.4rem;animation:tIn .26s ease;max-width:295px;}
+.tst.s{border-left:3px solid var(--green);}
+.tst.e{border-left:3px solid var(--red);}
+.tst.i{border-left:3px solid var(--accent);}
+@keyframes tIn{from{transform:translateX(15px);opacity:0;}to{transform:translateX(0);opacity:1;}}
+.chip{background:var(--surf2);border:1px solid var(--bdr);border-radius:20px;padding:2px 8px;font-size:.7rem;color:var(--text2);font-weight:500;display:inline-block;}
+.chips{display:flex;gap:.32rem;flex-wrap:wrap;}
+
+@media(max-width:660px){
+  .rfields{grid-template-columns:1fr 1fr;}
+  .grow{grid-template-columns:1fr 1fr;}
+  .gtrk{grid-column:1/-1;}
+  .wbody,.whdr,.wfoot{padding:1.3rem 1.5rem;}
+}
+@media(max-width:480px){
+  .hbadge{display:none;}          /* menos ruido en el header móvil */
+  .sl{display:none;}              /* stepper: solo números en pantallas chicas */
+  .tgrid{grid-template-columns:1fr;}
+  .rfields{grid-template-columns:1fr;}
+  .wbody,.whdr,.wfoot{padding:1rem 1.1rem;}
+  .mhero{padding:2rem 1.1rem;}
+  .kstrip{grid-template-columns:1fr 1fr;}
+}
+</style>
+</head>
+<body>
+
+<div class="tc" id="tc"></div>
+<div class="mov" id="mov">
+  <div class="mdl">
+    <div class="mtit" id="mtit">¿Confirmar?</div>
+    <div class="mbdy" id="mbdy"></div>
+    <div class="mact">
+      <button class="btn bout bsm" onclick="closeMod()">Cancelar</button>
+      <button class="btn bdng bsm" id="mbtn">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ LOGIN ══ -->
+<div class="screen active" id="slogin">
+  <!-- _LOGIN_V2 (29-set-2026): panel de marca a la izquierda, formulario a la derecha -->
+  <div class="lg2">
+    <aside class="lg2-brand">
+      <canvas id="loginCanvas" style="position:absolute;inset:0;pointer-events:none;"></canvas>
+      <div class="lg2-top"><div class="logo-uni" role="img" aria-label="Unifrutti"></div>
+        <div><small>Unifrutti Group · Perú</small><b>VERFRUT S.A.C. · RAPEL S.A.C.</b></div></div>
+      <div class="lg2-hero">
+        <span class="lg2-tag">Gestión Humana · Relaciones Laborales</span>
+        <h1>Evaluación<br>Ética <span>·</span> Social</h1>
+        <p>Mide el conocimiento de nuestros trabajadores sobre legislación laboral, bienestar, sustentabilidad, ética, seguridad y medio ambiente.</p>
+      </div>
+      <div class="lg2-pts">
+        <div><b>6</b><span>temas evaluados con peso propio</span></div>
+        <div><b>QR</b><span>el trabajador responde desde su celular</span></div>
+        <div><b>100%</b><span>cálculo automático y en la nube</span></div>
+      </div>
+      <div class="lg2-foot">Departamento de Gestión Humana — Área de Relaciones Laborales</div>
+    </aside>
+    <main class="lg2-form">
+      <div class="lg2-card login-card">
+        <div class="lg2-mlogo"><div class="logo-uni" role="img" aria-label="Unifrutti"></div></div>
+        <h2>Bienvenido 👋</h2>
+        <p class="lg2-sub">Ingresa con tu usuario de administrador para gestionar las evaluaciones ETI.</p>
+        <div class="fg">
+          <label class="fl">Usuario</label>
+          <input class="fc" type="text" id="linput" placeholder="Tu usuario" autocomplete="username" onkeydown="if(event.key==='Enter')document.getElementById('lpwd').focus()">
+        </div>
+        <div class="fg">
+          <label class="fl">Contraseña</label>
+          <div style="position:relative;">
+            <input class="fc" type="password" id="lpwd" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" style="padding-right:2.6rem;">
+            <span onclick="togglePwd()" style="position:absolute;right:.85rem;top:50%;transform:translateY(-50%);cursor:pointer;font-size:.95rem;color:#4A5A80;" id="lpwdico">👁</span>
+          </div>
+        </div>
+        <div id="lerr" style="display:none;background:#FCE4E7;border-left:3px solid #C8102E;border-radius:0 8px 8px 0;padding:.6rem .9rem;font-size:.8rem;color:#C8102E;margin-bottom:.8rem;">Usuario o contraseña incorrectos</div>
+        <button class="btn bpri" id="lbtn" style="width:100%;font-weight:800;" onclick="doLogin()">Ingresar →</button>
+        <div class="lg2-sso"><span style="font-size:1.1rem">🔑</span><div><b style="color:var(--text)">¿Eres supervisor?</b><br>Ingresa desde el Sistema RR.LL; tu acceso se abre automáticamente, sin contraseña.</div></div>
+        <a href="#" class="lg2-back" onclick="volverRRLL();return false;">← Volver al Sistema RR.LL</a>
+        <div class="lg2-legal">© Unifrutti Group · Uso interno</div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ══ PANEL ADMINISTRADOR ══ -->
+<div class="screen" id="sadmin">
+  <header class="hdr">
+    <div class="logo">ETICA<span>·</span>SOCIAL <span style="color:rgba(255,255,255,.3);margin:0 .3rem">›</span><span style="font-size:.8rem;font-weight:400;color:rgba(255,255,255,.5)">Administrador</span></div>
+    <div style="display:flex;gap:.5rem;align-items:center;">
+      <span style="font-size:.75rem;color:rgba(255,255,255,.5);" id="admin-user-lbl"></span>
+      <button class="btn bgho bsm" onclick="volverRRLL()">🏠 Sistema RR.LL</button>
+      <button class="btn bgho bsm" onclick="doLogout()">Cerrar Sesión</button>
+      <div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div>
+    </div>
+  </header>
+  <div class="dlayout">
+
+    <!-- TABS ADMIN -->
+    <div style="display:flex;gap:.5rem;margin-bottom:1.2rem;flex-wrap:wrap;">
+      <button class="btn bpri bsm" id="atab1" onclick="adminTab('stats')">📊 Estadísticas</button>
+      <button class="btn bout bsm" id="atab2" onclick="adminTab('users')">👥 Usuarios</button>
+      <button class="btn bout bsm" id="atab3" onclick="adminTab('registros')">📋 Registros</button>
+      <button class="btn bout bsm" id="atab4" onclick="adminTab('eval')">📝 Nueva Evaluación</button>
+      <button class="btn bout bsm" id="atab5" onclick="adminTab('dash')">📈 Mi Dashboard</button>
+      <button class="btn bout bsm" id="atab6" onclick="adminTab('prog')">📅 Programación</button>
+      <button class="btn bout bsm" id="atab7" onclick="adminTab('conectados')">🟢 Conectados <span id="pres-count" style="display:none;background:#1DB954;color:#fff;border-radius:999px;font-size:.65rem;font-weight:800;padding:.1rem .4rem;margin-left:.2rem;">0</span></button>
+      <button class="btn bout bsm" id="atab8" onclick="adminTab('cumplimiento')">🎯 Cumplimiento</button>
+    </div>
+
+    <!-- TAB CUMPLIMIENTO POR SUPERVISOR -->
+    <div id="admin-cumplimiento" style="display:none;">
+      <div class="ptit" style="margin-bottom:.3rem;">🎯 Cumplimiento de Evaluaciones por Supervisor</div>
+      <div style="font-size:.78rem;color:var(--text2);margin-bottom:.9rem;">Cruza las programaciones de checklist (de ambas fuentes) con las evaluaciones registradas. Se actualiza en tiempo real.</div>
+      <div id="cum-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.6rem;margin-bottom:1rem;"></div>
+      <div id="cum-lista"></div>
+    </div>
+
+    <!-- TAB CONECTADOS -->
+    <div id="admin-conectados" style="display:none;">
+      <div class="ptit" style="margin-bottom:.4rem;">Usuarios Conectados (ETI y RR.LL)</div>
+      <div style="font-size:.78rem;color:var(--text2);margin-bottom:.9rem;">Se actualiza en tiempo real. También recibirás una alerta cuando alguien ingrese a cualquiera de los dos sistemas.</div>
+      <div id="admin-conectados-lista"></div>
+    </div>
+
+    <!-- TAB ESTADÍSTICAS -->
+    <div id="admin-stats">
+      <div class="ptit" style="margin-bottom:.8rem;">Estadísticas Globales del Sistema</div>
+      <div class="kstrip" id="admin-kpis"></div>
+      <div style="margin-top:1rem;background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:1rem;">
+        <div class="ptit" style="font-size:.95rem;margin-bottom:.6rem;">📊 Promedio por Supervisor</div>
+        <div style="position:relative;height:260px;"><canvas id="admin-chart-sup"></canvas></div>
+      </div>
+      <div style="margin-top:1rem;">
+        <div class="ptit" style="font-size:.95rem;margin-bottom:.6rem;">Rendimiento por Supervisor</div>
+        <div id="admin-por-sup"></div>
+      </div>
+    </div>
+
+    <!-- TAB USUARIOS -->
+    <div id="admin-users" style="display:none;">
+      <div class="ptit" style="margin-bottom:.8rem;">Gestión de Usuarios</div>
+      <div style="background:#fff;border-radius:12px;padding:1.2rem;border:1px solid var(--bdr);margin-bottom:1rem;">
+        <div style="font-size:.85rem;font-weight:700;color:#003DA5;margin-bottom:.8rem;">➕ Agregar Nuevo Usuario</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:.6rem;align-items:end;">
+          <div class="fg" style="margin:0;">
+            <label class="fl">Usuario</label>
+            <input class="fc" id="nu-user" placeholder="ej: jperez-2026">
+          </div>
+          <div class="fg" style="margin:0;">
+            <label class="fl">Contraseña</label>
+            <input class="fc" id="nu-pwd" placeholder="contraseña">
+          </div>
+          <div class="fg" style="margin:0;">
+            <label class="fl">Nombre completo</label>
+            <input class="fc" id="nu-nom" placeholder="Juan Pérez García">
+          </div>
+          <button class="btn bpri" onclick="addUser()" style="padding:.6rem 1rem;white-space:nowrap;">+ Agregar</button>
+        </div>
+      </div>
+      <div id="admin-user-list"></div>
+    </div>
+
+    <!-- TAB REGISTROS -->
+    <div id="admin-registros" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;flex-wrap:wrap;gap:.5rem;">
+        <div class="ptit">Todos los Registros del Sistema</div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+          <select class="fc" id="filtro-anio" onchange="_regPag=0;renderAdminRegistros()" style="font-size:.8rem;padding:.4rem .7rem;">
+            <option value="">Todos los años</option>
+          </select>
+          <select class="fc" id="filtro-mes" onchange="_regPag=0;renderAdminRegistros()" style="font-size:.8rem;padding:.4rem .7rem;">
+            <option value="">Todos los meses</option>
+            <option value="01">Enero</option><option value="02">Febrero</option><option value="03">Marzo</option>
+            <option value="04">Abril</option><option value="05">Mayo</option><option value="06">Junio</option>
+            <option value="07">Julio</option><option value="08">Agosto</option><option value="09">Septiembre</option>
+            <option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option>
+          </select>
+          <select class="fc" id="filtro-sup" onchange="_regPag=0;renderAdminRegistros()" style="font-size:.8rem;padding:.4rem .7rem;">
+            <option value="">Todos los supervisores</option>
+          </select>
+          <select class="fc" id="filtro-est" onchange="_regPag=0;renderAdminRegistros()" style="font-size:.8rem;padding:.4rem .7rem;">
+            <option value="">Todos los estados</option>
+            <option value="aprobado">✅ Aprobados</option>
+            <option value="refuerzo">⚠️ En Refuerzo</option>
+            <option value="destiempo">⏰ A Destiempo</option>
+          </select>
+          <button class="btn bout bsm" onclick="exportAdminExcel()">📊 Excel Global</button>
+        </div>
+      </div>
+      <div id="admin-registros-tabla"></div>
+    </div>
+
+    <!-- TAB NUEVA EVALUACIÓN -->
+    <div id="admin-eval" style="display:none;">
+      <div style="background:rgba(0,61,165,.06);border:1.5px solid rgba(0,61,165,.18);border-radius:12px;padding:1.2rem;margin-bottom:1rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+        <div style="font-size:2rem;">📋</div>
+        <div>
+          <div style="font-size:.95rem;font-weight:800;color:#003DA5;">Registrar Nueva Evaluación</div>
+          <div style="font-size:.82rem;color:var(--text2);margin-top:.2rem;">Como administrador puedes registrar evaluaciones de cualquier sector</div>
+        </div>
+        <button class="btn bpri" onclick="iniciarComoAdmin()" style="margin-left:auto;padding:.7rem 1.4rem;font-size:.9rem;">
+          📋 Iniciar Evaluación →
+        </button>
+      </div>
+      <!-- Panel último reporte del admin -->
+      <div id="admin-ult-reporte" style="display:none;">
+        <div class="ptit" style="font-size:.95rem;margin-bottom:.6rem;">Último Reporte Registrado</div>
+        <div style="background:#003DA5;border-radius:10px;padding:1rem 1.2rem;">
+          <div style="font-size:.72rem;font-weight:700;color:#FF99A8;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.4rem;">Último reporte</div>
+          <div style="font-size:.9rem;font-weight:700;color:#fff;" id="admin-rpt-meta">—</div>
+          <div style="display:flex;gap:.5rem;margin-top:.8rem;flex-wrap:wrap;">
+            <button class="btn bpri bsm" onclick="verUlt()">👁 Ver Reporte</button>
+            <button class="btn bsm" style="background:#C8102E;color:#fff;border:none;" onclick="enviarCorreoDirecto()">📤 Correo</button>
+            <button class="btn bsm" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);" onclick="copiarDirecto()">📋 Copiar</button>
+            <button class="btn bsm" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);" onclick="exportarExcel()">📊 Excel</button>
+            <button class="btn bsm" style="background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);" onclick="exportarPDF()">📄 PDF</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB MI DASHBOARD -->
+    <!-- TAB PROGRAMACIÓN DE EVALUACIONES -->
+    <div id="admin-prog" style="display:none;">
+      <div class="ptit" style="margin-bottom:.8rem;">📅 Programación de Fechas de Evaluaciones</div>
+      <div class="kstrip" id="pg-kpis" style="margin-bottom:1rem;"></div>
+      <div style="background:#fff;border-radius:12px;padding:1.2rem;border:1px solid var(--bdr);margin-bottom:1rem;">
+        <div style="font-size:.85rem;font-weight:700;color:#003DA5;margin-bottom:.8rem;">➕ Programar Evaluación por Supervisor</div>
+        <div style="display:grid;grid-template-columns:2fr 1.3fr 1fr auto;gap:.6rem;align-items:end;">
+          <div class="fg" style="margin:0;">
+            <label class="fl">Supervisor</label>
+            <select class="fc" id="pg-sup"></select>
+          </div>
+          <div class="fg" style="margin:0;">
+            <label class="fl">Sector programado</label>
+            <select class="fc" id="pg-sector"><option value="">— Sin sector —</option></select>
+          </div>
+          <div class="fg" style="margin:0;">
+            <label class="fl">Fecha programada</label>
+            <input class="fc" type="date" id="pg-fecha">
+          </div>
+          <button class="btn bout" onclick="pgAddFecha()" style="padding:.6rem 1rem;white-space:nowrap;">+ Agregar fecha</button>
+        </div>
+        <div id="pg-fechas" style="margin:.7rem 0;display:flex;gap:.4rem;flex-wrap:wrap;"></div>
+        <div class="fg" style="margin:.4rem 0 .8rem;">
+          <label class="fl">Observaciones (opcional)</label>
+          <input class="fc" id="pg-obs" placeholder="Ej: Coordinar con el administrador del sector">
+        </div>
+        <div style="display:flex;gap:.6rem;flex-wrap:wrap;">
+          <button class="btn bpri" onclick="pgGuardar()">💾 Guardar Programación</button>
+          <button class="btn bout" onclick="pgTestSheets()">🧪 Probar conexión Google Sheets</button>
+        </div>
+      </div>
+      <div class="ptit" style="font-size:.95rem;margin-bottom:.6rem;">🗓 Evaluaciones Programadas</div>
+      <div id="pg-lista"></div>
+    </div>
+
+    <div id="admin-dash" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;flex-wrap:wrap;gap:.5rem;">
+        <div class="ptit">Mi Dashboard (mis evaluaciones registradas)</div>
+        <div style="display:flex;gap:.5rem;">
+          <button class="btn bout bsm" onclick="exportDashTxt()">📄 .txt</button>
+          <button class="btn bout bsm" onclick="exportDashCsv()">📊 .csv</button>
+          <button class="btn bpri bsm" onclick="exportarExcelCompleto()">📊 Excel</button>
+        </div>
+      </div>
+      <div class="kstrip" id="admin-dash-kpis"></div>
+      <div style="margin-top:1rem;" id="admin-dash-lista"></div>
+    </div>
+
+    <div style="text-align:center;padding:.8rem 0 .2rem;border-top:1px solid var(--bdr);margin-top:1rem;">
+      <div style="font-size:.68rem;color:var(--text2)">Sistema – Departamento de Gestión Humana – Área de Relaciones Laborales</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MENÚ ══ -->
+<div class="screen" id="sm">
+  <header class="hdr">
+    <div class="logo">ETICA<span>·</span>SOCIAL</div>
+    <div style="display:flex;align-items:center;gap:.6rem;">
+      <span style="font-size:.72rem;color:rgba(255,255,255,.45);" id="menu-user-lbl"></span>
+      <div class="hbadge">UNIFRUTTI GROUP</div>
+      <button class="btn bgho bsm" onclick="volverRRLL()" style="font-size:.72rem;">🏠 Sistema RR.LL</button>
+      <button class="btn bgho bsm" onclick="doLogout()" style="font-size:.72rem;">Salir</button>
+      <div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div>
+    </div>
+  </header>
+  <div class="mhero">
+    <div class="mey">Sistema de Evaluación de Conocimiento</div>
+    <h1 class="mt">Evaluaciones<br><span>ETI</span> Capacitación</h1>
+    <p class="ms"><span class="n-pregs">36</span> preguntas oficiales · 6 temas · Cálculo automático · Reporte gerencial</p>
+    <div class="mgrid">
+      <div class="mc pri" onclick="iniciar()">
+        <span class="mci">📋</span>
+        <div class="mct">Nueva Evaluación</div>
+        <div class="mcd">Registro paso a paso por rutas</div>
+      </div>
+      <div class="mc" onclick="irDash()">
+        <span class="mci">📊</span>
+        <div class="mct">Dashboard</div>
+        <div class="mcd">Ranking y cumplimiento por grupo</div>
+      </div>
+      <div class="mc" onclick="verUlt()">
+        <span class="mci">📈</span>
+        <div class="mct">Ver Último Reporte</div>
+        <div class="mcd">Revisar y enviar por correo</div>
+      </div>
+    </div>
+
+    <!-- PANEL ÚLTIMO REPORTE EN EL MENÚ -->
+    <div id="menu-reporte-panel" style="display:none;width:100%;max-width:860px;margin-top:1.2rem;">
+      <div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:1.2rem 1.4rem;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin-bottom:.8rem;">
+          <div>
+            <div style="font-size:.72rem;font-weight:700;color:#FF99A8;text-transform:uppercase;letter-spacing:.1em;">Último reporte calculado</div>
+            <div style="font-size:.88rem;font-weight:700;color:#fff;margin-top:.2rem;" id="menu-rpt-meta">—</div>
+          </div>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+            <button class="btn bpri bsm" onclick="verUlt()">👁 Ver Reporte</button>
+            <button class="btn bsm" style="background:#C8102E;color:#fff;border:none;" onclick="enviarCorreoDirecto()">📤 Enviar Correo</button>
+            <button class="btn bsm" style="background:rgba(255,255,255,.1);color:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.18);" onclick="copiarDirecto()">📋 Copiar</button>
+          </div>
+        </div>
+        <div style="background:rgba(0,0,0,.25);border-radius:8px;padding:.8rem;max-height:140px;overflow-y:auto;">
+          <pre style="font-size:.72rem;color:rgba(255,255,255,.7);white-space:pre-wrap;font-family:'Cascadia Mono',Consolas,'Courier New',monospace;line-height:1.7;" id="menu-rpt-preview">—</pre>
+        </div>
+      </div>
+    </div>
+    <!-- _IMAGEN_V1: Mision y Vision institucional.
+         PENDIENTE: reemplazar los dos parrafos por el texto OFICIAL de
+         Unifrutti. Mientras diga "pendiente" no debe publicarse a los
+         usuarios como definitivo. Al reemplazarlo, borrar tambien la
+         etiqueta <span class="mvis-pend">. -->
+    <div class="mvis">
+      <div class="mvis-c">
+        <div class="mvis-t">Nuestra Misión</div>
+        <p class="mvis-p">Texto oficial de la misión de Unifrutti — reemplazar por el aprobado por la empresa.</p>
+        <span class="mvis-pend">pendiente de texto oficial</span>
+      </div>
+      <div class="mvis-c">
+        <div class="mvis-t">Nuestra Visión</div>
+        <p class="mvis-p">Texto oficial de la visión de Unifrutti — reemplazar por el aprobado por la empresa.</p>
+        <span class="mvis-pend">pendiente de texto oficial</span>
+      </div>
+    </div>
+  </div>
+  <div class="mfoot">
+    Sistema – Departamento de Gestión Humana – Área de Relaciones Laborales &mdash; <span id="mdate"></span>
+  </div>
+</div>
+
+<!-- ══ PASO 1 ══ -->
+<!-- ══ MODAL REPROGRAMAR EVALUACIÓN ══ -->
+<div class="mov" id="mrepr">
+  <div style="background:#fff;border-radius:14px;max-width:580px;width:94%;padding:1.4rem 1.5rem;max-height:92vh;overflow-y:auto;">
+    <div style="font-size:1.05rem;font-weight:800;color:#003DA5;margin-bottom:.7rem;">🔄 Reprogramar Evaluación de Checklist</div>
+    <div id="mrepr-info" style="background:rgba(0,61,165,.07);border-left:4px solid #003DA5;border-radius:8px;padding:.8rem .9rem;font-size:.85rem;margin-bottom:1rem;line-height:1.5;color:#1A2340;">—</div>
+    <div class="fg">
+      <label class="fl">Fechas pendientes — quita ✕ las que cambian y agrega las nuevas</label>
+      <div id="mrepr-fechas" style="display:flex;gap:.4rem;flex-wrap:wrap;margin:.4rem 0 .6rem;"></div>
+      <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;">
+        <input class="fc" type="date" id="mrepr-nueva" style="max-width:180px;">
+        <button class="btn bout bsm" onclick="reprAddFecha()">+ Agregar fecha</button>
+      </div>
+    </div>
+    <div class="fg">
+      <label class="fl">Motivo de la reprogramación *</label>
+      <select class="fc" id="mrepr-motivo">
+        <option value="">— Seleccionar motivo —</option>
+        <option value="LLUVIA / CLIMA">🌧 Lluvia / Clima</option>
+        <option value="PARO / BLOQUEO">🚧 Paro / Bloqueo</option>
+        <option value="LABORES ATRASADAS EN CAMPO">🌾 Labores atrasadas en campo</option>
+        <option value="FALTA DE PERSONAL">👥 Falta de personal</option>
+        <option value="DECISIÓN DE ADMINISTRACIÓN">👔 Decisión de administración</option>
+        <option value="CRUCE CON OTRA ACTIVIDAD">📆 Cruce con otra actividad</option>
+        <option value="OTRO">📝 Otro motivo</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label class="fl">Detalle del motivo</label>
+      <input class="fc" id="mrepr-det" placeholder="Describe brevemente la situación...">
+    </div>
+    <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:1.1rem;">
+      <button class="btn bout bsm" onclick="mreprCerrar()">✕ Cancelar</button>
+      <button class="btn bpri bsm" onclick="mreprGuardar()">💾 Guardar Reprogramación</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL CONTROL DE DESTIEMPO ══ -->
+<div class="mov" id="mdest">
+  <div style="background:#fff;border-radius:14px;max-width:580px;width:94%;padding:1.4rem 1.5rem;max-height:92vh;overflow-y:auto;">
+    <div style="font-size:1.05rem;font-weight:800;color:#C8102E;margin-bottom:.7rem;">⏰ Evaluación a Destiempo</div>
+    <div id="mdest-msg" style="background:#FCE4E7;border-left:4px solid #C8102E;border-radius:8px;padding:.8rem .9rem;font-size:.85rem;margin-bottom:1rem;line-height:1.5;color:#1A2340;">—</div>
+    <div class="fg">
+      <label class="fl">Para continuar, registra la fecha en la cual EJECUTASTE las evaluaciones *</label>
+      <input class="fc" type="date" id="mdest-fecha" onchange="mdestTipo()">
+    </div>
+    <div id="mdest-tipo" style="display:none;background:rgba(0,61,165,.07);border-left:4px solid #003DA5;border-radius:8px;padding:.7rem .9rem;font-size:.82rem;margin-bottom:.9rem;line-height:1.45;color:#1A2340;"></div>
+    <div class="fg">
+      <label class="fl" id="mdest-motlbl">Motivo *</label>
+      <select class="fc" id="mdest-motivo">
+        <option value="">— Seleccionar motivo —</option>
+        <option value="LLUVIA / CLIMA">🌧 Lluvia / Clima</option>
+        <option value="PARO / BLOQUEO">🚧 Paro / Bloqueo</option>
+        <option value="LABORES ATRASADAS EN CAMPO">🌾 Labores atrasadas en campo</option>
+        <option value="FALTA DE PERSONAL">👥 Falta de personal</option>
+        <option value="DECISIÓN DE ADMINISTRACIÓN">👔 Decisión de administración</option>
+        <option value="CRUCE CON OTRA ACTIVIDAD">📆 Cruce con otra actividad</option>
+        <option value="OLVIDO / CARGA LABORAL">📋 Olvido / Carga laboral</option>
+        <option value="OTRO">📝 Otro motivo</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label class="fl">Detalle del motivo</label>
+      <input class="fc" id="mdest-det" placeholder="Describe brevemente la situación...">
+    </div>
+    <div class="fg">
+      <label class="fl">¿Reportaste a tu coordinador el destiempo / cambio de fecha? *</label>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.3rem;">
+        <label style="display:flex;align-items:center;gap:.45rem;border:1.5px solid var(--bdr);border-radius:9px;padding:.55rem .9rem;font-size:.83rem;font-weight:700;cursor:pointer;">
+          <input type="radio" name="mdest-rep" value="SI"> ✅ SÍ, lo reporté
+        </label>
+        <label style="display:flex;align-items:center;gap:.45rem;border:1.5px solid var(--bdr);border-radius:9px;padding:.55rem .9rem;font-size:.83rem;font-weight:700;cursor:pointer;">
+          <input type="radio" name="mdest-rep" value="NO"> ❌ NO lo reporté
+        </label>
+      </div>
+    </div>
+    <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:1.1rem;">
+      <button class="btn bout bsm" onclick="mdestCerrar()">✕ Cancelar</button>
+      <button class="btn bpri bsm" onclick="mdestConfirmar()">💾 Continuar</button>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="sp1">
+  <header class="hdr"><div class="logo">ETICA<span>·</span>SOCIAL</div><div style="display:flex;align-items:center;gap:.6rem;"><button class="btn bgho bsm" onclick="go('sm')">← Menú</button><div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div></div></header>
+  <div class="stbar" id="stb1"></div>
+  <div class="wwrap">
+    <div class="wcard">
+      <div class="whdr">
+        <div class="wstep">Paso 1 de 3 — Datos Generales</div>
+        <div class="wtit">¿Quién realiza la evaluación?</div>
+        <div class="wsub">Empresa, supervisor, tipo de personal y fecha</div>
+      </div>
+      <div class="wbody">
+        <div class="fg">
+          <label class="fl">Empresa / Sector <span class="req">*</span></label>
+          <select class="fc" id="p1e"><option value="">— Seleccionar —</option><option value="VERFRUT S.A.C.">VERFRUT S.A.C.</option><option value="RAPEL S.A.C.">RAPEL S.A.C.</option></select>
+        </div>
+        <div class="fg">
+          <label class="fl">Supervisor responsable <span class="req">*</span></label>
+          <select class="fc" id="p1s" onchange="onSupChange()">
+            <option value="">— Seleccionar supervisor —</option>
+            <optgroup label="── Administradores ──">
+              <option value="Joel Timoteo Gonza">Joel Timoteo Gonza</option>
+              <option value="Olga Vilela Ludeña">Olga Vilela Ludeña</option>
+              <option value="Jorge Chavez Coordova">Jorge Chavez Coordova</option>
+            </optgroup>
+            <optgroup label="── Supervisores de Campo ──">
+              <option value="Elberth Castro Bayona">Elberth Castro Bayona — San Vicente</option>
+              <option value="Sergio Viera Giron">Sergio Viera Giron — Algarrobos</option>
+              <option value="Alexander Martinez Juarez">Alexander Martinez Juarez — Punta Arenas</option>
+              <option value="Roberto Molero Abad">Roberto Molero Abad — Planta Rapel</option>
+              <option value="Pool Tamayo Rodriguez">Pool Tamayo Rodriguez — El Papayo / Limones</option>
+              <option value="Alex Tineo Ramos">Alex Tineo Ramos — Olivares Bajo</option>
+              <option value="Flor Pulache Viera">Flor Pulache Viera — Los Olivares</option>
+              <option value="Alex Zapata Suarez">Alex Zapata Suarez — Aproa</option>
+              <option value="Yhanell Geraldine Luzon Venegas">Yhanell Geraldine Luzon Venegas — Santa Rosa</option>
+            </optgroup>
+            <optgroup label="── Supervisores (sector por confirmar) ──">
+              <option value="Muriel Mechato Navarro">Muriel Mechato Navarro</option>
+              <option value="Socorro Miranda Pasapera">Socorro Miranda Pasapera</option>
+              <option value="Jhonny Avendaño Granda">Jhonny Avendaño Granda</option>
+              <option value="Jaime Siancas Viera">Jaime Siancas Viera</option>
+              <option value="Deysi Quispe Juarez">Deysi Quispe Juarez</option>
+            </optgroup>
+          </select>
+        </div>
+        <!-- Sector automático / editable para reemplazantes -->
+        <div id="p1-prog-info" style="display:none;border-radius:10px;padding:.75rem .9rem;font-size:.82rem;line-height:1.5;margin-bottom:.9rem;"></div>
+
+        <div class="fg" id="sector-autobox" style="display:none;">
+          <label class="fl" id="p1sector-lbl">📍 Sector asignado (automático)</label>
+          <!-- Sector fijo (supervisores normales) -->
+          <div style="background:rgba(0,80,200,.08);border:1.5px solid rgba(0,80,200,.28);border-radius:9px;padding:.62rem .88rem;font-weight:700;font-size:.88rem;color:#003DA5"
+               id="p1sector"></div>
+          <!-- Sector editable (reemplazantes) -->
+          <select class="fc" id="p1sector-inp" style="display:none;" onchange="p1sectorInpChange()">
+            <option value="">— ¿Qué sector está cubriendo? —</option>
+            <option>San Vicente</option>
+            <option>Algarrobos</option>
+            <option>Punta Arenas</option>
+            <option>Planta Rapel</option>
+            <option>El Papayo</option>
+            <option>Limones</option>
+            <option>Olivares Bajo</option>
+            <option>Los Olivares</option>
+            <option>Aproa</option>
+            <option>Santa Rosa</option>
+          </select>
+          <div class="fh" id="p1sector-hint" style="display:none;color:#C8102E;">
+            Seleccione el sector del supervisor al que está reemplazando
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Tipo de personal evaluado <span class="req">*</span></label>
+          <div class="tgrid">
+            <div class="tbtn" id="bt1" onclick="selT('obrero')">
+              <span class="tbtn-ico">👷</span>
+              <div class="tbtn-lbl">Obrero</div>
+              <div class="tbtn-sub">Personal de campo / cosecha</div>
+            </div>
+            <div class="tbtn" id="bt2" onclick="selT('empleado')">
+              <span class="tbtn-ico">💼</span>
+              <div class="tbtn-lbl">Empleado</div>
+              <div class="tbtn-sub">Administrativo / técnico</div>
+            </div>
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Fecha de evaluación</label>
+          <input type="date" class="fc" id="p1f">
+        </div>
+      </div>
+      <div class="wfoot">
+        <span class="fh">Campos <span class="req">*</span> obligatorios</span>
+        <button class="btn bpri" onclick="p1next()">Siguiente → ¿Cuántas rutas?</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PASO 2 ══ -->
+<div class="screen" id="sp2">
+  <header class="hdr"><div class="logo">ETICA<span>·</span>SOCIAL</div><div style="display:flex;align-items:center;gap:.6rem;"><button class="btn bgho bsm" onclick="go('sp1')">← Atrás</button><div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div></div></header>
+  <div class="stbar" id="stb2"></div>
+  <div class="wwrap">
+    <div class="wcard">
+      <div class="whdr">
+        <div class="wstep">Paso 2 de 3 — Grupos Evaluados</div>
+        <div class="wtit" id="p2-wtit">¿Cuántas rutas procedieron?</div>
+        <div class="wsub" id="p2-wsub">Número de rutas/grupos que completaron la jornada ETI</div>
+      </div>
+      <div class="wbody">
+        <div class="ibox" id="p2cfg"></div>
+        <div class="fg">
+          <label class="fl" id="p2-lbl-tipo">Número de rutas evaluadas <span class="req">*</span></label>
+          <select class="fc" id="p2n" onchange="p2ch()">
+            <option value="">— Seleccionar cantidad —</option>
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+            <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+            <option value="10">10</option><option value="12">12</option><option value="15">15</option>
+            <option value="20">20</option><option value="25">25</option>
+          </select>
+          <span class="fh" id="p2-hint-tipo">Se generará un cuestionario completo (<span class="n-pregs">36</span> preguntas) por cada ruta</span>
+        </div>
+
+        <!-- Panel de áreas (solo para empleado agrario) -->
+        <div id="p2-areas-panel" style="display:none;margin-bottom:.8rem;">
+          <div class="fg" style="margin-bottom:.5rem;">
+            <label class="fl">Área a evaluar (seleccione o agregue)</label>
+            <select class="fc" id="p2areas" onchange="p2ch()">
+              <option value="">— Seleccionar área —</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:.5rem;align-items:center;">
+            <input class="fc" id="p2newarea" placeholder="+ Nueva área..." style="flex:1;padding:.5rem .8rem;font-size:.82rem;">
+            <button class="btn bpri bsm" onclick="agregarArea()" style="flex-shrink:0;white-space:nowrap;">+ Agregar</button>
+          </div>
+          <div class="fh" style="margin-top:.3rem;">Las áreas agregadas quedan disponibles en esta sesión</div>
+        </div>
+        <div id="p2prev" style="display:none">
+          <div class="ibox">
+            <div class="ibt">Se generarán</div>
+            <div class="ibv" id="p2pv">—</div>
+            <div class="ibs" id="p2ps">—</div>
+          </div>
+        </div>
+      </div>
+      <div class="wfoot">
+        <button class="btn bout bsm" onclick="go('sp1')">← Atrás</button>
+        <button class="btn bpri" onclick="p2next()">Siguiente → Registrar Rutas</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PASO 3: ACORDEÓN + CUESTIONARIO ══ -->
+<div class="screen" id="sp3">
+  <header class="hdr"><div class="logo">ETICA<span>·</span>SOCIAL</div><div style="display:flex;align-items:center;gap:.6rem;"><button class="btn bgho bsm" onclick="go('sp2')">← Atrás</button><div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div></div></header>
+  <div class="stbar" id="stb3"></div>
+  <div class="wwrap" style="align-items:flex-start;padding-top:1.6rem;">
+    <div class="wcard" style="max-width:800px;">
+      <div class="whdr">
+        <div class="wstep">Paso 3 de 3 — Rutas y Cuestionarios</div>
+        <div class="wtit">Complete cada ruta con las <span class="n-pregs">36</span> preguntas</div>
+        <div class="wsub">Un evaluado por columna — seleccione el puntaje obtenido en cada pregunta</div>
+      </div>
+      <div class="wbody" style="padding:1.1rem 1.4rem;">
+        <div class="ibox" id="p3banner" style="margin-bottom:.75rem;"></div>
+        <!-- BANNER TOTAL EVALUACIONES -->
+        <div class="total-eval-banner" id="p3totbanner" style="margin-bottom:.75rem;"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.65rem;">
+          <span style="font-size:.74rem;font-weight:600;color:var(--text2)">Rutas completadas:</span>
+          <span style="font-family:'Barlow','Segoe UI',Tahoma,Arial,sans-serif;font-weight:800;font-size:.88rem;color:var(--text)" id="p3prog">0 / 0</span>
+        </div>
+        <div class="btrk" style="margin-bottom:.9rem;"><div class="bfil" id="p3fill" style="width:0%"></div></div>
+        <div class="aclist" id="p3list"></div>
+      </div>
+      <div class="wfoot">
+        <button class="btn bout bsm" onclick="go('sp2')">← Atrás</button>
+        <button class="btn bpri" onclick="calcular()">⚡ Calcular Resultados</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ RESULTADOS ══ -->
+<div class="screen" id="sres">
+  <header class="hdr">
+    <div class="logo">ETICA<span>·</span>SOCIAL <span style="color:rgba(255,255,255,.22);margin:0 .3rem">›</span><span style="font-weight:400;font-size:.82rem;color:rgba(255,255,255,.48)">Resultados</span></div>
+    <div style="display:flex;align-items:center;gap:.6rem;">
+      <button class="btn bgho bsm" onclick="volverAdmin()">← Menú</button>
+      <div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div>
+    </div>
+  </header>
+  <div class="rlayout">
+    <div class="rhdr">
+      <div><div class="ptit">Resultados de la Evaluación</div><div class="psub" id="rmeta">—</div></div>
+      <div style="display:flex;gap:.65rem;flex-wrap:wrap;">
+        <button class="btn bout bsm" onclick="go('sp3')">← Editar</button>
+        <button class="btn bpri bsm" onclick="enviarCorreo()">📤 Enviar Correo</button>
+        <button class="btn bout bsm" onclick="copiar()">📋 Copiar</button>
+        <button class="btn bout bsm" onclick="exportar()">⬇️ .txt</button>
+        <button class="btn bpri bsm" onclick="exportarPDF()">📄 PDF</button>
+        <button class="btn bpri bsm" onclick="exportarExcel()">📊 Excel</button>
+        <button class="btn bpri bsm" onclick="irDash()">Dashboard →</button>
+      </div>
+    </div>
+    <div class="kstrip" id="rkpis"></div>
+    <div id="rdest"></div>
+    <div>
+      <div class="ptit" style="font-size:.98rem;margin-bottom:.75rem">Resultado por Ruta</div>
+      <div style="overflow-x:auto;">
+        <table class="rtbl">
+          <thead><tr>
+            <th>Cód.</th><th>Ruta / Grupo</th><th>Tipo</th><th>Eval.</th>
+            <th>Legisl.</th><th>Bienestar</th><th>Sustent.</th><th>Ética</th><th>SST</th><th>Medio.</th>
+            <th>Resultado</th><th>Estado</th>
+          </tr></thead>
+          <tbody id="rtbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <div class="ptit" style="font-size:.98rem;margin-bottom:.75rem">Promedio por Tema (todos los grupos)</div>
+      <div class="sgrid" id="rsecs"></div>
+    </div>
+    <div>
+      <div class="ptit" style="font-size:.98rem;margin-bottom:.75rem">Detalle de Resultados — Semáforo por Sección (puntos ponderados)</div>
+      <div id="rsemaforo"></div>
+    </div>
+    <div class="rbox">
+      <div class="rtit">📧 Reporte Gerencial</div>
+      <div class="rcont" id="rrpt">—</div>
+      <div class="ract">
+        <button class="btn bpri bsm" onclick="copiar()">📋 Copiar</button>
+        <button class="btn bsec-dark bsm" onclick="exportar()">⬇️ Exportar .txt</button>
+        <button class="btn bsec-dark bsm" onclick="enviarCorreo()">📤 Enviar por Correo</button>
+      </div>
+    </div>
+    <!-- FIRMA RESULTADOS -->
+    <div style="text-align:center;padding:.8rem 0 .2rem;border-top:1px solid var(--bdr);">
+      <div style="font-size:.7rem;color:var(--text2)">Sistema – Departamento de Gestión Humana – Área de Relaciones Laborales</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ DASHBOARD ══ -->
+<div class="screen" id="sdash">
+  <header class="hdr">
+    <div class="logo">ETICA<span>·</span>SOCIAL <span style="color:rgba(255,255,255,.22);margin:0 .3rem">›</span><span style="font-weight:400;font-size:.82rem;color:rgba(255,255,255,.48)">Dashboard</span></div>
+    <div style="display:flex;align-items:center;gap:.6rem;">
+      <button class="btn bgho bsm" onclick="go('sm')">← Menú</button>
+      <div class="logo-uni" role="img" aria-label="Unifrutti" style="height:36px;"></div>
+    </div>
+  </header>
+  <div class="dlayout">
+    <div class="rhdr">
+      <div><div class="ptit">Dashboard de Grupos</div><div class="psub" id="dsub">Ranking de las evaluaciones registradas por ti</div></div>
+      <div style="display:flex;gap:.55rem;flex-wrap:wrap;">
+        <select class="fc" id="dfiltro-anio" onchange="renderDash()" style="font-size:.8rem;padding:.4rem .7rem;width:auto;"><option value="">Todos los años</option></select>
+        <button class="btn bdng bsm" id="btn-limpH" onclick="limpH()">🗑 Limpiar</button>
+        <button class="btn bout bsm" onclick="exportDashTxt()">📄 Exportar .txt</button>
+        <button class="btn bout bsm" onclick="exportDashCsv()">📊 Exportar .csv</button>
+        <button class="btn bpri bsm" onclick="exportarExcelCompleto()">📊 Excel Completo</button>
+        <button class="btn bpri bsm" onclick="iniciar()">+ Nueva</button>
+      </div>
+    </div>
+    <div class="kstrip" id="dkpis"></div>
+    <div id="dchart-box" style="display:none;background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:1rem;margin:.5rem 0;">
+      <div class="ptit" style="font-size:.95rem;margin-bottom:.6rem">📈 Evolución de Resultados</div>
+      <div style="position:relative;height:240px;"><canvas id="dchart"></canvas></div>
+    </div>
+    <div>
+      <div class="ptit" style="font-size:.98rem;margin-bottom:.75rem">Ranking de Rutas</div>
+      <div id="dlist"></div>
+    </div>
+    <!-- FIRMA -->
+    <div style="text-align:center;padding:1.2rem 0 .5rem;border-top:1px solid var(--bdr);margin-top:.5rem;">
+      <div style="font-size:.7rem;color:var(--text2)">Sistema – Departamento de Gestión Humana – Área de Relaciones Laborales</div>
+    </div>
+  </div>
+</div>
+
+<script src="js/25-prog-eti-sb-v1.js?v=3"></script>  <!-- _PROG_ETI_SB_V1 (20-dic-2026): programaciones_eti en Supabase (Firestore de respaldo). Volver: localStorage.eti_prog_motor='firestore' -->
+<script src="js/01-nucleo-evaluaciones.js?v=15"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 1029) -->
+<script src="js/00-sedes-eti.js?v=5"></script>  <!-- _ETI_SEDES_V1 (21-nov): fuente unica de sedes, sectores y razones sociales (Piura / Olmos) -->
+<!-- Sistema ETI v3 — actualizado 2026-07-13 -->
+<style id="temaV2">
+/* ══ ESTÉTICA UNIFICADA v2 — Sistema de Evaluaciones ETI ══ */
+/* Entrada suave de pantallas */
+.screen.active{animation:scrIn .32s ease both;}
+@keyframes scrIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* Login */
+.login-card{animation:cardIn .5s ease both;}
+@keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+#slogin .logo-uni{animation:logoFlot 4.5s ease-in-out infinite;}
+@keyframes logoFlot{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+/* Cabeceras con degradado corporativo */
+.hdr{background:linear-gradient(120deg,#001a4d 0%,#003DA5 60%,#0050C8 100%) !important;}
+/* Botones: redondeados, con vida */
+.btn{border-radius:10px !important;transition:transform .15s ease,box-shadow .15s ease,filter .15s ease !important;}
+.btn:hover{transform:translateY(-1px);filter:brightness(1.05);}
+.btn:active{transform:translateY(0);}
+.bpri{background:linear-gradient(120deg,#003DA5,#0050C8) !important;box-shadow:0 6px 16px rgba(0,61,165,.28);}
+/* Tarjetas y paneles */
+.kcard{border-radius:16px !important;border:1px solid #E2E8F5;box-shadow:0 8px 24px rgba(0,61,165,.08) !important;transition:transform .18s ease,box-shadow .18s ease;}
+.kcard:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(0,61,165,.14) !important;}
+.mc{border-radius:18px !important;transition:transform .18s ease,box-shadow .18s ease !important;}
+.mc:hover{transform:translateY(-3px);}
+.secblk{border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(0,61,165,.07);}
+/* Campos de formulario: anillo de enfoque */
+.fc:focus{box-shadow:0 0 0 3px rgba(0,61,165,.14) !important;border-color:#0050C8 !important;}
+/* Tablas */
+.rtbl thead tr, table thead tr{background:linear-gradient(120deg,#003DA5,#0050C8);}
+.rtbl tbody tr{transition:background .12s ease;}
+.rtbl tbody tr:hover{background:rgba(0,61,165,.045);}
+/* Toasts */
+.tst{border-radius:12px !important;backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.25) !important;}
+/* Barra de desplazamiento fina y corporativa */
+::-webkit-scrollbar{height:9px;width:9px;}
+::-webkit-scrollbar-track{background:#EDF1F8;border-radius:8px;}
+::-webkit-scrollbar-thumb{background:linear-gradient(120deg,#003DA5,#0050C8);border-radius:8px;}
+::-webkit-scrollbar-thumb:hover{background:#0050C8;}
+/* Casillas de puntaje: foco resaltado para el avance automático */
+.psel:focus{box-shadow:0 0 0 3px rgba(0,80,200,.22);border-color:#0050C8 !important;}
+</style>
+
+<style id="temaV3">
+/* ═══════════════════════════════════════════════════════════════════════════
+   _IMAGEN_V1 (06-set-2026) - capa de identidad visual
+   ---------------------------------------------------------------------------
+   Va DESPUES de temaV2 a proposito: lo que se repite aqui gana. Para revertir
+   cualquier cosa basta con borrar la regla; nada de esto toca la logica.
+   =========================================================================== */
+
+/* ── El logo, ahora una sola definicion ── */
+.logo-uni{
+  background:var(--logo) center/contain no-repeat;
+  aspect-ratio:293/360;          /* proporcion real del archivo */
+  border-radius:7px;
+  flex-shrink:0;
+}
+
+/* ── Titulos con Barlow Condensed, la misma familia del Sistema RR.LL. ── */
+.mt,.logo,h1,h2,h3,.mct{
+  font-family:'Barlow Condensed','Barlow','Segoe UI',Arial,sans-serif;
+  letter-spacing:.01em;
+}
+.mt{font-weight:900;letter-spacing:.005em;line-height:1.02;}
+.logo{font-weight:900;letter-spacing:.09em;}
+
+/* ── El texto secundario del menu estaba al 38-42% de opacidad: ilegible en
+      pantallas con brillo bajo o con sol de campo. Se sube el contraste. ── */
+.ms {color:rgba(255,255,255,.72);}
+.mcd{color:rgba(255,255,255,.62);}
+.mey{color:#FFB3BF;letter-spacing:.24em;font-weight:700;}
+.mfoot{color:rgba(255,255,255,.42);}
+
+/* ── Tarjetas del menu: mas presencia, borde vivo al pasar el cursor ── */
+.mc{
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 10px 28px rgba(0,0,0,.18);
+}
+.mc:hover{
+  background:rgba(255,255,255,.11);
+  border-color:rgba(255,255,255,.34);
+  box-shadow:0 18px 40px rgba(0,0,0,.28);
+}
+.mc.pri{box-shadow:0 12px 30px rgba(200,16,46,.35);}
+.mci{font-size:2rem;}
+
+/* ── Foto de portada del login.
+      Mientras --hero-foto siga en none no se pinta nada y el login se ve
+      exactamente como hoy. Al poner una foto, entra detras del contenido y
+      con un velo oscuro para que el texto siga leyendose. ── */
+#slogin > div::before{
+  content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:var(--hero-foto) center/cover no-repeat;
+  opacity:.34;
+}
+#slogin > div::after{
+  content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:linear-gradient(160deg,rgba(0,26,77,.55),rgba(0,18,51,.75));
+  opacity:var(--hero-velo,0);
+}
+#slogin > div > *{position:relative;z-index:1;}
+
+/* ── Bloque institucional de Mision y Vision ── */
+.mvis{
+  width:100%;max-width:820px;margin:2.2rem auto 0;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem;
+}
+.mvis-c{
+  background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.13);
+  border-top:3px solid var(--accent);
+  border-radius:16px;padding:1.4rem 1.5rem;text-align:left;
+}
+.mvis-t{
+  font-family:'Barlow Condensed','Barlow',sans-serif;
+  font-size:1.05rem;font-weight:800;color:#fff;letter-spacing:.08em;
+  text-transform:uppercase;margin-bottom:.55rem;
+}
+.mvis-p{font-size:.84rem;color:rgba(255,255,255,.72);line-height:1.65;}
+.mvis-pend{
+  display:inline-block;margin-top:.6rem;font-size:.68rem;font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;color:#FFB3BF;
+  border:1px dashed rgba(255,179,191,.5);border-radius:20px;padding:2px 10px;
+}
+
+/* ── Impresion: que el reporte salga limpio ── */
+@media print{
+  .hdr,.stbar,.mfoot,.btn{display:none !important;}
+  body{background:#fff !important;}
+}
+</style>
+
+<script src="js/02-login-particulas.js?v=1"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 5473) -->
+
+<style>
+/* ══════ _GUIA_V1 (20-set-2026) — guia paso a paso, asistente y tour ══════ */
+#gDock{position:fixed;right:18px;bottom:76px;width:330px;max-width:calc(100vw - 36px);background:#fff;border:1px solid #D9E0EC;border-radius:16px;box-shadow:0 14px 40px rgba(11,30,69,.18);z-index:9000;font-family:Barlow,"Segoe UI",sans-serif;color:#14213D;display:none;overflow:hidden}
+#gDock.on{display:block}
+#gDock .gh{background:#0B1E45;color:#fff;padding:9px 14px;display:flex;align-items:center;gap:8px;cursor:pointer}
+#gDock .gh b{font:700 11px Barlow;letter-spacing:.14em;text-transform:uppercase;color:#FFD1D8}
+#gDock .gh span{margin-left:auto;font-size:14px}
+#gDock .gb{padding:12px 14px}
+#gDock.min .gb{display:none}
+#gDock h4{margin:0 0 4px;font:800 18px "Barlow Condensed",Barlow,sans-serif;color:#0B1E45;line-height:1.1}
+#gDock p{margin:0 0 9px;font-size:12.5px;color:#5B6B85;line-height:1.45}
+#gDock ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#gDock li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#14213D}
+#gDock li i{width:18px;height:18px;border-radius:6px;border:1.5px solid #D9E0EC;flex:none;display:grid;place-items:center;font:700 11px Barlow;font-style:normal;margin-top:1px;background:#fff}
+#gDock li.ok i{background:#007A3D;border-color:#007A3D;color:#fff}
+#gDock li.now{font-weight:700;color:#003DA5}#gDock li.now i{border-color:#003DA5;box-shadow:0 0 0 3px #BFD3F7}
+#gDock .gp{height:7px;background:#EAEFF6;border-radius:6px;overflow:hidden;margin:10px 0 3px}
+#gDock .gp i{display:block;height:100%;background:linear-gradient(90deg,#003DA5,#4C7BE0);transition:width .4s}
+#gDock .gn{font-size:11px;color:#5B6B85}
+#gDock .gt{margin-top:10px;background:#FFF4E5;border-radius:10px;padding:9px 11px;font-size:12px;color:#14213D}
+#gDock .gt b{color:#B45309}
+#gDock .ga{margin-top:10px;width:100%;padding:10px;border:none;border-radius:10px;background:#003DA5;color:#fff;font:700 13px Barlow;cursor:pointer}
+#gFab{position:fixed;right:18px;bottom:18px;background:#C8102E;color:#fff;border:none;border-radius:999px;padding:11px 16px;font:700 13px Barlow,sans-serif;cursor:pointer;box-shadow:0 12px 28px rgba(200,16,46,.35);display:none;gap:8px;align-items:center;z-index:9001}
+#gFab.on{display:flex}
+#gChat{position:fixed;right:18px;bottom:76px;width:360px;max-width:calc(100vw - 36px);height:480px;max-height:70vh;background:#fff;border:1px solid #D9E0EC;border-radius:16px;box-shadow:0 14px 40px rgba(11,30,69,.2);display:none;flex-direction:column;overflow:hidden;z-index:9002;font-family:Barlow,sans-serif;color:#14213D}
+#gChat.on{display:flex}
+#gChat .ch{background:#0B1E45;color:#fff;padding:11px 14px;display:flex;align-items:center;gap:10px}
+#gChat .ch .av{width:30px;height:30px;border-radius:50%;background:#C8102E;display:grid;place-items:center}
+#gChat .ch b{font:700 14px "Barlow Condensed",Barlow;letter-spacing:.04em}#gChat .ch small{display:block;font-size:11px;color:#B8C7E6}
+#gChat .ch button{margin-left:auto;background:transparent;border:none;color:#fff;font-size:18px;cursor:pointer}
+#gChat .cl{flex:1;overflow:auto;padding:14px;display:grid;gap:10px;align-content:start}
+#gChat .m{max-width:88%;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.45}
+#gChat .m.b{background:#EEF3FB;border-bottom-left-radius:4px}#gChat .m.u{background:#003DA5;color:#fff;justify-self:end;border-bottom-right-radius:4px}
+#gChat .o{display:flex;flex-wrap:wrap;gap:6px}
+#gChat .o button{border:1.5px solid #003DA5;color:#003DA5;background:#fff;border-radius:999px;padding:6px 11px;font:600 12px Barlow;cursor:pointer}
+#gChat .o button.a{background:#003DA5;color:#fff}#gChat .o button:disabled{opacity:.6;cursor:default}
+#gChat .cf{border-top:1px solid #EAEFF6;padding:7px 12px;font-size:11px;color:#5B6B85}
+#gTour{position:fixed;inset:0;background:rgba(11,30,69,.62);z-index:9003;display:none;align-items:center;justify-content:center;padding:18px;font-family:Barlow,sans-serif}
+#gTour.on{display:flex}
+#gTour .tb{background:#fff;border-radius:16px;max-width:520px;width:100%;padding:22px 24px;color:#14213D;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+#gTour .te{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#C8102E;font-weight:700}
+#gTour h3{margin:4px 0 6px;font:800 24px "Barlow Condensed",Barlow}
+#gTour p{margin:0;color:#5B6B85;font-size:13.5px;line-height:1.5}
+#gTour .td{display:flex;gap:6px;margin:14px 0}#gTour .td i{width:8px;height:8px;border-radius:50%;background:#D9E0EC}#gTour .td i.on{background:#003DA5}
+#gTour .tc{display:flex;gap:8px;justify-content:flex-end}
+#gTour .tc button{padding:10px 16px;border-radius:10px;border:none;font:700 13px Barlow;cursor:pointer}
+#gTour .ts{background:#EEF3FB;color:#003DA5}#gTour .tn{background:#003DA5;color:#fff}
+@media(max-width:640px){#gDock{right:10px;left:10px;width:auto;bottom:70px}#gChat{right:10px;left:10px;width:auto}}
+@media(prefers-reduced-motion:reduce){#gDock .gp i{transition:none}}
+</style>
+<script src="js/03-guia.js?v=1"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 5552) -->
+
+<script src="js/04-trafico-emisor.js?v=2"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 5703) -->
+
+<style>
+/* ══ _VISUAL_V2 + _MODULOS_V1 (29-set-2026) ══ */
+/* Correcciones de capas */
+#gTour .tc{position:static;top:auto;right:auto;z-index:auto;flex-direction:row}
+#chat-fab{right:auto!important;left:18px!important}
+.btn:disabled{opacity:.5;cursor:not-allowed;animation:none}
+body:has(#sqr.active) #gDock,body:has(#sqr.active) #gFab{display:none!important}
+#chat-panel{right:auto!important;left:18px!important}
+
+/* Barra de pestañas del administrador: una sola fila deslizable, fija arriba */
+#admin-tabs{position:sticky;top:56px;z-index:50;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:thin;
+  background:rgba(245,247,250,.92);backdrop-filter:blur(10px);padding:.6rem .2rem;margin:-.4rem 0 1.2rem!important;border-bottom:1px solid var(--bdr)}
+#admin-tabs .btn{flex:0 0 auto;border-radius:999px;white-space:nowrap}
+#admin-tabs .m-tabcreador{border-style:dashed}
+.m-navlbl{display:none}
+#admin-tabs .m-tabcreador.bpri{border-style:solid}
+
+/* Tarjetas del menú */
+#sm .mgrid .mc{transition:transform .18s ease,box-shadow .18s ease}
+#sm .mgrid .mc:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(0,20,70,.35)}
+
+/* ── Componentes de los módulos nuevos ── */
+.m-wrap{max-width:1180px;margin:0 auto;padding:1.4rem 1rem 3rem}
+.m-card{background:#fff;border:1px solid var(--bdr);border-radius:16px;padding:1.3rem 1.4rem;box-shadow:0 6px 24px rgba(0,40,120,.06)}
+.m-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.m-tit{font-size:1.35rem;font-weight:800;color:var(--text);margin:0 0 .2rem}
+.m-tit2{font-size:1rem;font-weight:800;color:var(--text);margin:0 0 .8rem}
+.m-sub{color:var(--text2);font-size:.85rem;line-height:1.5;margin:0;max-width:720px}
+.m-mut{color:#8593B0;font-size:.78rem}
+.m-acts{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.m-buscar{min-width:220px;padding:.5rem .8rem!important;font-size:.82rem!important}
+.m-empty{padding:1.4rem;text-align:center;color:var(--text2);background:var(--surf);border:1px dashed var(--bdr);border-radius:12px;font-size:.88rem}
+.m-aviso{width:100%;max-width:860px;margin:0 auto 1rem;background:#FFF4E5;color:#8A4B00;border:1px solid #FFD9A8;border-radius:12px;padding:.9rem 1rem;font-weight:700;text-align:center}
+.logo .m-crumb,.m-crumb{color:rgba(255,255,255,.6)!important;font-size:.72rem;letter-spacing:.06em;opacity:.6;font-weight:600;margin-left:.4rem}
+.m-resumen{display:grid;grid-template-columns:repeat(4,1fr);gap:.7rem;margin-bottom:1rem}
+.m-kpi{background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:.75rem .9rem;display:flex;flex-direction:column}
+.m-kpi b{font-size:1.4rem;color:var(--navy)}.m-kpi span{font-size:.72rem;color:var(--text2);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.m-kpi.ok b{color:var(--green)}.m-kpi.bad b{color:var(--red)}.m-kpi.warn b{color:#E08A00}
+.m-pesobar{grid-column:1/-1;display:flex;height:10px;border-radius:99px;overflow:hidden;background:var(--surf2)}
+.m-pesobar i{display:block;height:100%}
+.m-sec{background:#fff;border:1px solid var(--bdr);border-radius:16px;margin-bottom:1rem;overflow:hidden}
+.m-sechead{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;padding:.8rem 1rem;background:linear-gradient(90deg,var(--navy),var(--navy3));color:#fff}
+.m-secnom{flex:1;min-width:200px;font-weight:800!important;background:rgba(255,255,255,.12)!important;color:#fff!important;border-color:rgba(255,255,255,.25)!important}
+.m-peso{display:flex;align-items:center;gap:.35rem;font-size:.8rem;font-weight:700}
+.m-peso input{width:80px;background:#fff!important;padding:.35rem .5rem!important}
+.m-chip{background:rgba(255,255,255,.16);border-radius:99px;padding:.25rem .7rem;font-size:.72rem;font-weight:700}
+.m-ico{background:transparent;border:1px solid transparent;border-radius:8px;cursor:pointer;padding:.3rem .45rem;font-size:.85rem;color:inherit}
+.m-ico:hover{background:rgba(0,61,165,.08);border-color:var(--bdr)}
+.m-sechead .m-ico:hover{background:rgba(255,255,255,.18)}
+.m-preg{display:flex;gap:.8rem;padding:1rem;border-top:1px solid var(--surf2)}
+.m-preg.rev{background:linear-gradient(90deg,#FFF8EC,transparent 40%)}
+.m-pnum{flex:0 0 34px;height:34px;border-radius:10px;background:var(--surf2);color:var(--navy);font-weight:800;display:flex;align-items:center;justify-content:center}
+.m-pbody{flex:1;min-width:0}.m-pbody textarea{width:100%;resize:vertical;font-size:.85rem!important}
+.m-pacts{display:flex;flex-direction:column;gap:.2rem}
+.m-lbl{display:block;font-size:.7rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:.5rem 0 .25rem}
+.m-prow{display:flex;gap:.8rem;flex-wrap:wrap;align-items:flex-end}
+.m-num{width:90px}.m-sel{min-width:260px}
+.m-rev{border:1px solid #BFE3CF;background:#EAF7F0;color:var(--green);border-radius:99px;padding:.4rem .8rem;font-weight:700;font-size:.75rem;cursor:pointer;margin-bottom:.1rem}
+.m-rev.on{border-color:#FFD9A8;background:#FFF4E5;color:#B86E00}
+.m-ops{margin-top:.6rem;display:flex;flex-direction:column;gap:.4rem}
+.m-op{display:flex;gap:.5rem;align-items:center;border:1px solid var(--bdr);border-radius:10px;padding:.3rem .4rem;background:#fff}
+.m-op.ok{border-color:#7CC8A0;background:#F1FAF5}
+.m-op input.fc{flex:1;border:none!important;box-shadow:none!important;padding:.4rem .5rem!important;font-size:.85rem!important;background:transparent!important}
+.m-okbox{display:flex;align-items:center;gap:.3rem;font-size:.7rem;font-weight:800;color:#8593B0;min-width:100px;cursor:pointer}
+.m-op.ok .m-okbox{color:var(--green)}
+.m-addp{margin:.6rem 1rem 1rem}
+.pulso{animation:mPulso 1.6s infinite}
+@keyframes mPulso{0%,100%{box-shadow:0 0 0 0 rgba(0,61,165,.45)}50%{box-shadow:0 0 0 8px rgba(0,61,165,0)}}
+.m-tablewrap{overflow-x:auto}
+.m-table{width:100%;border-collapse:collapse;font-size:.83rem}
+.m-table th{background:var(--surf);color:var(--text2);font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;padding:.6rem .6rem;text-align:left;border-bottom:1px solid var(--bdr)}
+.m-table td{padding:.6rem;border-bottom:1px solid var(--surf2);vertical-align:middle}
+.m-table tr:hover td{background:#FAFBFE}
+.m-table tr.off td{opacity:.55}
+.m-acc{background:#fff;border:1px solid var(--bdr);border-radius:16px;box-shadow:0 6px 24px rgba(0,40,120,.06)}
+.m-acc .m-table th{position:sticky;top:0;z-index:1}
+.m-acc .m-table th:nth-child(n+3),.m-acc .m-table td:nth-child(n+3){text-align:center}
+.m-acc .m-table th:first-child{border-radius:16px 0 0 0}.m-acc .m-table th:last-child{border-radius:0 16px 0 0}
+.m-acc .m-table th{font-size:.68rem;line-height:1.35}.m-acc .m-table th small{display:block;max-width:110px;margin:0 auto}
+.m-acc .m-table td{padding:.7rem .8rem}
+.m-usr{display:flex;align-items:center;gap:.7rem}
+.m-av{flex:0 0 36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--navy),var(--navy3));color:#fff;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center}
+.m-acc tr.off .m-av{background:#AAB6CE}
+.m-table th small{font-weight:600;text-transform:none;letter-spacing:0}
+.m-sw{display:inline-flex;align-items:center;gap:.45rem;cursor:pointer;font-size:.78rem;font-weight:700;color:var(--text2)}
+.m-sw input{display:none}
+.m-sw i{width:38px;height:22px;border-radius:99px;background:#CBD3E3;position:relative;transition:.2s;flex:0 0 auto}
+.m-sw i:after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.m-sw input:checked+i{background:var(--green)}.m-sw input:checked+i:after{left:19px}
+.m-sw input:disabled+i{opacity:.4}
+/* QR */
+#sqr{background:var(--surf);min-height:100vh}
+.m-qrgrid{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:1rem;align-items:start}
+.m-f2{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.m-qrvacio{text-align:center;padding:3rem 1rem;color:var(--text2)}.m-qrvacio h3{color:var(--text);margin:.5rem 0}
+.m-qrtop{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;flex-wrap:wrap}
+.m-eyebrow{font-size:.7rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--green);display:flex;align-items:center;gap:.4rem}
+.m-live{width:9px;height:9px;border-radius:50%;background:#1DB954;box-shadow:0 0 0 0 rgba(29,185,84,.6);animation:mLive 1.4s infinite}
+@keyframes mLive{0%{box-shadow:0 0 0 0 rgba(29,185,84,.6)}100%{box-shadow:0 0 0 10px rgba(29,185,84,0)}}
+.m-codigo{font:800 1.1rem/1 ui-monospace,Consolas,monospace;letter-spacing:.18em;background:var(--navy);color:#fff;padding:.55rem .8rem;border-radius:10px}
+.m-qrbox{width:min(300px,100%);margin:1rem auto;padding:12px;background:#fff;border:1px solid var(--bdr);border-radius:18px;box-shadow:0 10px 30px rgba(0,40,120,.1)}
+.m-qrbox svg,.m-fullqr svg{width:100%;height:auto;display:block}
+.m-link{display:flex;gap:.5rem;margin:.2rem 0 .6rem}.m-link input{font-size:.75rem!important;color:var(--text2)!important}
+.m-kpis3{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-top:.6rem}
+.m-kpis3>div{background:var(--surf);border-radius:12px;padding:.7rem;text-align:center}
+.m-kpis3 b{display:block;font-size:1.5rem;color:var(--navy)}.m-kpis3 span{font-size:.7rem;color:var(--text2);font-weight:700;text-transform:uppercase}
+.m-resp{max-height:360px;overflow:auto;border-top:1px solid var(--surf2);padding-top:.6rem}
+.m-est{font-size:.72rem;font-weight:800;padding:.2rem .55rem;border-radius:99px;background:var(--surf2);color:var(--text2)}
+.m-btnrojo{background:var(--red)!important;border-color:var(--red)!important;color:#fff!important}
+.m-est.ab{background:#E6F7EE;color:var(--green)}
+.m-full{position:fixed;inset:0;z-index:9500;background:rgba(0,26,77,.94);display:none;overflow:auto;align-items:safe center;justify-content:center;padding:1rem}
+.m-full.on{display:flex}
+.m-fullin{background:#fff;border-radius:24px;padding:1.6rem 2rem;text-align:center;max-width:620px;width:100%;position:relative}
+.m-fullin h2{font-size:1.5rem;color:var(--text);margin:.3rem 0 .8rem}
+.m-fullqr{width:min(62vh,440px,78vw);margin:0 auto}
+.m-fullinfo{margin-top:.8rem;color:var(--text2)}
+.m-fullcount{margin-top:.6rem;display:inline-block;background:#E6F7EE;color:var(--green);border-radius:99px;padding:.4rem 1rem;font-weight:700}
+.m-fullcount b{font-size:1.2rem}
+.m-fullx{position:absolute;top:.8rem;right:.9rem;border:none;background:var(--surf);border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:1rem}
+#sqr{overflow-x:hidden}#sqr>*,.m-wrap{min-width:0;width:100%;box-sizing:border-box}.m-qrgrid>*,.m-card{min-width:0}
+@media(max-width:860px){.m-crumb{display:none}.m-wrap{padding:1rem .75rem 3rem}.m-card{padding:1rem}.m-fullin{padding:1.2rem 1rem}.m-fullin h2{font-size:1.15rem}.m-qrgrid{grid-template-columns:1fr}.m-resumen{grid-template-columns:1fr 1fr}.m-f2{grid-template-columns:1fr}.m-preg{flex-wrap:wrap}.m-pacts{flex-direction:row}}
+
+/* ── LOGIN v2: panel de marca + formulario ── */
+#slogin{background:#F4F6FB}
+.lg2{min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr}
+.lg2-brand{position:relative;overflow:hidden;color:#fff;padding:3rem 3.2rem;display:flex;flex-direction:column;justify-content:space-between;
+  background:radial-gradient(900px 500px at 85% 0%,rgba(200,16,46,.35),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(0,122,61,.22),transparent 60%),linear-gradient(155deg,#001A4D 0%,#003DA5 55%,#0050C8 100%)}
+.lg2-brand:after{content:'';position:absolute;inset:0;background:var(--hero-foto) center/cover no-repeat;opacity:.18;pointer-events:none}
+.lg2-brand>*{position:relative;z-index:1}
+.lg2-top{display:flex;align-items:center;gap:.9rem}
+.lg2-top .logo-uni{height:58px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.lg2-top small{display:block;font-size:.68rem;letter-spacing:.2em;text-transform:uppercase;opacity:.7;font-weight:700}
+.lg2-top b{font-size:1rem;letter-spacing:.04em}
+.lg2-hero h1{font-size:clamp(2.2rem,4.2vw,3.6rem);line-height:1.02;margin:.6rem 0 1rem;font-weight:800;letter-spacing:.01em}
+.lg2-hero h1 span{color:#FF5C73}
+.lg2-hero p{max-width:460px;color:rgba(255,255,255,.78);font-size:.98rem;line-height:1.6;margin:0}
+.lg2-tag{display:inline-block;font-size:.68rem;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:#FFB3BE;border:1px solid rgba(255,179,190,.45);border-radius:99px;padding:.35rem .9rem}
+.lg2-pts{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;max-width:560px}
+.lg2-pts div{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:.8rem .9rem;backdrop-filter:blur(6px)}
+.lg2-pts b{display:block;font-size:1.25rem}.lg2-pts span{font-size:.72rem;opacity:.75;line-height:1.35;display:block}
+.lg2-foot{font-size:.72rem;opacity:.55;letter-spacing:.06em}
+.lg2-form{display:flex;align-items:center;justify-content:center;padding:2rem 1.2rem}
+.lg2-card{width:100%;max-width:400px}
+.lg2-card h2{font-size:1.7rem;color:var(--text);margin:0 0 .3rem;font-weight:800}
+.lg2-card .lg2-sub{color:var(--text2);font-size:.88rem;margin:0 0 1.6rem;line-height:1.5}
+.lg2-card .fc{padding:.8rem .95rem!important;border-radius:12px!important;background:#fff!important}
+.lg2-card #lbtn{border-radius:12px;padding:.9rem!important;font-size:1rem!important;box-shadow:0 10px 24px rgba(0,61,165,.25)}
+.lg2-sso{margin-top:1.4rem;display:flex;gap:.7rem;align-items:flex-start;background:#EEF3FB;border:1px solid #D6E1F5;border-radius:12px;padding:.8rem .9rem;font-size:.8rem;color:var(--text2);line-height:1.45}
+.lg2-back{display:block;text-align:center;margin-top:1.1rem;font-size:.84rem;color:var(--navy);font-weight:700;text-decoration:none}
+.lg2-back:hover{text-decoration:underline}
+.lg2-legal{text-align:center;margin-top:1.8rem;font-size:.7rem;color:#9AA7C2}
+.lg2-mlogo{display:none}
+@media(max-width:900px){.lg2{grid-template-columns:1fr}.lg2-brand{display:none}.lg2-mlogo{display:flex;justify-content:center;margin-bottom:1.2rem}.lg2-mlogo .logo-uni{height:70px}
+  .lg2-form{min-height:100vh;background:linear-gradient(180deg,#003DA5 0 190px,#F4F6FB 190px)}.lg2-card{background:#fff;border-radius:20px;padding:1.6rem 1.4rem;box-shadow:0 20px 50px rgba(0,30,90,.18)}}
+</style>
+<script src="js/05-banco-respuestas.js?v=7"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 5901) -->
+<script src="js/06-indicadores.js?v=7"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 6915) -->
+<style>
+/* ══ _INDICADORES_V2 estilos ══ */
+.ix-panel{margin-bottom:1.4rem}
+.ix-k{margin-bottom:1rem}
+.ix-bar{position:relative;height:7px;background:#E6ECF6;border-radius:9px;overflow:visible;min-width:70px;margin:.35rem 0}
+.ix-bar i{display:block;height:100%;border-radius:9px}
+.ix-bar b{position:absolute;top:-3px;width:2px;height:13px;background:#52514e;border-radius:2px}
+.ix-st{display:inline-flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:800;border-radius:99px;padding:.18rem .55rem;white-space:nowrap}
+.ix-st.ok{background:#E7F6E7;color:#0a6d0a}.ix-st.bad{background:#FBE7E7;color:#a12a2a}
+.ix-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-bottom:1rem}
+.ix-ch{position:relative;height:280px}.ix-ch.sm{height:220px}
+.ix-sub{font-size:.78rem;color:#6B7A99;margin:-.45rem 0 .7rem}
+.ix-concl{background:linear-gradient(90deg,#EEF4FF,#fff);border:1px solid #D6E3FA;border-left:5px solid #2a78d6;border-radius:16px;padding:.9rem 1.2rem;margin-bottom:1rem}
+.ix-concl-t{font-weight:800;color:#0B1E45;margin-bottom:.35rem}
+.ix-concl ul{margin:0;padding-left:1.1rem;color:#33415C;font-size:.86rem;line-height:1.7}
+.ix-rank{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.ix-rk-t{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.4rem}
+.ix-rk-t.ok{color:#0a6d0a}.ix-rk-t.bad{color:#a12a2a}
+.ix-rk{display:grid;grid-template-columns:22px 1fr auto;gap:0 .5rem;align-items:center;padding:.45rem 0;border-bottom:1px solid #EEF2F8}
+.ix-rk span{grid-row:span 2;width:22px;height:22px;border-radius:50%;background:#EEF3FB;color:#2a78d6;font-weight:800;font-size:.72rem;display:flex;align-items:center;justify-content:center}
+.ix-rk b{font-size:.84rem;color:#0B1E45}.ix-rk small{grid-column:2;font-size:.7rem;color:#6B7A99}
+.ix-rk em{grid-row:1 / span 2;grid-column:3;font-style:normal;font-weight:800;color:#0a6d0a}.ix-rk em.bad{color:#a12a2a}
+.ix-heat{border-collapse:separate;border-spacing:3px;width:100%;font-size:.78rem}
+.ix-heat th{font-size:.68rem;color:#52514e!important;background:transparent!important;font-weight:700;text-align:center;padding:.3rem;max-width:110px;text-transform:none;letter-spacing:0}
+.ix-heat tbody th{text-align:left;white-space:nowrap}
+.ix-heat td{text-align:center;padding:.55rem .3rem;border-radius:6px;font-weight:700;min-width:58px}
+.ix-filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;align-items:end}
+.ix-filtros .fg{margin:0}
+.ix-seg{display:inline-flex;background:#EEF3FB;border-radius:12px;padding:3px;gap:2px;flex-wrap:wrap}
+.ix-seg button{border:none;background:transparent;padding:.42rem .8rem;border-radius:9px;font:700 .78rem Barlow,sans-serif;color:#4A5A80;cursor:pointer}
+.ix-seg button.on{background:#fff;color:#0B1E45;box-shadow:0 2px 8px rgba(0,30,90,.12)}
+.ix-acc{white-space:nowrap}
+.ix-modal{position:fixed;inset:0;background:rgba(5,15,40,.55);z-index:9600;display:none;align-items:center;justify-content:center;padding:1rem}
+.ix-modal.on{display:flex}
+.ix-mbox{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:1.4rem 1.5rem;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.ix-mbox h3{margin:0 0 .4rem;font-size:1.15rem;color:#0B1E45}
+.ix-mbox p{margin:0 0 .8rem;color:#52514e;font-size:.86rem;line-height:1.5}
+.ix-mbox .fl{display:block;margin-top:.6rem}
+.ix-macts{display:flex;gap:.5rem;justify-content:flex-end;margin-top:1.1rem}
+@media(max-width:1000px){.ix-g2,.ix-rank{grid-template-columns:1fr}}
+</style>
+<style>
+/* ══ _SHELL_RL_V1 (29-set-2026): mismo modelo visual del Sistema RR.LL
+      barra lateral oscura + barra superior blanca + tarjetas KPI ══ */
+#eti-side,#eti-top{display:none}
+body.shell-on #eti-side{display:flex}
+body.shell-on #eti-top{display:flex}
+body.shell-on .screen>header.hdr{display:none!important}
+body.shell-on .screen{margin-left:272px;padding-top:64px;min-height:100vh;background:#F2F5FB}
+body.shell-on .stbar{position:sticky;top:64px;z-index:40}
+#eti-side{position:fixed;left:0;top:0;bottom:0;width:272px;z-index:1200;flex-direction:column;color:#fff;
+  background:linear-gradient(180deg,#0B1E45 0%,#10275A 55%,#0D2150 100%);box-shadow:4px 0 24px rgba(0,20,60,.18)}
+.es-brand{display:flex;align-items:center;gap:.75rem;padding:1.1rem 1.1rem;border-bottom:1px solid rgba(255,255,255,.08)}
+.es-brand .logo-uni{height:46px;width:46px;border-radius:9px;background-color:#fff;flex:0 0 auto}
+.es-brand b{display:block;font:800 1.05rem/1.1 'Barlow Condensed','Barlow',sans-serif;letter-spacing:.02em}
+.es-brand small{display:block;font-size:.72rem;opacity:.6;margin-top:.15rem}
+.es-user{display:flex;align-items:center;gap:.7rem;padding:1rem 1.1rem;border-bottom:1px solid rgba(255,255,255,.08)}
+.es-av{flex:0 0 40px;height:40px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#E8384F,#A00D24);display:flex;align-items:center;justify-content:center;font-weight:800;box-shadow:0 0 0 3px rgba(200,16,46,.25)}
+.es-user b{display:block;font:800 .86rem/1.15 'Barlow Condensed','Barlow',sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.es-user small{display:block;font-size:.66rem;opacity:.55;text-transform:uppercase;letter-spacing:.03em;margin-top:.15rem;line-height:1.3}
+#es-nav{flex:1;overflow-y:auto;padding:.6rem .7rem 1rem;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.es-sec{font-size:.64rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.4);padding:1rem .6rem .45rem}
+#es-nav .btn,#es-nav .es-it{display:flex!important;align-items:center;gap:.55rem;width:100%;text-align:left;justify-content:flex-start;
+  background:transparent!important;border:none!important;box-shadow:none!important;color:rgba(255,255,255,.82)!important;
+  font:500 .9rem 'Barlow','Segoe UI',sans-serif!important;letter-spacing:0!important;text-transform:none!important;
+  padding:.62rem .8rem!important;border-radius:10px!important;margin:1px 0;cursor:pointer;transition:background .15s}
+#es-nav .btn:hover,#es-nav .es-it:hover{background:rgba(255,255,255,.07)!important;color:#fff!important}
+#es-nav .btn.bpri,#es-nav .es-it.on{background:linear-gradient(90deg,#C8102E,#E0243F)!important;color:#fff!important;font-weight:700!important;box-shadow:0 8px 20px rgba(200,16,46,.35)!important}
+#es-nav #pres-count{margin-left:auto}
+.es-foot{padding:.7rem;border-top:1px solid rgba(255,255,255,.08)}
+.es-foot button{display:flex;align-items:center;gap:.55rem;width:100%;background:transparent;border:none;color:rgba(255,255,255,.75);font:500 .88rem Barlow,sans-serif;padding:.6rem .8rem;border-radius:10px;cursor:pointer;text-align:left}
+.es-foot button:hover{background:rgba(255,255,255,.07);color:#fff}
+.es-foot button.es-home{background:rgba(255,255,255,.07);color:#fff;margin-bottom:.25rem}
+#eti-top{position:fixed;top:0;left:272px;right:0;height:64px;z-index:1100;background:#fff;border-bottom:1px solid #E3E9F4;align-items:center;gap:1rem;padding:0 1.6rem;box-shadow:0 2px 12px rgba(0,30,90,.04)}
+#eti-top .logo-uni{height:40px;width:36px;flex:0 0 auto}
+#es-tit{font:800 1.35rem 'Barlow Condensed','Barlow',sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#0B1E45;margin:0 0 0 .6rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.es-right{margin-left:auto;display:flex;align-items:center;gap:.8rem;font-size:.8rem;color:#5B6B85;white-space:nowrap}
+.es-badge{background:linear-gradient(90deg,#C8102E,#E0243F);color:#fff;font-weight:800;font-size:.68rem;letter-spacing:.08em;border-radius:99px;padding:.35rem .8rem}
+.es-ham{display:none;background:#EEF3FB;border:none;border-radius:10px;width:40px;height:40px;font-size:1.2rem;cursor:pointer;color:#0B1E45}
+.es-back{display:none;position:fixed;inset:0;background:rgba(5,15,40,.45);z-index:1150}
+/* Contenido */
+body.shell-on #sadmin .dlayout,body.shell-on .dlayout{max-width:1500px}
+body.shell-on #admin-tabs{display:none!important}
+.es-hero{position:relative;overflow:hidden;border-radius:22px;padding:2rem 2.2rem;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  background:radial-gradient(700px 300px at 85% 30%,rgba(200,16,46,.35),transparent 60%),linear-gradient(110deg,#0B1E45 0%,#163A8C 60%,#3A2A7A 100%);box-shadow:0 14px 34px rgba(11,30,69,.25)}
+.es-hero h2{margin:0;font:800 2rem/1 'Barlow Condensed','Barlow',sans-serif;text-transform:uppercase;letter-spacing:.03em;display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.es-hero p{margin:.5rem 0 0;opacity:.75;font-size:.9rem}
+.es-live{font:700 .68rem Barlow,sans-serif;text-transform:none;letter-spacing:0;background:#E7F9EE;color:#0B7A3E;border-radius:99px;padding:.25rem .65rem;display:inline-flex;align-items:center;gap:.35rem}
+.es-live i{width:7px;height:7px;border-radius:50%;background:#1DB954}
+.es-hero .logo-uni{height:92px;width:92px;border-radius:16px;background-color:#FDE8EC;flex:0 0 auto;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+/* Tarjetas KPI estilo RR.LL */
+body.shell-on .kcard{background:#fff!important;border:1px solid #E6ECF6!important;border-top:5px solid #3B82F6!important;border-radius:18px!important;padding:1.2rem 1.2rem 1.1rem!important;box-shadow:0 8px 24px rgba(0,40,120,.06)!important}
+body.shell-on .kcard::after{display:none!important}
+body.shell-on .kstrip>.kcard:nth-child(6n+2){border-top-color:#E03A4E!important}
+body.shell-on .kstrip>.kcard:nth-child(6n+3){border-top-color:#F97316!important}
+body.shell-on .kstrip>.kcard:nth-child(6n+4){border-top-color:#22C55E!important}
+body.shell-on .kstrip>.kcard:nth-child(6n+5){border-top-color:#8B5CF6!important}
+body.shell-on .kstrip>.kcard:nth-child(6n){border-top-color:#0EA5A5!important}
+body.shell-on .kcard.kg{border-top-color:#22C55E!important}
+body.shell-on .kcard.kr{border-top-color:#E03A4E!important}
+body.shell-on .kcard .kval{font-family:'Barlow Condensed','Barlow',sans-serif!important;font-size:2.3rem!important;font-weight:800!important;color:#0B1E45}
+/* Inicio del supervisor en claro */
+body.shell-on #sm{background:#F2F5FB!important}
+body.shell-on #sm .mhero{background:transparent!important;align-items:stretch;justify-content:flex-start;text-align:left;padding:1.6rem 2rem 2.5rem}
+body.shell-on #sm .mhero::before,body.shell-on #sm .mhero::after{display:none!important}
+body.shell-on #sm .mhero>.mey,body.shell-on #sm .mhero>.mt,body.shell-on #sm .mhero>.ms{display:none}
+body.shell-on #sm .mgrid{max-width:none;margin-top:1.4rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem}
+body.shell-on #sm .mgrid .mc{background:#fff!important;border:1px solid #E6ECF6!important;border-top:5px solid #3B82F6!important;border-radius:18px!important;color:#0B1E45!important;box-shadow:0 8px 24px rgba(0,40,120,.06)!important;text-align:left}
+body.shell-on #sm .mgrid .mc:nth-child(2){border-top-color:#E03A4E!important}
+body.shell-on #sm .mgrid .mc:nth-child(3){border-top-color:#22C55E!important}
+body.shell-on #sm .mgrid .mc:nth-child(4){border-top-color:#F97316!important}
+body.shell-on #sm .mgrid .mc .mct{color:#0B1E45!important;font-family:'Barlow Condensed','Barlow',sans-serif;font-size:1.25rem;font-weight:800}
+body.shell-on #sm .mgrid .mc .mcd{color:#5B6B85!important}
+body.shell-on #sm .mgrid .mc .mci{display:inline-flex;width:52px;height:52px;border-radius:14px;align-items:center;justify-content:center;font-size:1.5rem;background:linear-gradient(135deg,#EEF3FB,#DCE6F8)}
+body.shell-on #sm .mhero>*:not(.mgrid):not(.es-hero):not(.m-aviso){max-width:none!important;width:100%}
+body.shell-on #sm [style*="rgba(255,255,255,.06)"]{background:#fff!important;border-color:#E6ECF6!important}
+body.shell-on #sm .mvis{max-width:none!important}
+body.shell-on #sm .mvis-c{background:#fff!important;border:1px solid #E6ECF6!important;border-top:5px solid #C8102E!important;box-shadow:0 8px 24px rgba(0,40,120,.06)!important}
+body.shell-on #sm .mvis-t{color:#0B1E45!important;font-family:'Barlow Condensed','Barlow',sans-serif}
+body.shell-on #sm .mvis-p{color:#5B6B85!important}
+body.shell-on #sm .mfoot{color:#8593B0!important}
+body.shell-on #chat-fab{left:290px!important}
+body.shell-on #chat-panel{left:290px!important}
+@media(max-width:1000px){.ind-g2{grid-template-columns:1fr!important}}
+#sind .dlayout{max-width:1500px}
+body.side-open #gDock,body.side-open #gFab,body.side-open #chat-fab{display:none!important}
+@media(max-width:1000px){body.shell-on #chat-fab,body.shell-on #chat-panel{left:18px!important}}
+@media(max-width:1000px){
+  body.shell-on .screen{margin-left:0}
+  #eti-top{left:0;padding:0 .9rem}
+  .es-ham{display:inline-flex;align-items:center;justify-content:center}
+  #eti-side{transform:translateX(-100%);transition:transform .25s}
+  body.side-open #eti-side{transform:none}
+  body.side-open .es-back{display:block}
+  .es-right .es-fecha{display:none}
+  #es-tit{font-size:1.1rem}
+  .es-hero{padding:1.3rem}.es-hero h2{font-size:1.45rem}.es-hero .logo-uni{height:60px;width:60px}
+  body.shell-on #sm .mhero{padding:1rem .8rem 2rem}
+}
+</style>
+<script src="js/07-shell-rl.js?v=3"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7542) -->
+<script src="js/08-solreprog-usuario.js?v=1"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7647) -->
+<script src="solreprog.js?v=2"></script>
+<script src="eti-alerta-ruta.js?v=1"></script>  <!-- _ETI_ALERTA_RUTA_V1 (20-oct): alerta por ruta/tema + correo automatico al cerrar la sesion QR -->
+<script src="respuestas-auditoria.js?v=9"></script>  <!-- _RESPUESTAS_AUDITORIA_V1 (18-oct): evidencia de respuestas por evaluacion (Excel + hojas PDF), solo admin, solo lectura -->
+<script src="js/09-trafico-vivo.js?v=3"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7652) -->
+<script src="js/10-mis-evaluaciones.js?v=11"></script>  <!-- _EVAL_MODULAR_V1: antes inline (linea 7958) -->
+<script src="js/11-historico-2026-v1.js?v=3"></script>  <!-- _HISTORICO_2026_V1 (03-nov): depuracion del historico 19-jun/14-oct, solo admin desde consola -->
+<script src="js/12-informe-auditoria-v1.js?v=8"></script>  <!-- _INFORME_AUDITORIA_V1 (03-nov) v2: abre el Reporte e Informe GH-04 oficiales por empresa, supervisor y sector (solo admin) -->
+<script src="js/13-menu-depurado-v1.js?v=1"></script>  <!-- _MENU_DEPURADO_V1 (03-nov): oculta entradas repetidas del menu (menu completo: localStorage eti_menu_completo=on) -->
+<script src="js/14-informe-eti-v1.js?v=3"></script>  <!-- _INFORME_ETI_V1 (05-nov): informe INF-SC-GH-03 con fotos, guardado en Supabase, aviso al culminar y correccion (jtimoteo/lcastillo) -->
+<script src="js/15-encuesta-sat-v1.js?v=4"></script>  <!-- _ENCUESTA_SAT_V1 (05-nov): encuesta de satisfaccion por QR (encuesta.html), resultados por capacitador/tema/sector -->
+<script src="js/16-alertas-ref-v1.js?v=8"></script>  <!-- _ALERTAS_REF_V1 (06-nov): alertas de reforzamiento por ruta y tema con seguimiento (pendiente / reforzado / superada) -->
+<script src="js/17-informe-ciclo-v1.js?v=9"></script>  <!-- _INFORME_CICLO_V1 (06-nov): informes de cierre de ciclo ETI por sector y general (Word) -->
+<script src="js/18-aviso-reprog-v1.js?v=2"></script>  <!-- _AVISO_REPROG_V1 (06-nov): aviso "Fechas cambiadas" del Check List al supervisor -->
+<script src="js/19-centro-informes-v1.js?v=14"></script>  <!-- _CENTRO_INFORMES_V1 (10-nov): menu ordenado + Centro de informes + Expediente de auditoria por sector (menu anterior: localStorage eti_menu_clasico=on) -->
+<script src="js/20-informe-capacitaciones-v1.js?v=6"></script>  <!-- _INFORME_CAP_V1 (10-nov): Informe de Capacitaciones ETI mensual, por ciclo y cierre de año (general o por sector) desde Supabase -->
+<script src="js/21-informe-evaluaciones-v1.js?v=8"></script>  <!-- _INFORME_EVAL_V1 (10-nov): Informe de Evaluaciones ETI mensual, por ciclo y cierre de año (general o por sector) con los calculos del cierre de ciclo -->
+<script src="js/22-ux-base-v1.js?v=1"></script>  <!-- _UX_BASE_V1 (10-nov): ventanas que no se cortan en celular (solo CSS) -->
+<script src="js/23-pantallas-rrll-v1.js?v=3"></script>  <!-- _EV_PANTALLAS_V1 (25-nov-2026): pantallas segun las casillas de Acceso a Modulos del Sistema RR.LL. -->
+<script src="js/24-bajas-rl-v1.js?v=1"></script>  <!-- _BAJAS_RL_V1 (04-dic-2026): quien fue eliminado en el Sistema RR.LL. no sale en las listas desplegables (lo registrado se conserva) -->
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/plataforma-gh.js?v=2"></script>  <!-- _PLATAFORMA_GH_V1 (05-nov): imagen institucional comun (solo presentacion; apagar: localStorage.gh_tema=off) -->
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/avatar-rl.js?v=1"></script>  <!-- _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado segun el sexo marcado en Gestion de usuarios del Sistema RR.LL. -->
+</body>
+</html>

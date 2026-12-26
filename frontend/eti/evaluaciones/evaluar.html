@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/rl-edge.js?v=1"></script>  <!-- _EDGE_V1 (05-nov): servidor en Supabase con respaldo a Azure (debe ir primero) -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#003DA5">
+<title>Evaluación ETI – Unifrutti</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<!-- _LIBS_LOCALES_V1 (08-oct-2026): si el servidor externo falla, se usa la copia de lib/ -->
+<script>if(!(window.firebase))document.write('<script src="lib/firebase-app-compat.js"><\/script>');</script>
+<script>if(!(window.firebase&&firebase.firestore))document.write('<script src="lib/firebase-firestore-compat.js"><\/script>');</script>
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/eti-supabase.js?v=3"></script>  <!-- _ETI_SUPABASE_V1 (05-nov): copia cada escritura de Firestore tambien a Supabase -->
+<script src="https://sistemarrll.com/sistema-rl-verfrut/frontend/js/coberturas-lector.js?v=1" async></script> <!-- _COBERTURAS_ETI_V1 (18-oct): reemplazos del RR.LL. para atribuir la evaluacion -->
+<!-- _EVAL_TRABAJADOR_V1 (29-set-2026): página que abre el trabajador al escanear el QR.
+     Solo permite responder la evaluación de la sesión indicada; no da acceso al sistema. -->
+<style>
+:root{--logo:url("data:image/png;base64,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");--navy:#003DA5;--navy2:#002B7A;--red:#C8102E;--green:#007A3D;--text:#14213D;--text2:#5B6B85;--bdr:#D9E0EC;--surf:#F4F6FB}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--surf);color:var(--text);font-family:Barlow,"Segoe UI",Roboto,Arial,sans-serif}
+body{min-height:100vh;min-height:100dvh}
+.top{background:linear-gradient(135deg,#001A4D,var(--navy) 60%,#0050C8);color:#fff;padding:14px 18px 54px;position:relative}
+.top .row{display:flex;align-items:center;gap:10px;max-width:640px;margin:0 auto}
+.logo{width:40px;height:40px;border-radius:9px;background:#fff var(--logo) center/contain no-repeat;flex:0 0 auto}
+.top small{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.7;font-weight:700}
+.top b{font-size:15px}
+.wrap{max-width:640px;margin:-40px auto 0;padding:0 14px 110px;position:relative}
+.card{background:#fff;border-radius:18px;box-shadow:0 10px 34px rgba(0,30,90,.12);padding:22px 20px;margin-bottom:14px}
+h1{font-size:24px;line-height:1.15;margin:0 0 8px}
+h2{font-size:19px;line-height:1.3;margin:0 0 14px}
+p{color:var(--text2);line-height:1.5;margin:0 0 12px;font-size:15px}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.info div{background:var(--surf);border-radius:12px;padding:10px 12px}
+.info span{display:block;font-size:11px;color:var(--text2);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.info b{font-size:14px}
+.tips{margin:6px 0 0;padding:0;list-style:none}
+.tips li{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:14.5px;color:var(--text)}
+label{display:block;font-weight:700;font-size:13px;color:var(--text2);margin:14px 0 6px}
+input{width:100%;font:600 18px Barlow,sans-serif;padding:14px 14px;border:2px solid var(--bdr);border-radius:12px;outline:none;color:var(--text);background:#fff}
+input:focus,select:focus{border-color:var(--navy)}
+select{width:100%;font:600 17px Barlow,sans-serif;padding:14px 12px;border:2px solid var(--bdr);border-radius:12px;outline:none;color:var(--text);background:#fff}
+.fijo{font:700 17px Barlow,sans-serif;padding:13px 14px;border-radius:12px;background:#EEF3FB;color:var(--navy)}
+.anon{display:flex;gap:10px;align-items:flex-start;background:#E9F7EF;color:#0B5E33;border-radius:12px;padding:11px 13px;font-size:14px;margin:4px 0 6px}
+.err{background:#FCE4E7;color:var(--red);border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600;margin-top:12px;display:none}
+.btn{display:block;width:100%;border:none;border-radius:14px;padding:16px;font:800 17px Barlow,sans-serif;cursor:pointer;background:var(--navy);color:#fff;box-shadow:0 10px 24px rgba(0,61,165,.28)}
+.btn:disabled{opacity:.45;box-shadow:none}
+.btn.sec{background:#fff;color:var(--navy);border:2px solid var(--bdr);box-shadow:none}
+.btn.red{background:var(--red);box-shadow:0 10px 24px rgba(200,16,46,.28)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--bdr);padding:12px 14px calc(12px + env(safe-area-inset-bottom));z-index:5}
+.bar .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:1fr 2fr;gap:10px}
+.prog{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--text2);margin-bottom:8px}
+.track{height:8px;background:#E4E9F3;border-radius:99px;overflow:hidden;margin-bottom:16px}
+.track i{display:block;height:100%;background:linear-gradient(90deg,var(--navy),#1DB954);border-radius:99px;transition:width .3s}
+.tema{display:inline-block;background:#EEF3FB;color:var(--navy);font-weight:800;font-size:12px;border-radius:99px;padding:5px 11px;margin-bottom:10px;letter-spacing:.02em}
+.hint{font-size:13px;color:#B86E00;background:#FFF4E5;border-radius:10px;padding:8px 11px;margin:-4px 0 12px;font-weight:600}
+.op{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#fff;border:2px solid var(--bdr);border-radius:14px;padding:14px;margin-bottom:10px;font:600 16px/1.35 Barlow,sans-serif;color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
+.op .mk{flex:0 0 26px;height:26px;border-radius:50%;border:2px solid #AAB6CE;display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
+.op.multi .mk{border-radius:7px}
+.op.sel{border-color:var(--navy);background:#F1F5FD}
+.op.sel .mk{background:var(--navy);border-color:var(--navy)}
+.center{text-align:center}
+.big{font-size:64px;line-height:1;margin:10px 0}
+.ok-anim{width:96px;height:96px;border-radius:50%;background:#E6F7EE;display:flex;align-items:center;justify-content:center;margin:8px auto 14px;animation:pop .5s ease}
+.ok-anim svg{width:54px;height:54px}
+@keyframes pop{0%{transform:scale(.4);opacity:0}100%{transform:scale(1);opacity:1}}
+.resumen{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0}
+.resumen i{height:30px;border-radius:8px;background:#E6F7EE;display:flex;align-items:center;justify-content:center;font:700 12px Barlow;font-style:normal;color:var(--green)}
+.resumen i.no{background:#FCE4E7;color:var(--red)}
+.load{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 0;color:var(--text2)}
+.spin{width:38px;height:38px;border:4px solid #E4E9F3;border-top-color:var(--navy);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hide{display:none!important}
+.tipos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
+.tipo{border:2px solid var(--bdr);background:#fff;border-radius:14px;padding:14px 10px;font:700 16px Barlow,sans-serif;color:var(--text);cursor:pointer;text-align:center}
+.tipo span{display:block;font-size:30px;line-height:1.1;margin-bottom:4px}
+.tipo small{display:block;font-weight:600;font-size:12px;color:var(--text2);margin-top:2px}
+.tipo.sel{border-color:var(--navy);background:#F1F5FD;color:var(--navy)}
+.nota{font-size:12.5px;color:var(--text2);margin-top:6px}
+.btn.seguir{margin-top:14px;font-size:18px;padding:16px;background:linear-gradient(90deg,var(--navy),#1E6BE0)}
+.btn.seguir:disabled{background:#AAB6CE}
+.pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 12px}
+.pasos div{background:var(--surf);border-radius:12px;padding:10px 8px;font-size:12.5px;font-weight:700;text-align:center;color:var(--text)}
+.pasos i{display:flex;width:26px;height:26px;margin:0 auto 6px;border-radius:50%;background:var(--navy);color:#fff;font-style:normal;align-items:center;justify-content:center;font-size:13px}
+.foot{text-align:center;font-size:11.5px;color:#9AA7C2;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="top"><div class="row"><div class="logo"></div><div><small>Unifrutti · Gestión Humana</small><b>Evaluación de Conocimiento ETI</b></div></div></div>
+<div class="wrap" id="app"><div class="card"><div class="load"><div class="spin"></div>Cargando evaluación…</div></div></div>
+<div class="bar hide" id="bar"><div class="in"><button class="btn sec" id="bPrev">← Atrás</button><button class="btn" id="bNext">Siguiente →</button></div></div>
+
+<script>
+(function(){
+'use strict';
+var FB_CONFIG={apiKey:"AIzaSyAv-1VcbT8VCerClNAeVtVXzOxhSffeDpc",authDomain:"sistema-eti-verfrut.firebaseapp.com",projectId:"sistema-eti-verfrut",
+  storageBucket:"sistema-eti-verfrut.firebasestorage.app",messagingSenderId:"209614676744",appId:"1:209614676744:web:23b4b1cd8c18b77e9742bd"};
+var COL_SES='sesiones_qr', COL_RESP='respuestas_qr', SAL='ETI-QR';
+var AZ_ETI='https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/etieval/guardar?forceFunctionRegion=sa-east-1';   /* _ANONIMA_V2: copia en Supabase · _SUPABASE_DIRECTO_V1 (14-nov-2026): antes la direccion de Azure, que reescribia rl-edge.js · _QR_SINTAXIS_V1 (20-nov-2026): un comentario dentro de otro rompia toda la pagina del QR */
+var SECTORES_BASE=['San Vicente','Algarrobos','Punta Arenas','Planta Rapel','El Papayo','Limones','Olivares Bajo','Los Olivares','Aproa','Santa Rosa'];
+var app=document.getElementById('app'), bar=document.getElementById('bar'), bPrev=document.getElementById('bPrev'), bNext=document.getElementById('bNext');
+/* _QR_PERMANENTE_V1: el QR permanente usa la fecha del día en que responde el trabajador; vista=1 = vista previa del supervisor (no guarda nada) */
+var PREVIA=new URLSearchParams(location.search).get('vista')==='1', FECHA='';
+function hoyLocal(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+var db=null, S=null, SID=null, P=[], idx=0, R={}, W={tipo:'',sector:'',ruta:'',cod:''}, ORD={}, SEED=Math.floor(Math.random()*100000)+7;
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmtF(f){if(!f)return'';var p=f.split('-');return p[2]+'/'+p[1]+'/'+p[0];}
+function sha(t){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0');}).join('').slice(0,16);});}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}}
+function barra(on){bar.classList.toggle('hide',!on);}
+function mensaje(ico,tit,txt){barra(false);app.innerHTML='<div class="card center"><div class="big">'+ico+'</div><h1>'+tit+'</h1><p>'+txt+'</p></div><div class="foot">Unifrutti Group · Gestión Humana</div>';}
+function mezclar(n,seed){var a=[];for(var i=0;i<n;i++)a.push(i);var s=seed;for(var j=n-1;j>0;j--){s=(s*9301+49297)%233280;var k=Math.floor(s/233280*(j+1));var t=a[j];a[j]=a[k];a[k]=t;}return a;}
+
+/* _QR_SUPABASE_V1 (21-nov-2026): la evaluacion del QR se lee PRIMERO de Supabase (donde Gestion la guarda desde la etapa 3).
+   Si Supabase no responde o no la tiene, se lee de Firebase como siempre; y si tampoco hay señal, de la copia que quedo en el celular.
+   Solo cambia la LECTURA: el envio de respuestas sigue igual (_ENVIO_SEGURO_V1). */
+var API_ETI='https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/eti/', REG_ETI='?forceFunctionRegion=sa-east-1';
+function sbPost(accion,cuerpo,ms){
+  var ctl=(typeof AbortController!=='undefined')?new AbortController():null, t=setTimeout(function(){try{if(ctl)ctl.abort();}catch(e){}},ms||7000);
+  return fetch(API_ETI+accion+REG_ETI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cuerpo),signal:ctl?ctl.signal:undefined,cache:'no-store'})
+    .then(function(r){return r.json().catch(function(){return null;}).then(function(j){clearTimeout(t);if(!r.ok||!j||j.success===false)throw new Error((j&&j.error)||('HTTP '+r.status));return j;});},
+          function(e){clearTimeout(t);throw e;});
+}
+function leerSesion(){
+  var K='eti_qr_ses_'+SID;
+  var guardar=function(d){try{localStorage.setItem(K,JSON.stringify({t:Date.now(),d:d}));}catch(e){} return d;};
+  var deFS=function(){if(!db)return Promise.resolve(null);   /* _QR_SIN_FIREBASE_V1 */
+    return db.collection(COL_SES).doc(SID).get().then(function(d){return d.exists?guardar(d.data()):null;});};
+  var deCel=function(e){try{var x=JSON.parse(localStorage.getItem(K)||'null');if(x&&x.d&&Date.now()-x.t<7*864e5){console.warn('[QR] sin señal: se usa la copia guardada en el celular');return x.d;}}catch(_){ } throw e;};
+  return sbPost('doc',{col:COL_SES,id:SID},7000)
+    .then(function(j){if(j.existe&&j.datos)return guardar(j.datos);return deFS();},
+          function(e){console.warn('[QR] Supabase no respondio; se lee de Firebase:',e&&e.message);if(!db)throw e;return deFS();})   /* _QR_SIN_FIREBASE_V1: sin Firebase, un corte es "sin señal" (copia del celular), no "evaluacion no encontrada" */
+    .catch(deCel);
+}
+/* 1) Validar la sesión del QR */
+function iniciar(){
+  SID=(new URLSearchParams(location.search).get('s')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!SID){mensaje('🔍','Código no válido','Escanea nuevamente el código QR que te muestra tu supervisor.');return;}
+  try{firebase.initializeApp(FB_CONFIG);db=firebase.firestore();try{db.enablePersistence({synchronizeTabs:true}).catch(function(){});}catch(e){} if(!PREVIA)setTimeout(reenviarPendientes,1500);}catch(e){db=null;console.warn('[_QR_SIN_FIREBASE_V1] Firebase no cargo: la pagina sigue solo con Supabase',e&&e.message);if(!PREVIA)setTimeout(reenviarPendientes,1500);}   /* _QR_SIN_FIREBASE_V1 (21-nov-2026): antes, sin Firebase la pagina no abria ("Sin conexion") aunque Supabase estuviera bien */
+  leerSesion().then(function(S0){   /* _QR_SUPABASE_V1 */
+    if(!S0){mensaje('🔍','Evaluación no encontrada','El código QR no corresponde a una evaluación activa. Pide a tu supervisor que lo muestre de nuevo.');return;}
+    S=S0;
+    if(S.estado!=='abierta'||(S.expira&&Date.now()>S.expira)){
+      if(S.permanente) mensaje('⏸','QR pausado','Este código QR no está activo en este momento. Pide a tu supervisor o a Gestión Humana el QR vigente.');
+      else mensaje('⏹','Evaluación cerrada','Esta sesión de evaluación ya fue cerrada por el supervisor.');
+      return;}
+    FECHA=S.permanente?hoyLocal():S.fecha;
+    cargarAtribucion();   /* _ATRIBUCION_V1 */
+    P=[];(S.banco||[]).forEach(function(sec){(sec.pregs||[]).forEach(function(p){P.push({sec:sec,p:p});});});
+    if(!P.length){mensaje('⚠️','Evaluación sin preguntas','Comunícate con tu supervisor.');return;}
+    bienvenida();
+  }).catch(function(e){console.error(e);mensaje('📶','Sin conexión','No se pudo cargar la evaluación. Revisa tu señal e inténtalo otra vez.');});
+}
+/* 2) Bienvenida */
+function bienvenida(){
+  barra(false);
+  app.innerHTML='<div class="card"><h1>¡Hola! 👋</h1><p>Bienvenido a la evaluación de conocimiento ETI.</p>'+
+   (PREVIA?'<div class="hint" style="margin:0 0 10px">👁 <b>Vista previa para supervisores:</b> puedes recorrer las preguntas; no se guarda nada.</div>':'')+
+   '<div class="info"><div><span>Empresa</span><b>'+esc(S.emp||(S.sede==='OLMOS'?'Empresas de Olmos':'VERFRUT / RAPEL'))+'</b></div><div><span>Fecha</span><b>'+esc(fmtF(FECHA))+'</b></div></div>'+
+   '<div class="pasos"><div><i>1</i>Dinos dónde trabajas</div><div><i>2</i>Responde '+P.length+' preguntas</div><div><i>3</i>Envía y listo</div></div>'+
+   '<div class="anon">🔒 <span><b>Es anónima:</b> no te pediremos DNI ni nombre. Solo si eres obrero o empleado, tu sector y tu ruta o área.</span></div>'+
+   '<ul class="tips"><li>📝 <span><b>'+P.length+' preguntas</b> de opción múltiple.</span></li><li>👆 <span>Toca la respuesta que creas correcta. Algunas permiten marcar varias.</span></li><li>⏱ <span>Toma entre 8 y 12 minutos. Responde tú solo, con calma.</span></li></ul>'+
+   '<div style="margin-top:16px"><button class="btn" id="bIr">Comenzar →</button></div></div><div class="foot">Supervisor: '+esc(S.sup)+'</div>';
+  var pr=PREVIA?null:progLeer();
+  if(pr){var c=document.createElement('div');c.className='anon';c.style.cssText='background:#FDECEE;color:#9B0D22;margin-top:12px';   /* _MENSAJES_V1: aviso claro de NO enviada */
+    c.innerHTML='⚠️ <span><b>Tu evaluación anterior NO se envió.</b> Quedó a medias (<b>'+Object.keys(pr.R).length+' de '+P.length+'</b> respondidas). Para que cuente, debes completarla y tocar «Enviar evaluación». <button class="btn" id="bCont" style="margin-top:8px;padding:12px">Continuar y enviar</button></span>';
+    var card=app.querySelector('.card'); card.insertBefore(c,card.querySelector('.tips'));
+    document.getElementById('bCont').onclick=function(){R=pr.R||{};W=pr.W||W;ORD=pr.ORD||{};SEED=pr.SEED||SEED;idx=Math.min(pr.idx||0,P.length-1);
+      var falt=P.findIndex(function(x){return !(R[x.p.n]&&R[x.p.n].length);}); if(falt>=0)idx=falt;
+      if(!W||!W.tipo){ubicacion();return;} if(falt<0){revisar();return;} pregunta();window.scrollTo(0,0);};}
+  document.getElementById('bIr').onclick=PREVIA?function(){W={tipo:'obrero',emp:'',sector:'VISTA PREVIA',ruta:'-',cod:'-'};idx=0;R={};pregunta();window.scrollTo(0,0);}:ubicacion;
+}
+/* 3) Ubicación del trabajador (anónima)
+   _QR_PERSONAL_V1 (03-oct-2026): un solo QR para todo el personal.
+   Obrero   → sector/fundo + ruta + código de ruta.
+   Empleado → área + sector/zona donde trabaja hoy (puede ser distinto a su área; sin código). */
+function ubicacion(){
+  barra(false);
+  var sects=(S.sectores&&S.sectores.length?S.sectores:SECTORES_BASE), areas=(S.areas||[]);
+  var last={}; try{last=JSON.parse(ls('eti_qr_ult')||'{}')||{};}catch(e){}
+  var fijo=(S.tipo==='obrero'||S.tipo==='empleado')?S.tipo:'';
+  var empFija=S.emp||'';
+  /* _ETI_EMP_OLMOS_V1 (21-nov-2026): las empresas a elegir vienen en el QR (Olmos trae las suyas); los QR anteriores siguen con VERFRUT / RAPEL */
+  var EMPS=(S.empresas&&S.empresas.length?S.empresas:['VERFRUT S.A.C.','RAPEL S.A.C.']);
+  var st={emp:empFija||W.emp||last.emp||'',tipo:fijo||W.tipo||last.tipo||'',sector:W.sector||S.sector||last.sector||'',ruta:W.ruta||'',cod:W.cod||'',area:'',sexo:W.sexo||''};   /* _SEXO_V1: no se recuerda entre trabajadores */
+  if(!empFija&&EMPS.indexOf(st.emp)<0) st.emp='';   /* _ETI_EMP_OLMOS_V1: no arrastrar una empresa recordada que no es de este QR */
+  if(st.tipo==='empleado'){st.area=st.ruta||(last.tipo==='empleado'?last.ruta:'')||'';st.ruta='';}
+  else if(!st.ruta&&last.tipo!=='empleado'){st.ruta=last.ruta||'';st.cod=st.cod||last.cod||'';}
+  function leer(){var g=function(id){var e=document.getElementById(id);return e?e.value:null;};
+    var v;if((v=g('sec'))!==null){st.otro=(v==='__otro__');if(!st.otro)st.sector=v;}if(st.otro&&(v=g('secOtro'))!==null)st.sector=v;if((v=g('ruta'))!==null)st.ruta=v;if((v=g('cod'))!==null)st.cod=v;if((v=g('area'))!==null)st.area=v;}
+  function selSector(lbl){
+    /* _SECTOR_EDITABLE_V1: el sector del QR solo viene preseleccionado; el trabajador siempre puede cambiarlo */
+    /* _SECTOR_OTRO_V1: si su sector, planta o zona no está en la lista, elige "Otro" y lo escribe */
+    var ops=sects.slice(), otro=st.otro||(st.sector&&ops.indexOf(st.sector)<0&&st.sector!==S.sector);
+    if(!otro&&st.sector&&ops.indexOf(st.sector)<0) ops.unshift(st.sector);
+    return '<label for="sec">'+lbl+'</label><select id="sec"><option value="">— Elige —</option>'+ops.map(function(x){return '<option'+(!otro&&x===st.sector?' selected':'')+'>'+esc(x)+'</option>';}).join('')+
+      '<option value="__otro__"'+(otro?' selected':'')+'>✏️ Otro (no está en la lista: escribirlo)</option></select>'+
+      (otro?'<input id="secOtro" autocomplete="off" placeholder="Escribe tu sector, planta o zona" value="'+esc(st.sector||'')+'" style="margin-top:8px">':'');
+  }
+  function pintar(){
+    var h='<div class="card"><h2>¿Dónde trabajas hoy?</h2><p>Estos datos sirven para ver los resultados por sector, ruta o área. <b>No se guarda tu nombre ni tu DNI.</b></p>';
+    if(!empFija) h+='<label>¿En qué empresa trabajas?</label><div class="tipos">'+
+      EMPS.map(function(e){return '<button type="button" class="tipo emp'+(st.emp===e?' sel':'')+'" data-e="'+esc(e)+'"><span>🏢</span>'+esc(String(e).replace(/ S\.(A\.C|R\.L)\.$/,''))+'</button>';}).join('')+'</div>';
+    if(!fijo) h+='<label>¿Qué tipo de trabajador eres?</label><div class="tipos">'+
+      '<button type="button" class="tipo'+(st.tipo==='obrero'?' sel':'')+'" data-t="obrero"><span>👷</span>Obrero<small>Trabajo por ruta</small></button>'+
+      '<button type="button" class="tipo'+(st.tipo==='empleado'?' sel':'')+'" data-t="empleado"><span>💼</span>Empleado<small>Trabajo en un área</small></button></div>';
+    else h+='<label>Tipo de trabajador</label><div class="fijo">'+(fijo==='obrero'?'👷 Obrero':'💼 Empleado')+'</div>';
+    h+='<label>Eres…</label><div class="tipos">'+
+      '<button type="button" class="tipo'+(st.sexo==='H'?' sel':'')+'" data-s="H"><span>👨</span>Hombre</button>'+
+      '<button type="button" class="tipo'+(st.sexo==='M'?' sel':'')+'" data-s="M"><span>👩</span>Mujer</button></div>';   /* _SEXO_V1 */
+    if(st.tipo==='obrero'){
+      h+=selSector('Sector o fundo')+
+        '<label for="ruta">Ruta</label><input id="ruta" autocomplete="off" placeholder="Ej. Ruta 5" value="'+esc(st.ruta)+'">'+
+        '<label for="cod">Código de la ruta</label><input id="cod" autocomplete="off" placeholder="Ej. R-05" value="'+esc(st.cod)+'">';
+    }else if(st.tipo==='empleado'){
+      h+='<label for="area">Área a la que perteneces</label><input id="area" list="lAreas" autocomplete="off" placeholder="Ej. Administración" value="'+esc(st.area)+'">'+
+        '<datalist id="lAreas">'+areas.map(function(a){return '<option value="'+esc(a)+'">';}).join('')+'</datalist>'+
+        selSector('Sector o zona donde estás trabajando')+
+        '<div class="nota">Ej.: si eres de Administración pero hoy estás en Algarrobos, elige Algarrobos. Si tu sector, planta o zona no está en la lista, elige <b>✏️ Otro</b> y escríbelo.</div>';
+    }
+    h+='<div class="err" id="err"></div><div style="margin-top:18px"><button class="btn" id="bOk"'+(st.tipo?'':' disabled')+'>Continuar →</button></div></div>';
+    app.innerHTML=h;
+    var se=document.getElementById('sec'); if(se) se.onchange=function(){var era=st.otro;leer();if(st.otro!==era){if(st.otro)st.sector='';pintar();var i=document.getElementById('secOtro');if(i)i.focus();}};
+    Array.prototype.forEach.call(app.querySelectorAll('.tipo'),function(b){b.onclick=function(){leer();if(b.getAttribute('data-e'))st.emp=b.getAttribute('data-e');else if(b.getAttribute('data-s'))st.sexo=b.getAttribute('data-s');else st.tipo=b.getAttribute('data-t');pintar();};});
+    document.getElementById('bOk').onclick=continuar;
+  }
+  function continuar(){
+    leer();
+    var err=document.getElementById('err'), up=function(x){return String(x||'').trim().replace(/\s+/g,' ').toUpperCase();};
+    var falla=function(t){err.textContent=t;err.style.display='block';};
+    err.style.display='none';
+    if(!st.emp) return falla('Elige tu empresa.');
+    if(!st.tipo) return falla('Elige si eres obrero o empleado.');
+    if(!st.sexo) return falla('Indica si eres hombre o mujer.');
+    if(st.tipo==='obrero'){
+      var ruta=up(st.ruta), cod=up(st.cod).replace(/\s+/g,'');
+      st.sector=String(st.sector||'').trim().replace(/\s+/g,' ').slice(0,60);if(st.otro)st.sector=st.sector.toLowerCase().replace(/(^|\s)\S/g,function(c){return c.toUpperCase();});
+      if(!st.sector) return falla(st.otro?'Escribe tu sector o fundo.':'Elige tu sector o fundo.');
+      if(!ruta) return falla('Escribe tu ruta.');
+      if(!cod) return falla('Escribe el código de tu ruta.');
+      progBorrar(); W={emp:st.emp,tipo:'obrero',sector:st.sector,ruta:ruta.slice(0,60),cod:cod.slice(0,30),sexo:st.sexo};
+    }else{
+      var area=up(st.area);
+      if(!area) return falla('Escribe tu área.');
+      st.sector=String(st.sector||'').trim().replace(/\s+/g,' ').slice(0,60);if(st.otro)st.sector=st.sector.toLowerCase().replace(/(^|\s)\S/g,function(c){return c.toUpperCase();});
+      if(!st.sector) return falla(st.otro?'Escribe el sector o zona donde estás trabajando.':'Elige el sector o zona donde estás trabajando.');
+      progBorrar(); W={emp:st.emp,tipo:'empleado',sector:st.sector,ruta:area.slice(0,60),cod:'',sexo:st.sexo};
+    }
+    ls('eti_qr_ult',JSON.stringify(W));
+    idx=0;R={};progGuardar();pregunta();window.scrollTo(0,0);
+  }
+  pintar();
+}
+/* 4) Preguntas: una por pantalla */
+/* _CONTINUAR_V1 (07-oct-2026): el avance se guarda en el celular; si se cierra o se va la señal, al volver a escanear continúa donde se quedó */
+var PROG_K=function(){return 'eti_qr_prog_'+SID+'_'+(S&&S.bancoVersion||0);};
+function progGuardar(){if(PREVIA)return;try{localStorage.setItem(PROG_K(),JSON.stringify({R:R,idx:idx,W:W,ORD:ORD,SEED:SEED,t:Date.now()}));}catch(e){}}
+function progLeer(){try{var x=JSON.parse(localStorage.getItem(PROG_K())||'null');if(x&&Date.now()-x.t<12*3600e3&&x.R&&Object.keys(x.R).length)return x;}catch(e){}return null;}
+function progBorrar(){try{localStorage.removeItem(PROG_K());}catch(e){}}
+function pregunta(){
+  var it=P[idx], p=it.p, multi=p.tipo==='multiple', sel=R[p.n]||[];
+  if(!ORD[p.n]) ORD[p.n]=mezclar(p.ops.length,SEED+p.n*31);
+  var hechas=Object.keys(R).filter(function(k){return R[k]&&R[k].length;}).length;
+  app.innerHTML='<div class="card"><div class="prog"><span>Pregunta '+(idx+1)+' de '+P.length+'</span><span>'+hechas+' respondida'+(hechas===1?'':'s')+'</span></div>'+
+   '<div class="track"><i style="width:'+(hechas/P.length*100)+'%"></i></div><span class="tema">Tema '+((S.banco||[]).indexOf(it.sec)+1)+' de '+(S.banco||[]).length+' · '+esc(it.sec.nom)+'</span><h2>'+esc(p.t)+'</h2>'+
+   (multi?'<div class="hint">✔ Puedes marcar varias respuestas</div>':'')+
+   ORD[p.n].map(function(i){var on=sel.indexOf(i)>=0;return '<button class="op'+(multi?' multi':'')+(on?' sel':'')+'" data-i="'+i+'"><span class="mk">'+(on?'✓':'')+'</span><span>'+esc(p.ops[i])+'</span></button>';}).join('')+''+
+   '<button class="btn seguir" id="bSeguir"'+(sel.length?'':' disabled')+'>'+(idx===P.length-1?'Revisar y enviar →':'Seguir →')+'</button>'+
+   (sel.length?'':'<div class="nota center" style="margin-top:8px">Marca una respuesta para poder seguir.</div>')+'</div>';
+  Array.prototype.forEach.call(app.querySelectorAll('.op'),function(b){b.onclick=function(){
+    var i=+b.getAttribute('data-i'), a=(R[p.n]||[]).slice();
+    if(multi){var k=a.indexOf(i);if(k>=0)a.splice(k,1);else a.push(i);}else a=[i];
+    R[p.n]=a; try{if(navigator.vibrate)navigator.vibrate(12);}catch(e){} progGuardar(); pregunta();
+    /* _BOTON_SEGUIR_V1 (06-oct-2026): ya no pasa sola; el trabajador ve su respuesta marcada y toca "Seguir" */
+    var bs=document.getElementById('bSeguir'); if(bs) setTimeout(function(){try{bs.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}},60);
+  };});
+  barra(true);
+  bPrev.textContent=idx===0?(W.tipo==='empleado'?'← Mi área':'← Mi ruta'):'← Atrás';
+  bPrev.onclick=function(){if(idx===0)ubicacion();else{idx--;pregunta();}window.scrollTo(0,0);};
+  bNext.disabled=!(R[p.n]&&R[p.n].length);
+  bNext.textContent=idx===P.length-1?'Revisar y enviar →':'Siguiente →';
+  bNext.onclick=function(){if(idx<P.length-1){idx++;pregunta();}else revisar();window.scrollTo(0,0);};
+  var bS=document.getElementById('bSeguir'); if(bS) bS.onclick=function(){if(!(R[p.n]&&R[p.n].length))return;bNext.onclick();};
+}
+/* 5) Revisión */
+function revisar(){
+  var falt=P.filter(function(x){return !(R[x.p.n]&&R[x.p.n].length);});
+  app.innerHTML='<div class="card"><h2>Revisa antes de enviar</h2>'+(falt.length?'<div class="anon" style="background:#FDECEE;color:#9B0D22;margin:0 0 10px">⚠️ <span><b>Tu evaluación aún NO se ha enviado.</b> Te faltan <b>'+falt.length+'</b> pregunta(s); si cierras ahora no quedará registrada.</span></div>':'')+'<p>'+(falt.length?'Toca los números en rojo para responder las que faltan.':'¡Respondiste todas las preguntas! 🎉 Ya puedes enviar tu evaluación.')+'</p>'+
+   '<div class="resumen">'+P.map(function(x,i){var ok=R[x.p.n]&&R[x.p.n].length;return '<i class="'+(ok?'':'no')+'" data-i="'+i+'">'+(i+1)+'</i>';}).join('')+'</div>'+
+   '<p style="font-size:13px">Una vez enviada no podrás modificarla.</p><div class="err" id="err"></div></div>';
+  Array.prototype.forEach.call(app.querySelectorAll('.resumen i'),function(e){e.onclick=function(){idx=+e.getAttribute('data-i');pregunta();window.scrollTo(0,0);};});
+  barra(true);
+  bPrev.textContent='← Volver';bPrev.onclick=function(){idx=P.length-1;pregunta();};
+  bNext.disabled=!!falt.length;bNext.textContent='Enviar evaluación ✓';bNext.onclick=enviar;
+  if(PREVIA){bNext.disabled=false;bNext.textContent='Terminar vista previa';bNext.onclick=function(){mensaje('👁','Fin de la vista previa','Así verán la evaluación los trabajadores. No se guardó ninguna respuesta.');};}
+}
+/* 6) Calificación automática y envío */
+function calificar(){
+  var tareas=P.map(function(x){
+    var p=x.p;return Promise.all(p.ops.map(function(_,i){return sha(SID+'|'+p.n+'|'+i+'|'+SAL);})).then(function(hs){
+      var corr=[];hs.forEach(function(h,i){if((p.k||[]).indexOf(h)>=0)corr.push(i);});
+      var sel=R[p.n]||[], pts=0;
+      if(p.tipo==='multiple'){var a=sel.filter(function(i){return corr.indexOf(i)>=0;}).length,b=sel.length-a;pts=corr.length?Math.max(0,(a-b)/corr.length)*p.max:0;}
+      else pts=(sel.length===1&&corr.indexOf(sel[0])>=0)?p.max:0;
+      return {n:p.n,sec:x.sec.id,pts:Math.round(pts*100)/100};
+    });
+  });
+  return Promise.all(tareas).then(function(rs){
+    var ptsN={};rs.forEach(function(r){ptsN[r.n]=r.pts;});
+    var secs=(S.banco||[]).map(function(sec){var s=rs.filter(function(r){return r.sec===sec.id;}).reduce(function(a,r){return a+r.pts;},0);
+      return {id:sec.id,nom:sec.nom,peso:sec.peso,max:sec.maxSec,pts:Math.round(s*100)/100,pct:sec.maxSec?s/sec.maxSec:0};});
+    var resultado=secs.reduce(function(a,s){return a+s.pct*s.peso;},0);
+    return {ptsN:ptsN,secs:secs,resultado:Math.round(resultado*10000)/10000};
+  });
+}
+/* _ATRIBUCION_V1 (15-oct-2026): la evaluación se registra a nombre del supervisor PROGRAMADO para ese sector y fecha
+   (programaciones_eval con sector + fechas). Si no hay programación o no se pudo leer, queda a nombre del dueño del QR.
+   Siempre se guarda quién la aplicó (supQR / aplicadoPor). No bloquea el envío. */
+var ATR={sups:[],progs:[]};
+function normTxt(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
+function cargarAtribucion(){
+  if(PREVIA) return;
+  /* _QR_SIN_FIREBASE_V1 (21-nov-2026): la atribucion se lee de Supabase; Firebase solo si Supabase no responde y aun existe */
+  var fsSups=function(e){console.warn('atribucion sups (Supabase)',e&&e.message);if(!db)return;
+    return db.collection('config_eti').doc('atribucion').get().then(function(d){ATR.sups=d.exists?(d.data().sups||[]):[];}).catch(function(e2){console.warn('atribucion sups',e2&&e2.message);});};
+  var fsProgs=function(e){console.warn('atribucion progs (Supabase)',e&&e.message);if(!db)return;
+    return db.collection('programaciones_eval').where('fechas','array-contains',FECHA).get().then(function(q){ATR.progs=q.docs.map(function(d){return d.data();});}).catch(function(e2){console.warn('atribucion progs',e2&&e2.message);});};
+  sbPost('doc',{col:'config_eti',id:'atribucion'},7000).then(function(j){ATR.sups=(j.existe&&j.datos&&j.datos.sups)||[];},fsSups);
+  sbPost('consultar',{col:'programaciones_eval',filtros:[['fechas','array-contains',FECHA]]},7000).then(function(j){ATR.progs=(j.docs||[]).map(function(d){return d.datos||{};});},fsProgs);
+}
+function atribuir(){
+  var sec=normTxt(W.sector); if(!sec||!ATR.progs.length) return null;
+  var p=ATR.progs.filter(function(x){return x.sector&&normTxt(x.sector)===sec&&x.estado!=='ejecutada';});
+  if(!p.length) return null;
+  var nom=p[0].sup||'', u=null; for(var i=0;i<ATR.sups.length;i++){if(normTxt(ATR.sups[i].nom)===normTxt(nom)){u=ATR.sups[i];break;}}
+  /* _COBERTURAS_ETI_V1: si ese día el supervisor programado está ausente (RR.LL.), la evaluación va a su reemplazo */
+  try{var c=window.ETICob&&(ETICob.deTitular((u&&u.user)||'',FECHA)||ETICob.deTitular(nom,FECHA));
+    if(c){var r2=null;for(var j=0;j<ATR.sups.length;j++){var x=ATR.sups[j];if((x.user&&x.user===c.reemplazo)||ETICob.mismo(x.nom,c.reemplazo_nombre)){r2=x;break;}}
+      return {user:(r2&&r2.user)||c.reemplazo, nom:(r2&&r2.nom)||c.reemplazo_nombre||c.reemplazo, cob:c};}}catch(e){}
+  return u&&u.user?{user:u.user,nom:u.nom}:null;
+}
+/* _ENVIO_SEGURO_V1 (03-oct-2026)
+   - La respuesta se guarda primero en el celular (localStorage) y recién luego se envía.
+   - Firebase es la fuente principal (de ahí se consolida al cerrar la sesión); Azure es la copia.
+   - Reintentos automáticos con espera creciente, al recuperar señal y la próxima vez que se abra la página.
+   - Mismo id en todos los reintentos: nunca se duplica. El trabajador nunca ve puntajes ni %. */
+var PEND_K='eti_qr_pend', PACK=null, autoT=null;
+function espera(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function pendLeer(){try{return JSON.parse(ls(PEND_K)||'{}')||{};}catch(e){return {};}}
+function pendPoner(p){var m=pendLeer();m[p.id]=p;ls(PEND_K,JSON.stringify(m));}
+function pendQuitar(id){var m=pendLeer();delete m[id];ls(PEND_K,JSON.stringify(m));}
+function subirFS(p,intentos){
+  var ref=db.collection(COL_RESP).doc(p.id);
+  var go=function(n){
+    return Promise.race([ref.set(p.doc),espera(15000).then(function(){throw new Error('timeout');})])
+      .then(function(){return true;},function(e){console.warn('Firebase intento '+n,e&&e.message);
+        if(n<intentos) return espera(1500*n).then(function(){return go(n+1);}); return false;});
+  };
+  return go(1);
+}
+function subirAZ(p,intentos){
+  var go=function(n){
+    return fetch(AZ_ETI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({registros:[p.reg]}),keepalive:true})
+      .then(function(r){if(!r.ok)throw new Error('Azure '+r.status);return r.json().catch(function(){return {};});})
+      .then(function(j){if(j&&j.success===false)throw new Error(j.error||'Azure rechazó');return true;})
+      .catch(function(e){console.warn('Azure intento '+n,e&&e.message);if(n<intentos)return espera(2000*n).then(function(){return go(n+1);});return false;});
+  };
+  return go(1);
+}
+/* _QR_ENVIO_SUPABASE_V1 (21-nov-2026): Supabase es el destino PRINCIPAL del envio; Firebase queda de RESPALDO y Azure/etieval como copia.
+   "Enviada" = la confirma Supabase (o Firebase si Supabase no responde). Mismo id en todos los reintentos: el servidor ignora un id
+   que ya existe, asi que nunca se duplica. Volver al envio anterior (Firebase manda): localStorage.eti_qr_envio='firebase' */
+var SB_MANDA=ls('eti_qr_envio')!=='firebase';
+function sbEscribir(ops){
+  return fetch(API_ETI+'escribir'+REG_ETI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ops:ops}),cache:'no-store'})
+    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok||!j||j.success!==true)throw new Error((j&&j.error)||('Supabase '+r.status));return j;});});
+}
+function subirSB(p,intentos){
+  var go=function(n){
+    return sbEscribir([{col:COL_RESP,id:p.id,op:'set',datos:p.doc,merge:false,origen:'qr'}]).then(function(){return true;},function(e){
+      console.warn('Supabase intento '+n,e&&e.message);if(n<intentos)return espera(1500*n).then(function(){return go(n+1);});return false;});
+  };
+  return go(1);
+}
+function principal(p){return !!(p&&(p.sb||p.fs));}
+/* _QR_FIREBASE_OPCIONAL_V1 (27-nov-2026): con Supabase como destino principal, una respuesta esta COMPLETA cuando la tienen
+   Supabase y la copia de evaluaciones; Firebase es una copia opcional que ya no la deja "pendiente" en el celular.
+   (Con localStorage.eti_qr_envio='firebase' todo sigue como antes: Firebase manda.) */
+function completo(p){return !!(p&&p.az&&(SB_MANDA?p.sb:(p.fs||!db)));}
+function idNuevo(){var A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',s='',b;
+  try{b=new Uint8Array(40);crypto.getRandomValues(b);for(var i=0;i<40&&s.length<20;i++){if(b[i]<248)s+=A.charAt(b[i]%62);}}catch(e){s='';}
+  while(s.length<20)s+=A.charAt(Math.floor(Math.random()*62));return s;}
+function despachar(p,iFs,iAz){
+  var t=[];
+  /* _TRAFICO_V1: marca en Firebase que Azure ya lo tiene (el panel de tráfico lo muestra con ☁ ✓) */
+  var marcaFs=function(){
+    if(p.fs&&p.az&&!p.azMarcado&&db) return db.collection(COL_RESP).doc(p.id).set({azOk:true,azEn:new Date().toISOString()},{merge:true})
+      .then(function(){p.azMarcado=true;},function(e){console.warn('marca azOk',e&&e.message);p.azMarcado=true;});
+  };
+  /* _QR_FIREBASE_OPCIONAL_V1: con Supabase mandando, Firebase se intenta UNA vez y en segundo plano; solo se espera su
+     respuesta si Supabase no confirmo (ahi Firebase es el respaldo). Asi un Firebase lento o cerrado no demora al trabajador. */
+  var pFs=(!p.fs&&db)?subirFS(p,SB_MANDA?1:(iFs||4)).then(function(ok){if(ok)p.fs=true;}):null;
+  if(SB_MANDA){
+    var pSb=p.sb?Promise.resolve():subirSB(p,iFs||4).then(function(ok){if(ok)p.sb=true;});   /* _QR_ENVIO_SUPABASE_V1 */
+    t.push(pSb.then(function(){if(!p.sb&&pFs)return pFs;}));
+  } else if(pFs) t.push(pFs);
+  if(!p.az) t.push(subirAZ(p,iAz||4).then(function(ok){if(ok)p.az=true;}));
+  var todo=Promise.all(t);
+  if(SB_MANDA&&pFs) pFs.then(function(){return todo;}).then(marcaFs).then(null,function(){});   /* la copia llego despues: se marca cuando llegue */
+  return todo.then(marcaFs).then(function(){   /* _QR_ENVIO_SUPABASE_V1: la marca azOk tambien directo en Supabase (no depende de Firebase) */
+    if(SB_MANDA&&p.sb&&p.az&&!p.sbMarcado) return sbEscribir([{col:COL_RESP,id:p.id,op:'update',datos:{azOk:true,azEn:new Date().toISOString()},origen:'qr'}])
+      .then(function(){p.sbMarcado=true;},function(e){console.warn('marca azOk Supabase',e&&e.message);});
+  }).then(function(){if(completo(p))pendQuitar(p.id);else pendPoner(p);return p;});
+}
+function reenviarPendientes(){
+  var m=pendLeer(), lim=Date.now()-10*864e5;
+  Object.keys(m).forEach(function(id){var p=m[id];
+    if(!p||!p.doc||(p.t||0)<lim){pendQuitar(id);return;}
+    if(PACK&&PACK.id===id) return;
+    despachar(p,2,1);});
+}
+function enviar(){
+  if(PREVIA) return;
+  clearTimeout(autoT);
+  bNext.disabled=true;bPrev.disabled=true;bNext.textContent='Enviando…';
+  var er=document.getElementById('err');if(er)er.style.display='none';
+  var prep=PACK?Promise.resolve(PACK):calificar().then(function(c){
+    if(!W.docId) W.docId=idNuevo();   /* _QR_SIN_FIREBASE_V1 */   /* mismo id en reintentos: no duplica */
+    var userQR=S.asignado||S.usuario||'', at=atribuir(), supF=S.sup, userF=userQR, extra={};
+    if(at&&at.user&&at.user!==userQR){supF=at.nom;userF=at.user;extra={supQR:S.sup,aplicadoPor:userQR,atribucion:'programacion'};}
+    /* _COBERTURAS_ETI_V1: deja constancia de a quién reemplaza (por programación o porque el dueño del QR está cubriendo) */
+    try{var cob=(at&&at.cob)||(window.ETICob&&(ETICob.deReemplazo(userF,FECHA)||ETICob.deReemplazo(supF,FECHA)));
+      if(cob) extra.cobertura={titular:cob.titular,titular_nombre:cob.titular_nombre,tipo:cob.tipo,desde:cob.desde,hasta:cob.hasta||'',id:cob.id||''};}catch(e){}
+    var doc={sesion:SID,anonima:true,emp:W.emp||S.emp,sup:supF,sector:W.sector,tipo:W.tipo||S.tipo,ruta:W.ruta,cod:W.cod,sexo:W.sexo||'',fecha:FECHA,
+      usuarioSup:userF,resp:R,pts:c.ptsN,secs:c.secs,resultado:c.resultado,estado:c.resultado>=0.7?'APROBADO':'REFUERZO',
+      bancoVersion:S.bancoVersion||0,creadoEn:new Date().toISOString(),ts:Date.now()};
+    for(var ek in extra) doc[ek]=extra[ek];
+    var reg={id:W.docId,modalidad:'QR',sesion_id:SID,fecha:FECHA,empresa:W.emp||S.emp,supervisor:supF,usuario:userF,sector:W.sector,tipo:W.tipo||S.tipo,
+      ruta:W.ruta,codigo:W.cod,evaluados:1,resultado:c.resultado,banco_version:S.bancoVersion||0,
+      secciones:c.secs.map(function(x){return {id:x.id,nom:x.nom,peso:x.peso,pct:x.pct};})};
+    PACK={id:W.docId,doc:doc,reg:reg,fs:false,az:false,t:Date.now()};
+    pendPoner(PACK);   /* respaldo en el celular ANTES de enviar */
+    return PACK;
+  });
+  prep.then(function(p){return despachar(p);}).then(function(p){
+    if(p.sb||p.fs||p.az){fin();return;}   /* _QR_ENVIO_SUPABASE_V1 */   /* lo que falte (Firebase o Azure) se sigue reintentando en segundo plano */
+    throw new Error('sin envio');
+  }).catch(function(e){
+    console.error(e);bNext.disabled=false;bPrev.disabled=false;bNext.textContent='Reintentar envío ↻';
+    var er=document.getElementById('err');if(er){er.textContent='Sin señal por ahora. Tus respuestas están guardadas en tu celular y se reintentará solo en unos segundos. No cierres esta página.';er.style.display='block';}
+    autoT=setTimeout(enviar,10000);
+  });
+}
+window.addEventListener('online',function(){if(PACK&&!principal(PACK)){if(W.enviado)despachar(PACK).then(function(p){if(principal(p))cierre();});else enviar();}else reenviarPendientes();});
+/* 7) Fin: mensaje y salida del sitio */
+function fin(){
+  W.enviado=true; progBorrar();
+  barra(false);
+  if(PACK&&!completo(PACK)){   /* _QR_ENVIO_SUPABASE_V1 */   /* esperamos que Firebase Y Azure confirmen antes de cerrar (Azure: máx. ~25 s; luego lo reenvía el panel) */
+    app.innerHTML='<div class="card center"><div class="ok-anim"><svg viewBox="0 0 24 24" fill="none" stroke="#007A3D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>'+
+     '<h1>Evaluación recibida</h1><p style="font-size:17px;color:var(--text)"><b>¡Gracias por participar!</b></p>'+resultadoHTML()+'<p id="cuenta">Terminando de guardar… espera unos segundos antes de cerrar.</p></div>';
+    var t0=Date.now();
+    var listo=function(){return principal(PACK)&&(completo(PACK)||Date.now()-t0>25000);};   /* _QR_ENVIO_SUPABASE_V1 */
+    var loop=function(){if(listo()){cierre();return;}despachar(PACK,2,2).then(function(){setTimeout(loop,listo()?0:6000);});};
+    setTimeout(loop,1500);
+    return;
+  }
+  cierre();
+}
+/* _MENSAJES_V1 (15-oct-2026): al terminar, el trabajador ve su estado (sin porcentaje): aprobado o necesita reforzamiento */
+function resultadoHTML(){
+  var ok=PACK&&PACK.doc&&PACK.doc.estado==='APROBADO';
+  return ok?'<div class="anon" style="background:#E6F7EE;color:#0B5E33;margin-top:12px;font-size:16px">🏆 <span><b>¡Excelente! APROBADO.</b> Demuestras que conoces las buenas prácticas sociales y laborales. ¡Sigue así!</span></div>'
+           :'<div class="anon" style="background:#FFF6E0;color:#7A4B00;margin-top:12px;font-size:16px">📘 <span><b>Lo siento, estamos en un nivel bajo: necesitas reforzamiento.</b> Tu supervisor coordinará una capacitación para reforzar estos temas. ¡Tú puedes!</span></div>';
+}
+var _cerrando=false;
+function cierre(){
+  if(_cerrando) return; _cerrando=true;
+  var t=12;   /* _MENSAJES_V1: más tiempo para leer el resultado */
+  app.innerHTML='<div class="card center"><div class="ok-anim"><svg viewBox="0 0 24 24" fill="none" stroke="#007A3D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>'+
+   '<h1>Evaluación enviada</h1><p style="font-size:17px;color:var(--text)"><b>¡Gracias por participar!</b></p><p>Tus respuestas fueron registradas correctamente.</p>'+resultadoHTML()+
+   '<p style="font-size:13px" id="cuenta">Esta página se cerrará en '+t+' segundos…</p></div>';
+  try{history.replaceState(null,'','evaluar.html');}catch(e){}
+  var iv=setInterval(function(){t--;var c=document.getElementById('cuenta');if(c)c.textContent='Esta página se cerrará en '+t+' segundos…';
+    if(t<=0){clearInterval(iv);salir();}},1000);
+}
+function salir(){
+  R={};W={tipo:'',sector:'',ruta:'',cod:''};
+  try{window.open('','_self');window.close();}catch(e){}
+  setTimeout(function(){
+    app.innerHTML='<div class="card center"><div class="big">👋</div><h1>¡Hasta pronto!</h1><p>Ya puedes cerrar esta pestaña.</p></div>';
+    try{location.replace('about:blank');}catch(e){}
+  },400);
+}
+window.addEventListener('beforeunload',function(e){if((P.length&&Object.keys(R).length&&!W.enviado)||(PACK&&!principal(PACK))){e.preventDefault();e.returnValue='';}});
+iniciar();
+})();
+</script>
+</body>
+</html>

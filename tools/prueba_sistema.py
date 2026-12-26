@@ -3279,7 +3279,7 @@ with sync_playwright() as pw:
             ok('Mensajes: con una pregunta abierta, un segundo clic no abre otra (como el navegador) y al cerrarla se puede volver a preguntar', r == {'r1': True, 'r2': False, 'n': 1, 'n3': 1, 'r3': False}, json.dumps(r))
             nat = []   # _MENSAJES_RL_V1 tanda 3: en todo el sistema ya no quedan ventanas del navegador (salvo modal-system/mensajes-rl, que son el respaldo, y el archivo 86 que no se carga)
             for fp in sorted((RAIZ / 'frontend').rglob('*')):
-                if fp.suffix not in ('.js', '.html') or '/lib/' in str(fp) or fp.name in ('modal-system.js', 'mensajes-rl.js', '86-auto-actualizar-v1.js'): continue
+                if fp.suffix not in ('.js', '.html') or '/lib/' in str(fp) or 'eti' in fp.relative_to(RAIZ / 'frontend').parts[:1] or fp.name in ('modal-system.js', 'mensajes-rl.js', '86-auto-actualizar-v1.js'): continue   # frontend/eti: copia de ETI (fase 1); sus ventanas se cambian en la fase 3
                 for nl, ln in enumerate(fp.read_text(encoding='utf-8', errors='ignore').split('\n'), 1):
                     t = ln.strip()
                     if t.startswith(('/*', '*', '//', '<!--')): continue
@@ -3408,6 +3408,30 @@ with sync_playwright() as pw:
     ok('Clave 90 dias y menu sin errores de JavaScript', not errores, '; '.join(errores[:3]))
     pag.close()
     nav.close()
+
+# ───────── _ETI_UNIDO_V1 (26-dic-2026), fase 1: copia de Capacitaciones ETI y Evaluaciones ETI dentro del Sistema RR.LL. ─────────
+# (las direcciones de uso siguen siendo las de siempre; esta copia aun no la abre nadie)
+ETI_DIR = RAIZ / 'frontend' / 'eti'
+_src = sorted((ETI_DIR / 'capacitaciones' / 'src').glob('*.js'))
+_gen = "// GENERADO por construir-script.ps1 — NO EDITAR AQUI: editar src\\NN-*.js y volver a construir (_ETI_SRC_V1)\n"
+for _f in _src:
+    _t = _f.read_text(encoding='utf-8')
+    _gen += '// ═══════════ src/' + _f.name + ' ═══════════\n' + (_t if _t.endswith('\n') else _t + '\n')
+ok('ETI (fase 1): Capacitaciones trae src/ y script.js armado igual que construir-script.ps1 (no hay diferencia entre las partes y el archivo)',
+   len(_src) >= 14 and (ETI_DIR / 'capacitaciones' / 'script.js').read_text(encoding='utf-8') == _gen, str(len(_src)) + ' partes')
+_faltan = []
+for _app, _pags in (('capacitaciones', ['index.html']), ('evaluaciones', ['index.html', 'evaluar.html', 'encuesta.html'])):
+    for _pg in _pags:
+        _h = (ETI_DIR / _app / _pg).read_text(encoding='utf-8')
+        for _ref in re.findall(r'(?:src|href)="(?!https?:|//|#|data:|mailto:|javascript:|/)([^"?#]+)', _h):
+            if _ref.endswith(('.js', '.css', '.png', '.jpg', '.svg', '.docx', '.ico', '.json', '.html')) and not (ETI_DIR / _app / _ref).is_file():
+                _faltan.append(_app + '/' + _pg + ' -> ' + _ref)
+ok('ETI (fase 1): todas las paginas copiadas (Capacitaciones, Evaluaciones, evaluar y encuesta) encuentran sus scripts, estilos y librerias locales', not _faltan, '; '.join(_faltan[:8]))
+_abs = []
+for _fp in ETI_DIR.rglob('*'):
+    if _fp.suffix in ('.js', '.html') and '/lib/' not in str(_fp):
+        for _m in re.findall(r"""["'](/(?:sistema-eti|eti-evaluacion-verfrut)/[^"']*)""", _fp.read_text(encoding='utf-8', errors='ignore')): _abs.append(_fp.name + ': ' + _m)
+ok('ETI (fase 1): la copia no apunta con rutas fijas a /sistema-eti/ ni a /eti-evaluacion-verfrut/ (funciona en su carpeta nueva)', not _abs, '; '.join(_abs[:6]))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
