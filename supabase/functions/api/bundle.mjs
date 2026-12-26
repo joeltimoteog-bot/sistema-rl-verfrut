@@ -11990,7 +11990,23 @@ var require_sede = __commonJS({
       return esOlmos(f, await olmos(pool), null) === (m === "OLMOS");
     }
     var MSG_OTRA_SEDE = "Este registro pertenece a otra sede. No se puede modificar desde tu usuario.";
-    module.exports = { modoArea, condBienestar, esBienestar, colsConArea, permiteAtencion, MSG_OTRA_SEDE, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => {
+    /* _AT_AREA_EDICION_V1 (25-dic-2026, decision de Joel): una atencion de RR.LL. solo la cambia o elimina alguien de RR.LL., y una de
+       Bienestar alguien de Bienestar (misma regla que decide que atenciones salen en su lista). jtimoteo y quien ve ambas areas: sin cambios.
+       Devuelve null si se permite, o la respuesta 403 lista para enviar. Apagar: secreto AT_AREA_EDICION=off. */
+    var MSG_OTRA_AREA = "Esta atenci\xF3n es de otra \xE1rea. Puedes verla, pero solo la puede modificar su propia \xE1rea.";
+    async function bloqueoArea(pool, authUser, id) {
+      try {
+        if (String(process.env.AT_AREA_EDICION || "").toLowerCase() === "off") return null;
+        const ma = await modoArea(pool, authUser);
+        if (ma === "TODO") return null;
+        const r = await pool.request().input("arid", Number(id) || 0).query("SELECT usuario_sistema, supervisor FROM dbo.Atenciones WHERE id = @arid");
+        const f = (r.recordset || [])[0];
+        if (!f) return null;
+        if (esBienestar(f, await olmos(pool), null) === (ma === "BIENESTAR")) return null;
+        return { status: 403, body: { success: false, otra_area: true, error: MSG_OTRA_AREA } };
+      } catch (e) { return null; }
+    }
+    module.exports = { modoArea, condBienestar, esBienestar, colsConArea, permiteAtencion, MSG_OTRA_SEDE, bloqueoArea, MSG_OTRA_AREA, modo, modoReal, conVista, vistaPedida, olmos, condOlmos, filtroSQL, esOlmos, filtrarFilas, alcanceDe, FUNDOS_OLMOS, EMPRESAS_OLMOS, ALCANCES, VER_AMBAS, _N: N, _reset: () => {
       _cache = { t: 0, usuarios: [], nombres: [], todos: [] };
     } };
   }
@@ -64140,6 +64156,7 @@ var require_atenciones_editar = __commonJS({
             context.res = { status: 403, body: { success: false, otra_sede: true, error: SDe.MSG_OTRA_SEDE } };
             return;
           }
+          { const bA = await SDe.bloqueoArea(pool, { usuario: t.usuario }, fila.id); if (bA) { context.res = bA; return; } }   /* _AT_AREA_EDICION_V1 */
         }
         const rol = String(t.rol || b.rol || "").trim().toLowerCase();
         const usuario = String(t.usuario).trim();
@@ -64370,6 +64387,7 @@ var require_atenciones_eliminar = __commonJS({
             context.res = { status: 403, body: { success: false, otra_sede: true, error: SDe.MSG_OTRA_SEDE } };
             return;
           }
+          { const bA = await SDe.bloqueoArea(pool, { usuario: t.usuario }, fila.id); if (bA) { context.res = bA; return; } }   /* _AT_AREA_EDICION_V1 */
         }
         const rol = low(t.rol), usuario = String(t.usuario).trim();
         if (rol === "supervisor" && low(fila.usuario_sistema) !== low(usuario) && low(fila.supervisor) !== low(usuario)) {
@@ -65149,6 +65167,7 @@ var require_atenciones_update = __commonJS({
               context.res = { status: 403, body: { success: false, otra_sede: true, error: SDe.MSG_OTRA_SEDE } };
               return;
             }
+            { const bA = await SDe.bloqueoArea(pool2, authUser, id); if (bA) { context.res = bA; return; } }   /* _AT_AREA_EDICION_V1 */
           }
           try {
             await pool2.request().query("IF COL_LENGTH('dbo.Atenciones', 'remitido_a') IS NULL ALTER TABLE dbo.Atenciones ADD remitido_a NVARCHAR(60) NULL, remitido_en DATETIME2(0) NULL, remitido_por NVARCHAR(60) NULL");
@@ -65184,6 +65203,7 @@ var require_atenciones_update = __commonJS({
             context.res = { status: 403, body: { success: false, otra_sede: true, error: SDe.MSG_OTRA_SEDE } };
             return;
           }
+          { const bA = await SDe.bloqueoArea(pool, authUser, id); if (bA) { context.res = bA; return; } }   /* _AT_AREA_EDICION_V1 */
         }
         await AC.asegurar(pool);
         const result = await pool.request().input("id", sql.Int, id).input("estado", sql.NVarChar(30), estado).query(`
