@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta (debe ser el primer script) -->
+<script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1: quien ve las dos sedes consulta aqui la sede que eligio -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reportes de Bienestar Social | Sistema RL</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/sistema-rl-verfrut/frontend/images/favicon-32.png">
+<meta name="theme-color" content="#0a2463">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<!-- _BS_REPORTE_V1 (25-dic-2026, decision de Joel): Estadisticas generales e Informe para presentar del area de Bienestar Social.
+     Solo lo de Bienestar: el servidor (bs-reporte/datos) decide quien entra y que cifras salen. Aqui solo se muestran. -->
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;font-family:Barlow,system-ui,sans-serif;background:#f1f5f9;color:#0f172a}
+.top{background:#0a2463;color:#fff;padding:14px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.top a{color:#bfdbfe;text-decoration:none;font-weight:600}
+.top h1{margin:0;font-size:20px;flex:1}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.ctl label{display:flex;flex-direction:column;font-size:12px;color:#475569;gap:3px}
+.ctl input{font:inherit;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px}
+.btn{font:inherit;font-weight:700;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;background:#0f766e;color:#fff;min-height:40px}
+.btn.sec{background:#fff;color:#0f172a;border:1px solid #cbd5e1}
+.tabs{display:flex;gap:6px;margin-left:auto}
+.tab{font:inherit;font-weight:700;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:9px 14px;cursor:pointer;min-height:40px}
+.tab.on{background:#0a2463;color:#fff;border-color:#0a2463}
+.msg{padding:12px 14px;border-radius:10px;margin-bottom:12px;font-size:15px}
+.msg.info{background:#ecfeff;border:1px solid #a5f3fc;color:#155e75}
+.msg.err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.sec-t{font-size:13px;font-weight:800;letter-spacing:.06em;color:#0f766e;margin:16px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px}
+.card .l{font-size:13px;color:#475569}.card .v{font-size:28px;font-weight:800;margin-top:2px}.card .s{font-size:12px;color:#64748b}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}
+.bar{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.bar span{width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar i{flex:1;height:10px;background:#e2e8f0;border-radius:5px;position:relative;overflow:hidden}
+.bar i b{position:absolute;left:0;top:0;bottom:0;background:#0f766e;border-radius:5px}
+.bar em{width:48px;text-align:right;font-style:normal;font-weight:700}
+#informe{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:26px 30px}
+#informe h2{margin:0;font-size:26px}
+.inf-h{border-bottom:3px solid #0f766e;padding-bottom:12px;margin-bottom:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.inf-s{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px 24px}
+.inf-s h3{margin:0 0 4px;font-size:16px}.inf-s p{margin:0;font-size:15px;line-height:1.5;color:#334155}
+textarea{width:100%;min-height:90px;font:inherit;font-size:15px;border:1px dashed #94a3b8;border-radius:8px;padding:10px}
+#informe:fullscreen{overflow:auto;padding:40px 60px}
+@media print{.top,.ctl,.no-print,#vStats{display:none!important}body{background:#fff}#informe{border:0;padding:0}.wrap{max-width:none;padding:0}}
+</style>
+</head>
+<body>
+<div class="top">
+  <a href="dashboard.html">← Panel</a>
+  <h1>Reportes de Bienestar Social</h1>
+  <span id="sedeTxt" style="font-size:14px;color:#cbd5e1"></span>
+</div>
+<div class="wrap">
+  <div class="ctl">
+    <label for="fDesde">Desde<input type="date" id="fDesde"></label>
+    <label for="fHasta">Hasta<input type="date" id="fHasta"></label>
+    <button type="button" class="btn" id="bIr">Consultar</button>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab on" id="tStats" role="tab" aria-selected="true">Estadísticas generales</button>
+      <button type="button" class="tab" id="tInf" role="tab" aria-selected="false">Informe para presentar</button>
+    </div>
+  </div>
+  <div id="aviso"></div>
+  <div id="vStats"></div>
+  <div id="vInf" style="display:none">
+    <div class="no-print" style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px">
+      <button type="button" class="btn sec" id="bPdf">Imprimir / PDF</button>
+      <button type="button" class="btn" id="bPres">Presentar</button>
+    </div>
+    <div id="informe"></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var USER = null;
+  try { USER = JSON.parse(sessionStorage.getItem('user') || 'null'); } catch (e) {}
+  if (!USER || !USER.usuario) { location.href = '../../index.html'; return; }
+  var BASE = 'https://rl-fn-verfrut.azurewebsites.net/api';   /* azure-token.js lo dirige a Supabase y pone la sesion */
+  var D = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var n = function (v) { return (Number(v) || 0).toLocaleString('es-PE'); };
+  var soles = function (v) { return 'S/ ' + (Number(v) || 0).toLocaleString('es-PE'); };
+  var dos = function (x) { return (x < 10 ? '0' : '') + x; };
+  var hoy = new Date(), hoyS = hoy.getFullYear() + '-' + dos(hoy.getMonth() + 1) + '-' + dos(hoy.getDate());
+  $('fDesde').value = hoy.getFullYear() + '-01-01'; $('fHasta').value = hoyS;
+  var dmy = function (s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; };
+  function barras(lista, total) {
+    if (!lista || !lista.length) return '<div class="s" style="color:#64748b">Sin registros en el periodo</div>';
+    var max = Math.max.apply(null, lista.map(function (x) { return x.n; })) || 1;
+    return lista.map(function (x) { return '<div class="bar"><span title="' + esc(x.k) + '">' + esc(x.k) + '</span><i><b style="width:' + Math.round(x.n / max * 100) + '%"></b></i><em>' + n(x.n) + '</em></div>'; }).join('');
+  }
+  function card(l, v, s, color) { return '<div class="card"><div class="l">' + esc(l) + '</div><div class="v"' + (color ? ' style="color:' + color + '"' : '') + '>' + v + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
+  function dibujarStats() {
+    var a = D.atenciones || {}, h = '';
+    h += '<div class="sec-t">ATENCIONES DE SU GENTE (BIENESTAR)</div><div class="grid">' +
+      card('Atenciones', n(a.total), 'Piura ' + n(a.porSede && a.porSede.PIURA) + ' · Olmos ' + n(a.porSede && a.porSede.OLMOS)) +
+      card('En proceso', n(a.enProceso), '', '#b45309') + card('Finalizadas', n(a.finalizadas), '', '#15803d') + '</div>';
+    h += '<div class="two"><div class="card"><div style="font-weight:700;margin-bottom:6px">Por tipo de documento</div>' + barras(a.porDocumento) + '</div>' +
+      '<div class="card"><div style="font-weight:700;margin-bottom:6px">Ranking del equipo de Bienestar</div>' + barras(a.porSupervisor) + '</div></div>';
+    if (D.sede_sin_datos) {
+      h += '<div class="msg info" style="margin-top:14px">Los módulos de Bienestar (subsidios, hallazgos, accidentes, hostigamiento, rendiciones) se registran en Piura: para la sede Olmos todavía no hay datos.</div>';
+    } else {
+      var s = D.subsidios || {}, q = D.hallazgos || {}, c = D.accidentes || {}, o = D.hostigamiento || {}, r = D.rendiciones || {};
+      h += '<div class="sec-t">SUBSIDIOS ESSALUD</div><div class="grid">' + card('Registros', n(s.registros)) + card('Días', n(s.dias)) + card('Monto total', soles(s.montoTotal)) + card('Recuperado EsSalud', soles(s.recuperado), '', '#15803d') + '</div>';
+      h += '<div class="two"><div class="card"><div style="font-weight:700;margin-bottom:6px">Subsidios por estado</div>' + barras(s.porEstado) + '</div>' +
+        '<div class="card"><div style="font-weight:700;margin-bottom:6px">Hallazgos por resultado</div>' + barras(q.porResultado) + '</div></div>';
+      h += '<div class="sec-t">HALLAZGOS, ACCIDENTES, HOSTIGAMIENTO Y RENDICIONES</div><div class="grid">' +
+        card('Revisiones de buzón', n(q.revisiones), n(q.quejas) + ' quejas · ' + n(q.sugerencias) + ' sugerencias · ' + n(q.sinHallazgo) + ' sin hallazgo') +
+        card('Hallazgos cerrados', n(q.cerrados), n(q.enSeguimiento) + ' en seguimiento', '#15803d') +
+        card('Accidentes', n(c.total), n(c.activos) + ' activos · ' + n(c.cerrados) + ' cerrados · ' + n(c.diasDescanso) + ' días de descanso') +
+        card('Hostigamiento', n(o.total), n(o.cerrados) + ' cerrados') +
+        card('Rendiciones', n(r.total), n(r.depositadas) + ' depositadas · ' + n(r.pendientes) + ' por depositar · ' + soles(r.montoTotal)) + '</div>';
+    }
+    h += '<div class="msg info" style="margin-top:14px">Solo información del área de Bienestar Social. Nada de RR.LL. (visitas, casos, ETI).</div>';
+    $('vStats').innerHTML = h;
+  }
+  function dibujarInforme() {
+    var a = D.atenciones || {}, s = D.subsidios || {}, q = D.hallazgos || {}, c = D.accidentes || {}, o = D.hostigamiento || {}, r = D.rendiciones || {};
+    var doc = (a.porDocumento || []).slice(0, 3).map(function (x) { return esc(x.k) + ' ' + n(x.n); }).join(', ');
+    var dec = (o.porDecision || []).map(function (x) { return esc(x.k.toLowerCase()) + ' ' + n(x.n); }).join(', ');
+    var sec = function (t, p) { return '<div><h3>' + t + '</h3><p>' + p + '</p></div>'; };
+    var h = '<div class="inf-h"><div><div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:#0f766e">GESTIÓN HUMANA · BIENESTAR SOCIAL</div><h2>Informe de Bienestar Social</h2>' +
+      '<div style="color:#475569">Del ' + dmy(D.periodo.desde) + ' al ' + dmy(D.periodo.hasta) + ' · Sede: ' + esc(D.sede === 'AMBAS' ? 'Piura y Olmos' : D.sede === 'OLMOS' ? 'Olmos' : 'Piura') + '</div></div>' +
+      '<div style="font-size:13px;color:#64748b;text-align:right">Generado por ' + esc(USER.nombre || USER.usuario) + '<br>' + dmy(hoyS) + '</div></div>';
+    h += '<div class="inf-s">';
+    h += sec('1. Atenciones', n(a.total) + ' atenciones de Bienestar (' + n(a.finalizadas) + ' finalizadas, ' + n(a.enProceso) + ' en proceso). Más frecuentes: ' + (doc || 'sin registros') + '.');
+    if (D.sede_sin_datos) {
+      h += sec('2. Módulos de Bienestar', 'Para la sede Olmos todavía no hay registros en los módulos de Bienestar.');
+    } else {
+      h += sec('2. Subsidios EsSalud', n(s.registros) + ' registros, ' + n(s.dias) + ' días. Monto ' + soles(s.montoTotal) + '; recuperado de EsSalud ' + soles(s.recuperado) + '.');
+      h += sec('3. Hallazgos (buzones)', n(q.revisiones) + ' revisiones: ' + n(q.quejas) + ' quejas y ' + n(q.sugerencias) + ' sugerencias. ' + n(q.cerrados) + ' cerrados y ' + n(q.enSeguimiento) + ' en seguimiento.');
+      h += sec('4. Accidentes', n(c.total) + ' casos (' + n(c.activos) + ' activos, ' + n(c.cerrados) + ' cerrados) y ' + n(c.diasDescanso) + ' días de descanso médico.');
+      h += sec('5. Hostigamiento', n(o.total) + ' denuncias, ' + n(o.cerrados) + ' cerradas' + (dec ? ': ' + dec : '') + '.');
+      h += sec('6. Rendiciones', n(r.total) + ' rendiciones por ' + soles(r.montoTotal) + ': ' + n(r.depositadas) + ' depositadas y ' + n(r.pendientes) + ' por depositar.');
+    }
+    h += '</div><div style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px"><label for="infCom" style="font-weight:700">Comentarios del área</label>' +
+      '<textarea id="infCom" placeholder="Escribe aquí tus conclusiones antes de presentar o imprimir (no se guarda)"></textarea></div>';
+    $('informe').innerHTML = h;
+  }
+  function aviso(t, cls) { $('aviso').innerHTML = t ? '<div class="msg ' + (cls || 'info') + '">' + esc(t) + '</div>' : ''; }
+  async function consultar() {
+    var d = $('fDesde').value, h = $('fHasta').value;
+    if (!d || !h || d > h) { aviso('Revisa las fechas: "Desde" no puede ser mayor que "Hasta".', 'err'); return; }
+    $('bIr').disabled = true; aviso('Consultando...');
+    try {
+      var r = await fetch(BASE + '/bs-reporte/datos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desde: d, hasta: h }) });
+      var j = null; try { j = await r.json(); } catch (e) {}
+      if (!r.ok || !j || !j.success) { D = null; $('vStats').innerHTML = ''; $('informe').innerHTML = ''; aviso((j && j.error) || ('No se pudo consultar (error ' + r.status + ').'), 'err'); return; }
+      D = j; aviso('');
+      $('sedeTxt').textContent = 'Sede: ' + (j.sede === 'AMBAS' ? 'Piura y Olmos' : j.sede === 'OLMOS' ? 'Olmos' : 'Piura');
+      dibujarStats(); dibujarInforme();
+    } catch (e) { aviso('No se pudo consultar: revisa tu conexión e intenta de nuevo.', 'err'); }
+    finally { $('bIr').disabled = false; }
+  }
+  function verTab(inf) {
+    $('vStats').style.display = inf ? 'none' : ''; $('vInf').style.display = inf ? '' : 'none';
+    $('tStats').classList.toggle('on', !inf); $('tInf').classList.toggle('on', inf);
+    $('tStats').setAttribute('aria-selected', String(!inf)); $('tInf').setAttribute('aria-selected', String(inf));
+  }
+  $('bIr').onclick = consultar;
+  $('tStats').onclick = function () { verTab(false); };
+  $('tInf').onclick = function () { verTab(true); };
+  $('bPdf').onclick = function () { window.print(); };
+  $('bPres').onclick = function () { var el = $('informe'); if (el.requestFullscreen) el.requestFullscreen().catch(function () {}); };
+  window._rlBsReporte = { consultar: consultar, datos: function () { return D; } };
+  consultar();
+})();
+</script>
+</body>
+</html>

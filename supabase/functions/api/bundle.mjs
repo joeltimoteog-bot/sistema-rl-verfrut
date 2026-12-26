@@ -85965,6 +85965,112 @@ var require_resumen = __commonJS({
   }
 });
 
+// bs-reporte/index.js
+var require_bs_reporte = __commonJS({
+  "bs-reporte/index.js"(exports, module) {
+    /* ═══ _BS_REPORTE_V1 (25-dic-2026, decision de Joel) — REPORTES DE BIENESTAR SOCIAL ═══
+       Para los administradores del area de Bienestar Social: "Estadisticas generales" e "Informe para presentar" con SOLO lo de
+       Bienestar (nada de RR.LL.). Una ruta, solo lectura:  bs-reporte/datos  { desde, hasta }  (aaaa-mm-dd, maximo 1 año)
+       · Quien entra: jtimoteo, o un usuario de rol administrador cuya area es Bienestar Y que tiene la casilla "Estadisticas generales"
+         (navEstadisticas) marcada por Joel en Acceso a Modulos. Cualquier otro: 403.
+       · Atenciones: las registradas por gente de Bienestar (misma regla de area que la lista), de la sede que le toca (Olmos / Piura).
+       · Modulos de Bienestar (rl.bs_*): son de Piura; quien ve solo Olmos los recibe vacios (con sede_sin_datos).
+       · Sin nombres de trabajadores: solo cifras (y los nombres del equipo de supervision en el ranking, como en RR.LL.).
+       Apagar: secreto BS_REPORTE=off (responde 503). */
+    var { getPool, pgDirecto } = require_db();
+    var { exigirAuth } = require_auth();
+    var SD = require_sede();
+    var MAX_DIAS = 366;
+    var MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SETIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+    var U = (v) => String(v == null ? "" : v).trim().toUpperCase();
+    var fechaOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s + "T00:00:00Z")) ? String(s) : null;
+    var r0 = (n) => Math.round(Number(n) || 0);
+    var cuenta = (arr, f) => { const m = {}; arr.forEach((x) => { const k = f(x) || "Sin dato"; m[k] = (m[k] || 0) + 1; }); return Object.keys(m).map((k) => ({ k, n: m[k] })).sort((a, b) => b.n - a.n); };
+    async function puede(pool, authUser) {
+      const u = String(authUser.usuario || "").trim().toLowerCase();
+      if (u === "jtimoteo") return true;
+      if (await SD.modoArea(pool, authUser) !== "BIENESTAR") return false;
+      if (!await require_admin_marcado().esAdmin(pool, u)) return false;
+      const r = await pgDirecto().query("SELECT permitido FROM rl.permisosmodulos WHERE LOWER(usuario) = $1 AND modulo = 'navEstadisticas' LIMIT 1", [u]);
+      const p = r.rows && r.rows[0] ? String(r.rows[0].permitido).toLowerCase() : "";
+      return p === "1" || p === "true";
+    }
+    function mesesDe(desde, hasta) {
+      const out = []; let y = +desde.slice(0, 4), m = +desde.slice(5, 7);
+      const yH = +hasta.slice(0, 4), mH = +hasta.slice(5, 7);
+      while (y < yH || y === yH && m <= mH) { out.push([y, MESES[m - 1]]); m++; if (m > 12) { m = 1; y++; } if (out.length > 13) break; }
+      return out;
+    }
+    async function datos(pool, authUser, desde, hasta) {
+      const pg = pgDirecto(), o = await SD.olmos(pool), modo = await SD.modo(pool, authUser);
+      const hastaX = new Date(Date.parse(hasta + "T00:00:00Z") + 864e5).toISOString().slice(0, 10);
+      /* Atenciones de Bienestar, de la sede que toca */
+      const rA = await pg.query("SELECT estado, detalle_documento, supervisor, usuario_sistema, empresa, fundo FROM rl.atenciones WHERE fecha_atencion >= $1 AND fecha_atencion < $2", [desde, hastaX]);
+      const at = (rA.rows || []).filter((f) => SD.esBienestar(f, o, null) && (modo === "TODO" || (modo === "OLMOS") === SD.esOlmos(f, o, null)));
+      const fin = at.filter((f) => /FINALIZ/.test(U(f.estado))).length;
+      const atenciones = {
+        total: at.length, finalizadas: fin, enProceso: at.length - fin,
+        porDocumento: cuenta(at, (f) => U(f.detalle_documento)).slice(0, 8),
+        porSupervisor: cuenta(at, (f) => U(f.supervisor)).slice(0, 12),
+        porSede: { PIURA: at.filter((f) => !SD.esOlmos(f, o, null)).length, OLMOS: at.filter((f) => SD.esOlmos(f, o, null)).length }
+      };
+      const out = { atenciones };
+      if (modo === "OLMOS") {   /* los modulos de Bienestar (rl.bs_*) son de Piura */
+        out.sede_sin_datos = true;
+        out.subsidios = out.hallazgos = out.accidentes = out.hostigamiento = out.rendiciones = null;
+        return out;
+      }
+      const meses = mesesDe(desde, hasta);
+      const rS = await pg.query("SELECT estado_general, estado, dias, monto_total, recuperado_essalud FROM rl.bs_subsidios WHERE (inicio >= $1 AND inicio < $2) OR (inicio IS NULL AND (anio::int, UPPER(mes::text)) IN (SELECT y::int, UPPER(m) FROM unnest($3::int[], $4::text[]) AS t(y, m)))",
+        [desde, hastaX, meses.map((x) => x[0]), meses.map((x) => x[1])]);
+      const sub = rS.rows || [];
+      const porEst = {}; sub.forEach((x) => { const k = U(x.estado_general || x.estado) || "SIN ESTADO"; porEst[k] = porEst[k] || { k, n: 0, monto: 0 }; porEst[k].n++; porEst[k].monto += Number(x.monto_total) || 0; });
+      out.subsidios = { registros: sub.length, dias: r0(sub.reduce((s, x) => s + (Number(x.dias) || 0), 0)), montoTotal: r0(sub.reduce((s, x) => s + (Number(x.monto_total) || 0), 0)),
+        recuperado: r0(sub.reduce((s, x) => s + (Number(x.recuperado_essalud) || 0), 0)), porEstado: Object.values(porEst).map((x) => ({ k: x.k, n: x.n, monto: r0(x.monto) })).sort((a, b) => b.n - a.n) };
+      const rQ = await pg.query("SELECT clasificacion, resultado, empresa FROM rl.bs_quejas WHERE fecha_recepcion >= $1 AND fecha_recepcion < $2", [desde, hastaX]);
+      const q = rQ.rows || [], conHallazgo = q.filter((x) => /QUEJA|SUGERENCIA/.test(U(x.clasificacion)));
+      out.hallazgos = { revisiones: q.length, quejas: q.filter((x) => /QUEJA/.test(U(x.clasificacion))).length, sugerencias: q.filter((x) => /SUGERENCIA/.test(U(x.clasificacion))).length,
+        sinHallazgo: q.length - conHallazgo.length, cerrados: conHallazgo.filter((x) => /CERRADO/.test(U(x.resultado))).length,
+        enSeguimiento: conHallazgo.filter((x) => !/CERRADO/.test(U(x.resultado))).length,
+        porResultado: cuenta(conHallazgo, (x) => U(x.resultado) || "SIN RESULTADO"), porEmpresa: cuenta(q, (x) => U(x.empresa)) };
+      const rC = await pg.query("SELECT estado_caso, descanso_medico_dias FROM rl.bs_accidentes_casos WHERE dia_accidente >= $1 AND dia_accidente < $2", [desde, hastaX]);
+      const ac = rC.rows || [];
+      out.accidentes = { total: ac.length, activos: ac.filter((x) => /ACTIV/.test(U(x.estado_caso))).length, cerrados: ac.filter((x) => /CERRAD/.test(U(x.estado_caso))).length,
+        diasDescanso: r0(ac.reduce((s, x) => s + (Number(x.descanso_medico_dias) || 0), 0)) };
+      const rH = await pg.query("SELECT decision, status FROM rl.bs_hostigamiento WHERE fecha_denuncia >= $1 AND fecha_denuncia < $2", [desde, hastaX]);
+      const ho = rH.rows || [];
+      out.hostigamiento = { total: ho.length, cerrados: ho.filter((x) => /CERRAD/.test(U(x.status))).length, porDecision: cuenta(ho, (x) => U(x.decision)) };
+      const rR = await pg.query("SELECT estado, monto_total FROM rl.bs_rendiciones WHERE fecha >= $1 AND fecha < $2", [desde, hastaX]);
+      const re = rR.rows || [];
+      out.rendiciones = { total: re.length, depositadas: re.filter((x) => /^DEPOSITADO/.test(U(x.estado))).length, pendientes: re.filter((x) => /NO DEPOSITADO/.test(U(x.estado))).length,
+        montoTotal: r0(re.reduce((s, x) => s + (Number(x.monto_total) || 0), 0)) };
+      return out;
+    }
+    module.exports = async function(context, req) {
+      const accion = context.bindingData && context.bindingData.accion;
+      const authUser = exigirAuth(context, req);
+      if (authUser === null) return;
+      const res = (status, body) => { context.res = { status, headers: { "Cache-Control": "no-store" }, body }; };
+      if (String(process.env.BS_REPORTE || "").toLowerCase() === "off") return res(503, { success: false, error: "Reportes de Bienestar apagados por el administrador" });
+      if (accion !== "datos") return res(404, { success: false, error: "Accion no disponible: " + accion });
+      try {
+        const pool = await getPool();
+        if (!await puede(pool, authUser)) return res(403, { success: false, error: "Este reporte es para los administradores de Bienestar Social con el modulo asignado" });
+        const b = req.body && typeof req.body === "object" ? req.body : {};
+        const desde = fechaOk(b.desde), hasta = fechaOk(b.hasta);
+        if (!desde || !hasta || desde > hasta) return res(400, { success: false, error: "Indica el periodo (desde y hasta, aaaa-mm-dd)" });
+        if ((Date.parse(hasta) - Date.parse(desde)) / 864e5 > MAX_DIAS) return res(400, { success: false, error: "El periodo maximo es de un a\xF1o" });
+        const out = await datos(pool, authUser, desde, hasta);
+        const modo = await SD.modo(pool, authUser);
+        return res(200, Object.assign({ success: true, periodo: { desde, hasta }, sede: modo === "TODO" ? "AMBAS" : modo, area: "BIENESTAR", fuente: "supabase" }, out));
+      } catch (err) {
+        context.log.error("[bs-reporte] " + err.message);
+        return res(500, { success: false, error: "No se pudo armar el reporte de Bienestar. Intenta de nuevo." });
+      }
+    };
+  }
+});
+
 // mod/index.js
 var require_mod = __commonJS({
   "mod/index.js"(exports, module) {
@@ -88824,6 +88930,7 @@ var require_rutas_edge = __commonJS({
       { fn: "prec", ruta: "prec/{accion}", metodos: ["POST", "OPTIONS"], llave: false, h: require_prec() },
       { fn: "respaldo", ruta: "respaldo/{accion}", metodos: ["POST"], llave: true, h: require_respaldo() },
       { fn: "resumen", ruta: "resumen/{accion}", metodos: ["POST"], llave: false, h: require_resumen() },   /* _SEDE_RES_V1 */
+      { fn: "bs-reporte", ruta: "bs-reporte/{accion}", metodos: ["POST"], llave: false, h: require_bs_reporte() },   /* _BS_REPORTE_V1 */
       { fn: "sol-guardar", ruta: "sol/guardar/{accion}", metodos: ["POST"], llave: false, h: require_sol_guardar2() },
       { fn: "sup-guardar", ruta: "sup/{accion}", metodos: ["POST"], llave: false, h: require_sup_guardar2() },
       { fn: "tablas-cv", ruta: "mantenimiento/tablas/{tipo}/{accion}", metodos: ["GET", "POST"], llave: true, h: require_tablas_cv2() },

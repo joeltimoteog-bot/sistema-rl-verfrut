@@ -2660,6 +2660,65 @@ with sync_playwright() as pw:
     ok('Pagina Estadisticas sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
+    # ───────── _BS_REPORTE_V1 (25-dic-2026): Reportes de Bienestar Social (estadisticas generales + informe) ─────────
+    BSD = {'success': True, 'periodo': {'desde': '2026-01-01', 'hasta': '2026-12-25'}, 'sede': 'AMBAS', 'area': 'BIENESTAR',
+           'atenciones': {'total': 412, 'finalizadas': 375, 'enProceso': 37, 'porSede': {'PIURA': 400, 'OLMOS': 12},
+                          'porDocumento': [{'k': 'CITT', 'n': 190}, {'k': 'SUBSIDIO', 'n': 80}], 'porSupervisor': [{'k': 'MURIEL MECHATO', 'n': 120}, {'k': '<img src=x onerror=window.__xssB=1>', 'n': 3}]},
+           'subsidios': {'registros': 316, 'dias': 4100, 'montoTotal': 123456, 'recuperado': 98765, 'porEstado': [{'k': 'COBRADO', 'n': 200, 'monto': 90000}]},
+           'hallazgos': {'revisiones': 114, 'quejas': 40, 'sugerencias': 20, 'sinHallazgo': 54, 'cerrados': 45, 'enSeguimiento': 15, 'porResultado': [{'k': 'CERRADO', 'n': 45}], 'porEmpresa': []},
+           'accidentes': {'total': 22, 'activos': 15, 'cerrados': 7, 'diasDescanso': 130}, 'hostigamiento': {'total': 1, 'cerrados': 1, 'porDecision': [{'k': 'SUSPENSIÓN', 'n': 1}]},
+           'rendiciones': {'total': 49, 'depositadas': 20, 'pendientes': 29, 'montoTotal': 15000}}
+    BSR = {'st': 200, 'body': BSD, 'area': 'BIENESTAR', 'pedidos': []}
+    def _bs_route(route):
+        BSR['pedidos'].append(route.request.post_data or '')
+        route.fulfill(status=BSR['st'], content_type='application/json', body=json.dumps(BSR['body']))
+    def _area_route(route):
+        if 'con_area=1' in route.request.url:
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(dict({'success': True, 'data': [], 'total': 0}, **({'area_vista': BSR['area']} if BSR['area'] else {}))))
+        else:
+            route.fallback()
+    def _ctx_bs(usr):
+        c = nav.new_context(service_workers='block')
+        c.add_init_script(SIN_ESCAPE)
+        c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(usr)) + '); sessionStorage.setItem("rl_token","x");')
+        c.route('**/*', enrutar)
+        return c
+    ctxB = _ctx_bs({'usuario': 'bsadm', 'nombre': 'ADMIN BIENESTAR', 'rol': 'administrador', 'empresa': 'AMBAS'})
+    pb = ctxB.new_page(); errb = []
+    pb.on('pageerror', lambda e: errb.append(str(e)[:200]))
+    pb.route('**/bs-reporte/**', _bs_route); pb.route('**/atenciones?**', _area_route)
+    pb.goto(BASE + 'frontend/pages/estadisticas.html', wait_until='load'); pb.wait_for_timeout(3500)
+    ok('Bienestar: el admin de Bienestar que abre "Estadisticas generales" llega a sus Reportes de Bienestar', 'bs-reportes.html' in pb.url, pb.url)
+    t = pb.evaluate("() => document.getElementById('vStats').innerText.replace(/\\s+/g, ' ')")
+    ok('Reportes de Bienestar: estadisticas con atenciones de su gente, subsidios, hallazgos, accidentes, hostigamiento y rendiciones', all(x in t for x in ['412', 'Piura 400 · Olmos 12', 'MURIEL MECHATO', 'S/ 123,456', 'Recuperado EsSalud', '45', '22', '29 por depositar', 'Nada de RR.LL.']), t[:400])
+    ok('Reportes de Bienestar: pide el periodo del año (1 de enero a hoy) al servidor', BSR['pedidos'] and '"desde": "2026-01-01"'.replace(' ', '') in BSR['pedidos'][0].replace(' ', '') or (BSR['pedidos'] and '-01-01' in BSR['pedidos'][0]), str(BSR['pedidos'][:1]))
+    pb.evaluate("() => document.getElementById('tInf').click()")
+    t = pb.evaluate("() => document.getElementById('informe').innerText.replace(/\\s+/g, ' ')")
+    ok('Reportes de Bienestar: informe para presentar con sus 6 secciones y comentarios', all(x in t for x in ['Informe de Bienestar Social', '1. Atenciones', '2. Subsidios EsSalud', '3. Hallazgos', '4. Accidentes', '5. Hostigamiento', '6. Rendiciones', 'Comentarios del área']) and pb.evaluate("() => document.getElementById('vInf').style.display === '' && document.getElementById('vStats').style.display === 'none'"), t[:300])
+    ok('Reportes de Bienestar: un nombre con codigo se muestra como texto (no se ejecuta)', pb.evaluate("() => !window.__xssB && document.getElementById('vStats').innerHTML.indexOf('&lt;img') >= 0"))
+    BSR['body'] = dict(BSD, sede='OLMOS', sede_sin_datos=True, subsidios=None, hallazgos=None, accidentes=None, hostigamiento=None, rendiciones=None)
+    pb.evaluate("() => window._rlBsReporte.consultar()"); pb.wait_for_timeout(800)
+    t = pb.evaluate("() => document.getElementById('vStats').innerText + ' || ' + document.getElementById('informe').innerText + ' || ' + document.getElementById('sedeTxt').textContent")
+    ok('Reportes de Bienestar: para Olmos dice que sus modulos aun no tienen datos (sin romperse)', 'para la sede Olmos todavía no hay datos' in t and 'todavía no hay registros en los módulos' in t and 'Sede: Olmos' in t, t[:300])
+    BSR['st'] = 403; BSR['body'] = {'success': False, 'error': 'Este reporte es para los administradores de Bienestar Social con el modulo asignado'}
+    pb.evaluate("() => window._rlBsReporte.consultar()"); pb.wait_for_timeout(800)
+    t = pb.evaluate("() => document.getElementById('aviso').innerText + '|' + document.getElementById('vStats').innerHTML.length")
+    ok('Reportes de Bienestar: si el servidor no lo permite, lo dice y no muestra cifras', 'administradores de Bienestar' in t and t.endswith('|0'), t)
+    ok('Reportes de Bienestar sin errores de JavaScript', not errb, '; '.join(errb[:3]))
+    pb.close(); ctxB.close()
+    BSR['st'] = 200; BSR['body'] = BSD; BSR['area'] = 'RRLL'
+    ctxR = _ctx_bs({'usuario': 'rladm', 'nombre': 'ADMIN RL', 'rol': 'administrador', 'empresa': 'AMBAS'})
+    pr2 = ctxR.new_page(); pr2.route('**/atenciones?**', _area_route)
+    pr2.goto(BASE + 'frontend/pages/estadisticas.html', wait_until='load'); pr2.wait_for_timeout(3000)
+    ok('Bienestar: un admin de RR.LL. sigue en su Estadisticas generales de siempre', 'estadisticas.html' in pr2.url and 'bs-reportes' not in pr2.url, pr2.url)
+    pr2.close(); ctxR.close()
+    BSR['area'] = 'BIENESTAR'
+    ctxS2 = _ctx_bs({'usuario': 'mmechato', 'nombre': 'MURIEL', 'rol': 'supervisor', 'empresa': 'RAPEL'})
+    ps2 = ctxS2.new_page(); ps2.route('**/atenciones?**', _area_route)
+    ps2.goto(BASE + 'frontend/pages/estadisticas.html', wait_until='load'); ps2.wait_for_timeout(3000)
+    ok('Bienestar: una supervisora de Bienestar no es llevada a los Reportes (solo administradores)', 'bs-reportes' not in ps2.url, ps2.url)
+    ps2.close(); ctxS2.close()
+
     # ───────── MANTENIMIENTO (_MANT_AZURE_V1) ─────────
     pag = ctx.new_page(); errores = []
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))

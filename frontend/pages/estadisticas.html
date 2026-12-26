@@ -2,6 +2,23 @@
 <html lang="es">
 <head>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
+<script>/* _BS_REPORTE_V1 (25-dic-2026, decision de Joel): un ADMINISTRADOR de Bienestar Social que entra a "Estadisticas generales" va a
+   sus Reportes de Bienestar (solo lo de su area). jtimoteo, RR.LL. y supervisores: sin cambios. Apagar en un navegador: localStorage.rl_bs_reporte='off' */
+(function () { try {
+  if (localStorage.getItem('rl_bs_reporte') === 'off') return;
+  var u = JSON.parse(sessionStorage.getItem('user') || 'null'); if (!u || !u.usuario) return;
+  var yo = String(u.usuario).trim().toLowerCase(); if (yo === 'jtimoteo') return;
+  if (['administrador', 'administrador 01', 'administrador 02', 'coordinador', 'jefa_rl'].indexOf(String(u.rol || '').trim().toLowerCase()) < 0) return;
+  var ir = function () { location.replace('bs-reportes.html'); };
+  var g = null; try { g = JSON.parse(sessionStorage.getItem('rl_area_vista') || 'null'); } catch (e) {}
+  if (g && g.u === yo && g.a) { if (g.a === 'BIENESTAR') ir(); return; }
+  fetch('https://rl-fn-verfrut.azurewebsites.net/api/atenciones?limit=1&page=1&con_area=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var a = j && j.area_vista ? String(j.area_vista).toUpperCase() : '';
+    if (a) { try { sessionStorage.setItem('rl_area_vista', JSON.stringify({ u: yo, a: a })); } catch (e) {} }
+    if (a === 'BIENESTAR') ir();
+  }).catch(function () {});
+} catch (e) {} })();
+</script>
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_MODULO_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
