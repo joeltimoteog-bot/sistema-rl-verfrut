@@ -403,8 +403,8 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ov.classList.contains('on')) cerrar(); });
   }
   function toast(msg, ms) { var t = $('ac3Toast'); if (!t) return; t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove('on'); }, ms || 2600); }
-  function cerrar() {
-    if (S.dirty && !confirm('Tienes cambios sin guardar. ¿Cerrar de todos modos?')) return;
+  async function cerrar() {
+    if (S.dirty && !await rlConfirmar('Tienes cambios sin guardar. ¿Cerrar de todos modos?')) return;
     var ov = $('ac3Ov'); if (ov) ov.classList.remove('on');
     S.dirty = false;
   }
@@ -440,9 +440,9 @@
   }
 
   /* ── ficha ── */
-  function seleccionar(u) {
+  async function seleccionar(u) {
     if (S.sel === u) return;
-    if (S.dirty && !confirm('Tienes cambios sin guardar en ' + S.sel + '. ¿Descartarlos?')) return;
+    if (S.dirty && !await rlConfirmar('Tienes cambios sin guardar en ' + S.sel + '. ¿Descartarlos?')) return;
     S.sel = u; S.dirty = false; S.edit = null;
     pintarLista(); pintarFicha();
   }
@@ -457,7 +457,7 @@
         '<div class="tabs"><button data-t="mod" class="' + (S.tab === 'mod' ? 'on' : '') + '">🧩 Módulos</button><button data-t="hor" class="' + (S.tab === 'hor' ? 'on' : '') + '">⏰ Horario</button></div></div>' +
       '<div class="pane" id="ac3Pane"></div>' +
       '<div class="ft"><div class="est" id="ac3Est"></div><div id="ac3Btns"></div></div>';
-    D.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { if (S.dirty && !confirm('Tienes cambios sin guardar. ¿Cambiar de pestaña y descartarlos?')) return; S.dirty = false; S.edit = null; S.tab = b.getAttribute('data-t'); pintarFicha(); }; });
+    D.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = async function () { if (S.dirty && !await rlConfirmar('Tienes cambios sin guardar. ¿Cambiar de pestaña y descartarlos?')) return; S.dirty = false; S.edit = null; S.tab = b.getAttribute('data-t'); pintarFicha(); }; });
     if (S.tab === 'mod') pintarModulos(u, r); else pintarHorario(u, r);
   }
   function setDirty(v) { S.dirty = v; var e = $('ac3Est'); if (e && v) e.innerHTML = '<span class="dirty">● Cambios sin guardar</span>'; }
@@ -583,7 +583,7 @@
     var hi = $('ac3Ini').value, hf = $('ac3Fin').value;
     if (!hi || !hf) { est.innerHTML = '<span style="color:#b45309">Indica hora de entrada y de salida.</span>'; return; }
     if (hf > hi && hMin(hf) < 12 * 60 && (hMin(hf) - hMin(hi)) < 6 * 60 &&
-        !confirm('La hora de SALIDA está en la MAÑANA: ' + hTxt(hf) + '.\n\nEl usuario solo podrá entrar de ' + hTxt(hi) + ' a ' + hTxt(hf) + '.\n\n¿Es correcto?\n(Si querías de noche, pulsa Cancelar y cambia la salida a p. m.)')) return;
+        !await rlConfirmar('La hora de SALIDA está en la MAÑANA: ' + hTxt(hf) + '.\n\nEl usuario solo podrá entrar de ' + hTxt(hi) + ' a ' + hTxt(hf) + '.\n\n¿Es correcto?\n(Si querías de noche, pulsa Cancelar y cambia la salida a p. m.)')) return;
     btn.disabled = true; btn.textContent = 'Guardando…';
     try {
       var d = await apiPost({ action: 'accesoHorarioGuardar', usuario: yo.usuario, rol: yo.rol,
@@ -598,7 +598,7 @@
   }
   async function quitarHorario() {
     var u = usuarioSel(), yo = usr(), est = $('ac3Est'); if (!u) return;
-    if (!confirm('¿Quitar el horario propio de ' + u.usuario + '?\n\nVolverá al horario general ' + hTxt(GEN_INI) + ' a ' + hTxt(GEN_FIN) + '.')) return;
+    if (!await rlConfirmar('¿Quitar el horario propio de ' + u.usuario + '?\n\nVolverá al horario general ' + hTxt(GEN_INI) + ' a ' + hTxt(GEN_FIN) + '.')) return;
     try {
       var d = await apiPost({ action: 'accesoHorarioEliminar', usuario: yo.usuario, rol: yo.rol, destino: u.usuario });
       if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo quitar');
@@ -611,7 +611,7 @@
 
   /* ── abrir ── */
   async function abrir() {
-    if (!esAdmin()) { alert('Solo un administrador puede cambiar permisos.'); return; }
+    if (!esAdmin()) { rlAvisar('Solo un administrador puede cambiar permisos.'); return; }
     construir();
     var ov = $('ac3Ov'); ov.classList.add('on');
     S.cat = catalogo();

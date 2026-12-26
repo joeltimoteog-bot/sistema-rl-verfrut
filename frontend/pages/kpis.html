@@ -5,6 +5,8 @@
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_KPI_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
+<script src="../js/modal-system.js"></script>  <!-- _MENSAJES_RL_V1 (26-dic): ventanas del sistema en vez de las del navegador -->
+<script src="../js/mensajes-rl.js?v=3"></script>
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -584,8 +586,8 @@ async function subirArchivoAzure(file, carpeta, msgElId, meta) {
 })();
 </script>
 <script src="kpi_stats.js?v=6"></script>
-<script src="kpi_plan.js?v=1"></script>
-<script src="../js/kpi-excepciones.js?v=1"></script>  <!-- _KPI_EXCEP_CLIMA_V1 (24-dic-2026): pestana Excepciones por clima -->
+<script src="kpi_plan.js?v=2"></script>
+<script src="../js/kpi-excepciones.js?v=2"></script>  <!-- _KPI_EXCEP_CLIMA_V1 (24-dic-2026): pestana Excepciones por clima -->
 <script>/* _KPI_UI_V2: el encabezado fijo se coloca justo debajo de la barra superior, mida lo que mida */
 (function(){ function f(){ var t=document.querySelector('.top'); if(t) document.documentElement.style.setProperty('--topH', t.offsetHeight+'px'); } f(); window.addEventListener('resize', f); setTimeout(f, 800); })();</script>    <!-- _KPI_A4_V1: plan de capacitaciones (KPI A4) -->   <!-- _KPI_STATS_V1: rango, estadisticas e informe mensual -->
 <script src="/sistema-rl-verfrut/frontend/js/presencia.js" data-modulo="KPIs RR.LL."></script>

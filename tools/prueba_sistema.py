@@ -513,6 +513,7 @@ CARRERA = """async (b) => {
   return {r: (typeof r === 'string') ? r : (r && (r.success || r.ok) ? 'OK' : 'ERROR ' + (r && r.error)), ms: Math.round(performance.now() - t0)};
 }"""
 
+AUTO_MODAL = "(v) => { new MutationObserver(() => { const bx = document.querySelector('.appmsys-overlay .appmsys-box'); if (!bx || bx._auto) return; bx._auto = 1; setTimeout(() => { const i = bx.querySelector('input'); if (i) i.value = v; const b = bx.querySelector('.appmsys-btn-primary, .appmsys-btn-danger'); if (b) b.click(); }, 60); }).observe(document.body, { childList: true, subtree: true }); }"   # _MENSAJES_RL_V1: responde la ventana del sistema como lo haria la persona (Aceptar)
 SIN_ESCAPE = ("(function(){var f=window.fetch;window.fetch=function(u,o){if(o&&o.keepalive){o=Object.assign({},o);delete o.keepalive;}return f.call(this,u,o);};"
               "try{navigator.sendBeacon=function(){return true;};}catch(e){}})();")
 
@@ -3056,6 +3057,7 @@ with sync_playwright() as pw:
     pk.on('dialog', lambda d: d.accept('Se registro por error') if d.type == 'prompt' else d.accept())
     SEDEP['kpi_exc'] = True; CUMPL['llamadas'].clear(); CUMPLW['llamadas'].clear(); CUMPLW['cuerpos'].clear(); RED['google'].clear()
     pk.goto(BASE + 'frontend/pages/kpis.html', wait_until='load'); pk.wait_for_timeout(3000)
+    pk.evaluate(AUTO_MODAL, 'Se registro por error')
     r = pk.evaluate("""async () => { const b = document.querySelector('#tabs [data-t="s-excep"]'); if (!b) return 'SIN_PESTANA'; const orden = Array.from(document.querySelectorAll('#tabs button')).map(x => x.dataset.t).join(',');
       b.click(); await new Promise(z => setTimeout(z, 1500));
       return document.getElementById('s-excep').classList.contains('on') + ' || ' + document.getElementById('exResumen').innerText.replace(/\\s+/g, ' ') + ' || ' + document.getElementById('exLista').innerText.replace(/\\s+/g, ' ') + ' || ' + !!document.getElementById('exGuardar') + ' || ' + document.getElementById('exSede').options.length + ' || ' + orden; }""")
@@ -3197,6 +3199,7 @@ with sync_playwright() as pw:
     pag.on('pageerror', lambda e: errores.append(str(e)[:300]))
     pag.on('dialog', lambda d: d.accept('2026-10-05') if d.type == 'prompt' else d.accept())
     pag.goto(BASE + 'frontend/pages/usuarios.html', wait_until='load'); pag.wait_for_timeout(2500)
+    pag.evaluate(AUTO_MODAL, '2026-10-05')
     r = pag.evaluate("() => document.getElementById('tbUs').innerText + ' || ' + document.getElementById('tbAus').innerText")
     ok('Usuarios: la fila del ausente dice su motivo y su reemplazo; la del reemplazo dice a quien cubre; y la tarjeta lo lista VIGENTE', '🏥 descanso médico' in r.lower() and 'reemplazo: usuario nuevo prueba' in r.lower() and 'cubre a tamayo rodriguez pool' in r.lower() and 'VIGENTE' in r and 'cumplAusencias' in CUMPL['llamadas'], r[:500].replace('\n', ' '))
     r = pag.evaluate("() => { _ausAbrir('ptamayo'); const o = Array.from(document.querySelectorAll('#aus_reemp option')).map(x => x.value); return o.join(',') + '|' + document.getElementById('ausLista').innerText; }")
@@ -3264,6 +3267,16 @@ with sync_playwright() as pw:
             ok('Calculo: los avisos salen en la ventana del sistema (sin alert del navegador)', 'Prueba de aviso' in r and not nativos, r[:120] + ' nativos=' + str(nativos))
             fuente = (RAIZ / 'frontend/pages/calculo-remunerativo.html').read_text(encoding='utf-8') + (RAIZ / 'frontend/pages/programacion-eti.html').read_text(encoding='utf-8')
             ok('Calculo y Programacion ETI: ya no usan alert/confirm/prompt del navegador y cargan modal-system + mensajes-rl', not re.search(r'(?<![\w.])(alert|confirm|prompt)\(', fuente) and fuente.count('../js/mensajes-rl.js') == 2 and fuente.count('../js/modal-system.js') == 2)
+            conv = ['frontend/js/acceso-ui.js', 'frontend/pages/kpi_plan.js', 'frontend/js/kpi-excepciones.js', 'frontend/pages/monitor.html', 'frontend/pages/seguimiento-equipo.html', 'frontend/pages/usuarios.html']
+            quedan = [c for c in conv if re.search(r'(?<![\w.$])(?:window\.)?(alert|confirm|prompt)\(', (RAIZ / c).read_text(encoding='utf-8'))]
+            carga = {h: (RAIZ / ('frontend/pages/' + h)).read_text(encoding='utf-8') for h in ['dashboard.html', 'kpis.html', 'monitor.html', 'seguimiento-equipo.html', 'usuarios.html']}
+            sin = [h for h, t in carga.items() if 'mensajes-rl.js?v=3' not in t or 'modal-system.js' not in t or t.index('modal-system.js') > t.index('mensajes-rl.js?v=3')]
+            ok('Mensajes (tanda 2): Accesos, KPI (plan y excepciones), Monitor, Seguimiento del equipo y Usuarios sin ventanas del navegador, y cada pagina carga modal-system antes de mensajes-rl', not quedan and not sin, 'quedan: ' + ','.join(quedan) + ' | sin carga: ' + ','.join(sin))
+            r = pag.evaluate("""async () => { const pr = rlPedir('¿Qué día regresó? (aaaa-mm-dd)', '2026-12-26'); await new Promise(z => setTimeout(z, 300)); const ov = document.querySelector('.appmsys-overlay'); const inp = ov && ov.querySelector('input'); const v0 = inp ? inp.value : null; if (inp) inp.value = '2026-12-27'; const b = ov && ov.querySelector('.appmsys-btn-primary'); if (b) b.click(); const r1 = await pr;
+                const pr2 = rlPedir('Motivo', ''); await new Promise(z => setTimeout(z, 300)); const ov2 = document.querySelector('.appmsys-overlay'); const c = ov2 && ov2.querySelector('.appmsys-btn-gray'); if (c) c.click(); const r2 = await pr2; return { v0, r1, r2 }; }""")
+            ok('Mensajes: rlPedir pide el dato en la ventana del sistema (valor sugerido, Aceptar devuelve lo escrito, Cancelar devuelve nada)', r == {'v0': '2026-12-26', 'r1': '2026-12-27', 'r2': None} and not nativos, json.dumps(r) + ' nativos=' + str(nativos))
+            r = pag.evaluate("""async () => { const p1 = rlConfirmar('Primera'); await new Promise(z => setTimeout(z, 200)); const r2 = await rlConfirmar('Segunda'); const n = document.querySelectorAll('.appmsys-overlay').length; const b = document.querySelector('.appmsys-overlay .appmsys-btn-primary'); if (b) b.click(); const r1 = await p1; await new Promise(z => setTimeout(z, 300)); const p3 = rlConfirmar('Tercera'); await new Promise(z => setTimeout(z, 200)); const n3 = document.querySelectorAll('.appmsys-overlay').length; const c = document.querySelector('.appmsys-overlay .appmsys-btn-gray'); if (c) c.click(); const r3 = await p3; return { r1, r2, n, n3, r3 }; }""")
+            ok('Mensajes: con una pregunta abierta, un segundo clic no abre otra (como el navegador) y al cerrarla se puede volver a preguntar', r == {'r1': True, 'r2': False, 'n': 1, 'n3': 1, 'r3': False}, json.dumps(r))
         pag.close()
 
     # ───────── _SEDE_ALM_V1 y _SEDE_PREAV_V1 (12-dic-2026): Almuerzos y Cartas de preaviso por sede ─────────

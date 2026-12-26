@@ -502,14 +502,14 @@ window.onload = function() {
   };
   window._ausReincorporar = async function (id) {
     var a = A.lista.find(function (x) { return x.id === id; }); if (!a) return;
-    var f = window.prompt('¿Qué día regresó (o regresa) ' + a.nombre + '? (aaaa-mm-dd)\nDesde ese día vuelve a responder por sus casos y visitas.', A.hoy || hoyL());
+    var f = await rlPedir('¿Qué día regresó (o regresa) ' + a.nombre + '? (aaaa-mm-dd)\nDesde ese día vuelve a responder por sus casos y visitas.', A.hoy || hoyL());
     if (!f) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.trim())) { mostrarToast('❌ Usa el formato aaaa-mm-dd', 'error'); return; }
     await guardar({ op: 'reincorporar', id: id, regreso: f.trim() }, 'Reincorporación registrada');
   };
   window._ausAnular = async function (id) {
     var a = A.lista.find(function (x) { return x.id === id; }); if (!a) return;
-    var ok = typeof appConfirm === 'function' ? await appConfirm('¿Anular la ausencia de ' + a.nombre + ' (' + dmy(a.desde) + ')? Se usa si se registró por error: todo vuelve a quedar a su nombre.') : window.confirm('¿Anular?');
+    var ok = await rlConfirmar('¿Anular la ausencia de ' + a.nombre + ' (' + dmy(a.desde) + ')? Se usa si se registró por error: todo vuelve a quedar a su nombre.');
     if (!ok) return;
     await guardar({ op: 'anular', id: id }, 'Ausencia anulada');
   };
@@ -518,6 +518,7 @@ window.onload = function() {
 })();
 </script>
   <script src="../js/modal-system.js"></script>
+  <script src="../js/mensajes-rl.js?v=3"></script>  <!-- _MENSAJES_RL_V1 (26-dic) -->
   <script src="/sistema-rl-verfrut/frontend/js/presencia.js" data-modulo="Gestión Usuarios"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -651,9 +652,9 @@ window.onload = function() {
       var tkD = ''; try { tkD = sessionStorage.getItem('rl_token') || ''; } catch (e0) {}
       var rD = await fetch(BASE + '/compromiso/desbloquear', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tkD }, body: JSON.stringify({ usuario: usr }) });
       var d = await rD.json().catch(function () { return { success: false, error: 'Respuesta no valida de Supabase (' + rD.status + ')' }; });
-      if (d && d.success) { if (typeof notify === 'function') notify('🔓 ' + usr + ': bloqueo liberado'); else alert('🔓 ' + usr + ': bloqueo liberado'); await cargarSeg(); }
-      else { alert('❌ ' + ((d && d.error) || 'No se pudo desbloquear')); if (btn) { btn.disabled = false; btn.textContent = '🔓 Desbloquear'; } }
-    } catch (e) { alert('❌ ' + e.message); if (btn) { btn.disabled = false; btn.textContent = '🔓 Desbloquear'; } }
+      if (d && d.success) { if (typeof notify === 'function') notify('🔓 ' + usr + ': bloqueo liberado'); else rlAvisar('🔓 ' + usr + ': bloqueo liberado'); await cargarSeg(); }
+      else { rlAvisar('❌ ' + ((d && d.error) || 'No se pudo desbloquear')); if (btn) { btn.disabled = false; btn.textContent = '🔓 Desbloquear'; } }
+    } catch (e) { rlAvisar('❌ ' + e.message); if (btn) { btn.disabled = false; btn.textContent = '🔓 Desbloquear'; } }
   };
   var render0 = window._renderUs;
   if (typeof render0 === 'function') window._renderUs = function () { var r = render0.apply(this, arguments); try { pinta(); } catch (e) {} return r; };

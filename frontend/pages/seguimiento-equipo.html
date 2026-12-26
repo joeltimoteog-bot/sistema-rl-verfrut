@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta (debe ser el primer script) -->
+<script src="../js/modal-system.js"></script>  <!-- _MENSAJES_RL_V1 (26-dic): ventanas del sistema en vez de las del navegador -->
+<script src="../js/mensajes-rl.js?v=3"></script>
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1: quien ve las dos sedes consulta la sede que eligio -->
 <script src="/sistema-rl-verfrut/frontend/js/avatar-rl.js?v=3"></script>  <!-- _AVATAR_RL_V2 (06-dic-2026): avatar ilustrado estilo A -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -150,7 +152,7 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     var d = await pedir('equipoResumen', { area: S.area });
     S.cargando = false;
     if (d._status === 403) { bloqueo('Sin acceso a este módulo', d.error || ''); return; }
-    if (!d.success) { if (!S.d) bloqueo('No se pudo cargar', d.error || 'Intenta de nuevo en unos segundos.'); else alert(d.error || 'No se pudo actualizar'); return; }
+    if (!d.success) { if (!S.d) bloqueo('No se pudo cargar', d.error || 'Intenta de nuevo en unos segundos.'); else rlAvisar(d.error || 'No se pudo actualizar'); return; }
     S.d = d; S.est = null; S.aud = null; if (d.yo && d.yo.esDueno) S.area = d.area;
     if (S.sel && !d.equipo.some(function (m) { return m.usuario === S.sel; })) S.sel = '';
     pintar();
@@ -268,7 +270,7 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     var mot = ($('reasMot') && $('reasMot').value || '').trim(); R.motivo = mot;
     if (!el.length || !dSel) return;
     if (mot.length < 5) { R.msg = { ok: false, html: 'Escribe el motivo de la reasignación.' }; pintar(); return; }
-    if (!confirm('¿Reasignar ' + el.length + ' queja' + (el.length === 1 ? '' : 's') + ' de ' + R.nombre + ' (inactivo) a ' + dSel.nombre + '?\n\nQuedará registrado en la auditoría.')) return;
+    if (!await rlConfirmar('¿Reasignar ' + el.length + ' queja' + (el.length === 1 ? '' : 's') + ' de ' + R.nombre + ' (inactivo) a ' + dSel.nombre + '?\n\nQuedará registrado en la auditoría.')) return;
     R.enviando = true; R.msg = null; pintar();
     var cuerpo = { origen: R.origen, destino: dSel.usuario, motivo: mot };
     if (R.modo === 'todas') cuerpo.todas = true; else cuerpo.ids = el.map(function (q) { return q.id; });
@@ -387,11 +389,11 @@ footer{text-align:center;font-size:12px;color:#5B6785;padding:14px}
     else if (b.dataset.rdest && S.reas) { S.reas.motivo = ($('reasMot') && $('reasMot').value) || S.reas.motivo; S.reas.destino = b.dataset.rdest; pintar(); }
     else if (b.id === 'bReasOk' && S.reas) { await enviarReas(); }
     else if (b.id === 'bPdf') { window.print(); }
-    else if (b.id === 'bXls') { try { await excel(); } catch (e) { alert(e.message); } }
+    else if (b.id === 'bXls') { try { await excel(); } catch (e) { rlAvisar(e.message); } }
     else if (b.dataset.dest) {
       b.disabled = true; b.textContent = 'Guardando…';
       var r = await pedir('equipoDestinatario', { usuario: b.dataset.dest, recibe: b.dataset.recibe === '1' });
-      if (!r.success) alert(r.error || 'No se pudo guardar');
+      if (!r.success) rlAvisar(r.error || 'No se pudo guardar');
       await cargar();
     }
   });

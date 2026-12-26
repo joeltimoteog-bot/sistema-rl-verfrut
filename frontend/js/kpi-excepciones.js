@@ -22,7 +22,7 @@
   function dmy(s) { s = String(s || ''); return s.length >= 10 ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : s; }
   function hoyL() { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
   function tk() { try { return sessionStorage.getItem('rl_token'); } catch (e) { return null; } }
-  function toast(t, err) { try { if (window._kpi && window._kpi.aviso) { window._kpi.aviso(esc(t), err ? 'av-e' : 'av-i'); window.scrollTo(0, 0); return; } } catch (e) {} alert(t); }
+  function toast(t, err) { try { if (window._kpi && window._kpi.aviso) { window._kpi.aviso(esc(t), err ? 'av-e' : 'av-i'); window.scrollTo(0, 0); return; } } catch (e) {} rlAvisar(t); }
   function nomSede(s) { return s === 'OLMOS' ? 'Olmos' : s === 'PIURA' ? 'Piura' : s; }
   function estado(x) { var h = X.hoy || hoyL(); return x.anulada ? 'ANULADA' : (x.desde <= h && h <= x.hasta) ? 'VIGENTE' : x.desde > h ? 'PROGRAMADA' : 'TERMINADA'; }
   function dias(x) { return Math.round((Date.parse(x.hasta + 'T00:00:00Z') - Date.parse(x.desde + 'T00:00:00Z')) / 864e5) + 1; }
@@ -173,13 +173,13 @@
     if (b.hasta < b.desde) { toast('❌ La fecha fin es anterior al inicio.', true); return; }
     if (b.motivo.length < 5) { toast('❌ Escribe el motivo (mínimo 5 caracteres).', true); return; }
     var txt = TIPOS[b.tipo] + ' · ' + nomSede(b.sede) + ' · ' + (b.sectores.length ? b.sectores.join(', ') : 'todos los sectores') + ' · ' + dmy(b.desde) + (b.hasta !== b.desde ? ' al ' + dmy(b.hasta) : '');
-    var ok = typeof appConfirm === 'function' ? await appConfirm('¿Registrar esta excepción?\n' + txt) : window.confirm('¿Registrar esta excepción?\n' + txt);
+    var ok = await rlConfirmar('¿Registrar esta excepción?\n' + txt);   /* _MENSAJES_RL_V1: un segundo clic con la pregunta abierta no abre otra */
     if (!ok) return;
     if (await guardar(b, 'Excepción registrada.')) { $('exMotivo').value = ''; $('exSustento').value = ''; }
   }
   async function anular(id) {
     var x = X.lista.filter(function (y) { return y.id === id; })[0]; if (!x) return;
-    var m = window.prompt('¿Por qué se anula la excepción ' + (TIPOS[x.tipo] || x.tipo) + ' del ' + dmy(x.desde) + '? (mínimo 5 caracteres)\nSus días vuelven a contar en los KPIs.', '');
+    var m = await rlPedir('¿Por qué se anula la excepción ' + (TIPOS[x.tipo] || x.tipo) + ' del ' + dmy(x.desde) + '? (mínimo 5 caracteres)\nSus días vuelven a contar en los KPIs.', '');
     if (m === null) return;
     m = String(m).trim();
     if (m.length < 5) { toast('❌ Escribe el motivo de la anulación (mínimo 5 caracteres).', true); return; }

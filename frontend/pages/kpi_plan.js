@@ -24,17 +24,17 @@
     } catch (e) { $('planTabla').innerHTML = '<tr><td colspan="5" style="color:#b91c1c">No se pudo cargar el plan: ' + (e.message || e) + '</td></tr>'; }
   }
   window._kpiPlanAnular = async function (id) {
-    if (!confirm('¿Anular esta capacitación del plan?')) return;
-    try { var j = await K().api('capPlanAnular', { id: id }); if (!j.success) throw new Error(j.error); cargar(); } catch (e) { alert('❌ ' + (e.message || e)); }
+    if (!await rlConfirmar('¿Anular esta capacitación del plan?')) return;
+    try { var j = await K().api('capPlanAnular', { id: id }); if (!j.success) throw new Error(j.error); cargar(); } catch (e) { rlAvisar('❌ ' + (e.message || e)); }
   };
   document.addEventListener('click', async function (ev) {
     if (!ev.target) return;
     if (ev.target.id === 'plGuardar') {
       ev.preventDefault();
       var f = $('plFecha').value, tema = $('plTema').value.trim(), para = $('plPara').value;
-      if (!f || !tema) { alert('Indica la fecha y el tema'); return; }
+      if (!f || !tema) { rlAvisar('Indica la fecha y el tema'); return; }
       try { var j = await K().api('capPlanGuardar', { fecha: f, tema: tema, personas: para }); if (!j.success) throw new Error(j.error); $('plTema').value = ''; cargar(); }
-      catch (e) { alert('❌ ' + (e.message || e)); }
+      catch (e) { rlAvisar('❌ ' + (e.message || e)); }
     }
     var b = ev.target.closest && ev.target.closest('.tabs button[data-t="s-plan"]');
     if (b) setTimeout(cargar, 0);
