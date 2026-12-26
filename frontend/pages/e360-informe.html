@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Informe Gerencial · Evaluación 360° · Sistema RR.LL.</title>
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>
+<script src="../js/modal-system.js"></script>  <!-- _MENSAJES_RL_V1 (26-dic): ventanas del sistema en vez de las del navegador -->
+<script src="../js/mensajes-rl.js?v=3"></script>
 <script src="/sistema-rl-verfrut/frontend/js/sede-vista.js?v=3"></script>  <!-- _SEDE_VISTA_V1 + _SEDE_MODULO_V1 (12-dic-2026): quien ve las dos sedes consulta aqui la sede que eligio -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
@@ -81,7 +83,7 @@
   /* Excel: una hoja por sección (resumen, ranking, competencias, KPIs, plan de mejora, pendientes) */
   var ULTIMO = null;
   function excel() {
-    var d = ULTIMO; if (!d || !window.XLSX) { alert('Primero carga el informe.'); return; }
+    var d = ULTIMO; if (!d || !window.XLSX) { rlAvisar('Primero carga el informe.'); return; }
     var R = d.resumen, wb = XLSX.utils.book_new(), add = function (nombre, filas) { XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.length ? filas : [{ '': 'Sin datos' }]), nombre); };
     add('Resumen', [{ Periodo: d.mes, Equipo: R.equipo, Evaluados: R.evaluados, 'Promedio %': R.promedio, 'Promedio mes anterior %': R.promedio_anterior, 'Con brechas': R.con_brechas, 'KPIs bajo meta': R.kpis_bajo_meta, Generado: new Date(d.generado).toLocaleString('es-PE') }]);
     add('Ranking', d.ranking.map(function (f) { return { Puesto: f.puesto_ranking, Nombre: f.nombre, Empresa: f.empresa, Tipo: f.tipo === 'ASIST' ? 'Asistente RR.LL.' : 'Supervisor GH', 'Nota 360 %': f.porcentaje, Nivel: f.nivel, 'Mes anterior %': f.anterior, Variación: f.delta, 'KPIs bajo meta': f.kpis_bajo_meta, Brechas: (f.brechas || []).join(', '), Fortalezas: (f.fuertes || []).join(', '), Evaluador: f.evaluador, Observaciones: f.observaciones, Recomendaciones: f.recomendaciones }; }));

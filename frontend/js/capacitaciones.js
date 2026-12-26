@@ -2609,7 +2609,7 @@ function capCerrarDuplicar() {
 function capAbrirDuplicarRegen(idx) {
   var lista = window._capacitacionesEncontradas || [];
   var c = lista[idx];
-  if (!c) { alert('No encuentro esa capacitación. Vuelve a buscar.'); return; }
+  if (!c) { rlAvisar('No encuentro esa capacitación. Vuelve a buscar.'); return; }
   window._capDupCompleto = c._ligera ? null : c;   /* _CAP_PDF_MASIVO_V1: si ya trae la nomina completa -> PDF inmediato (_CAP_LISTA_LIGERA_V1: la lista ligera no la trae) */
   capAbrirDuplicarObj({
     idCapacitacion:  c.id,

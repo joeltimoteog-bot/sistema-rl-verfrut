@@ -128,7 +128,7 @@
       var a = activo();
       if (a && !exento()) {
         var m = a.mensaje + '\n\nSe abre a las ' + hora(a.hastaMs) + '.';
-        try { if (typeof appAlert === 'function') appAlert(m); else alert(m); } catch (e) { alert(m); }
+        try { if (typeof appAlert === 'function') appAlert(m); else rlAvisar(m); } catch (e) { rlAvisar(m); }
         return;
       }
       return prev.apply(this, arguments);
@@ -228,13 +228,13 @@
     },
     ahora: async function () {
       var ok = false, t = 'Se bloqueará AHORA el registro de atenciones por 30 minutos para todos los supervisores. ¿Continuar?';
-      try { ok = (typeof appConfirm === 'function') ? await appConfirm(t) : confirm(t); } catch (e) { ok = confirm(t); }
+      ok = await rlConfirmar(t);   /* _MENSAJES_RL_V1 */
       if (!ok) return;
       enviar({ motivo: $('atbMotivo') ? $('atbMotivo').value : 'Cierre de quincena', ahora: true, minutos: 30, mensaje: $('atbMsg') ? $('atbMsg').value.trim() : '' }, 'atbBtnAhora', 'Bloqueando…');
     },
     cancelar: async function (id) {
       var ok = false, t = '¿Cancelar este bloqueo? Si está activo, el registro se abre de inmediato.';
-      try { ok = (typeof appConfirm === 'function') ? await appConfirm(t) : confirm(t); } catch (e) { ok = confirm(t); }
+      ok = await rlConfirmar(t);   /* _MENSAJES_RL_V1 */
       if (!ok) return;
       try { var j = await api('cancelar', { id: id }); if (!j.success) throw new Error(j.error || 'No se pudo cancelar'); toast('✅ Bloqueo cancelado'); listar(); leerEstado(); }
       catch (e) { toast('❌ ' + e.message, 'error'); }

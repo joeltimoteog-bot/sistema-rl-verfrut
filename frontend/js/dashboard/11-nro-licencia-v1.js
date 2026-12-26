@@ -251,7 +251,7 @@ document.addEventListener('click', function (e) {
     var f = FORMATOS[_claseLicencia()];
     _pintarAyuda(); inp.focus(); inp.style.borderColor = '#ef4444'; setTimeout(function () { inp.style.borderColor = ''; }, 2500);
     var m = 'N° de licencia: ' + _claseLicencia() + ' debe tener ' + (f ? f.txt : 'el formato correcto');
-    if (typeof mostrarToast === 'function') mostrarToast(m, 'error'); else alert(m);
+    if (typeof mostrarToast === 'function') mostrarToast(m, 'error'); else rlAvisar(m);
   } catch (x) {}
 }, true);
 

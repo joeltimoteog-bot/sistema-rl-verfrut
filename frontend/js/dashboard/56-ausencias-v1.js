@@ -110,14 +110,14 @@
   };
   window._ausReincorporar = async function (id) {
     var a = A.lista.find(function (x) { return x.id === id; }); if (!a) return;
-    var f = window.prompt('¿Qué día regresó (o regresa) ' + a.nombre + '? (aaaa-mm-dd)\nDesde ese día vuelve a responder por sus casos y visitas.', A.hoy || hoyL());
+    var f = await rlPedir('¿Qué día regresó (o regresa) ' + a.nombre + '? (aaaa-mm-dd)\nDesde ese día vuelve a responder por sus casos y visitas.', A.hoy || hoyL());
     if (!f) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.trim())) { mostrarToast('❌ Usa el formato aaaa-mm-dd', 'error'); return; }
     await guardar({ op: 'reincorporar', id: id, regreso: f.trim() }, 'Reincorporación registrada');
   };
   window._ausAnular = async function (id) {
     var a = A.lista.find(function (x) { return x.id === id; }); if (!a) return;
-    var ok = typeof appConfirm === 'function' ? await appConfirm('¿Anular la ausencia de ' + a.nombre + ' (' + dmy(a.desde) + ')? Se usa si se registró por error: todo vuelve a quedar a su nombre.') : window.confirm('¿Anular?');
+    var ok = await rlConfirmar('¿Anular la ausencia de ' + a.nombre + ' (' + dmy(a.desde) + ')? Se usa si se registró por error: todo vuelve a quedar a su nombre.');
     if (!ok) return;
     await guardar({ op: 'anular', id: id }, 'Ausencia anulada');
   };

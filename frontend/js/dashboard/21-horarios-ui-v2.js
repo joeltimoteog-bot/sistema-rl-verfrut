@@ -227,7 +227,7 @@ async function horGuardar() {
   /* _HOR_AMPM_V1: confirmar si la salida parece estar en la manana */
   var _hi = document.getElementById('horIni').value, _hf = document.getElementById('horFin').value;
   if (_hf > _hi && _horMin(_hf) < 12 * 60 && (_horMin(_hf) - _horMin(_hi)) < 6 * 60 &&
-      !confirm('La hora de SALIDA está en la MAÑANA: ' + _horTxt(_hf) + '.\n\nEl usuario solo podrá entrar de ' + _horTxt(_hi) + ' a ' + _horTxt(_hf) + '.\n\n¿Es correcto?\n(Si querías de noche, pulsa Cancelar y cambia la salida a p. m.)')) return;
+      !await rlConfirmar('La hora de SALIDA está en la MAÑANA: ' + _horTxt(_hf) + '.\n\nEl usuario solo podrá entrar de ' + _horTxt(_hi) + ' a ' + _horTxt(_hf) + '.\n\n¿Es correcto?\n(Si querías de noche, pulsa Cancelar y cambia la salida a p. m.)')) return;
   var txt = btn.textContent; btn.disabled = true; btn.textContent = 'Guardando…';
   est.textContent = '';
   try {
@@ -257,7 +257,7 @@ async function horQuitar() {
   var u   = document.getElementById('horUsuario').value;
   var est = document.getElementById('horEstado');
   if (!u) { est.innerHTML = '<span style="color:#b45309">Elige primero un usuario.</span>'; return; }
-  if (!confirm('¿Quitar el horario propio de ' + u + '?\n\nVolverá al horario general 05:30 a 17:00.')) return;
+  if (!await rlConfirmar('¿Quitar el horario propio de ' + u + '?\n\nVolverá al horario general 05:30 a 17:00.')) return;
   try {
     var d = await apiPost({ action: 'accesoHorarioEliminar', usuario: USER.usuario, rol: USER.rol, destino: u });
     if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo quitar');

@@ -29,10 +29,10 @@
   var esAdmin = function () { var u = U(); return ROLES_ADM.indexOf(String(u.rol || '').toLowerCase().trim()) >= 0 || yo() === 'jtimoteo'; };
   var esMio = function (p) { return String((p && p.creado_por) || '').toLowerCase().trim() === yo(); };
   var puedeTocar = function (p) { return esAdmin() || esMio(p); };
-  var toast = function (m, t) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, t || 'ok'); } catch (e) {} alert(m); };
+  var toast = function (m, t) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, t || 'ok'); } catch (e) {} rlAvisar(m); };
   var confirmar = async function (titulo, texto, si) {
     var ok = false;
-    try { if (typeof appConfirm === 'function') ok = await appConfirm(titulo + ' ' + texto); else ok = confirm(titulo + '\n\n' + texto); } catch (e) { ok = confirm(titulo + '\n\n' + texto); }
+    ok = await rlConfirmar(titulo + ' ' + texto);   /* _MENSAJES_RL_V1 */
     if (ok) si();
   };
   var hoy = function () { var d = new Date(Date.now() - 5 * 3600000); return d.toISOString().slice(0, 10); };

@@ -55,7 +55,7 @@
     try { var u = JSON.parse(sessionStorage.getItem('user') || 'null'); return u && u.usuario ? String(u.usuario).trim().toLowerCase() : ''; } catch (e) { return ''; }
   }
   var esCreador = function () { return usuario() === SOLO_USUARIO; };
-  var aviso = function (m) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, 'error'); } catch (e) {} alert(m); };
+  var aviso = function (m) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, 'error'); } catch (e) {} rlAvisar(m); };
   function logoUrl() { try { return new URL('../images/logo-unifrutti.jpg', location.href).href; } catch (e) { return ''; } }
 
   /* ── servidor ── */

@@ -123,7 +123,7 @@ function reintentar() {
       var f = leer(FALLIDAS); f.push(Object.assign({}, item, { error: (r && r.error) || 'desconocido' })); guardar(f.slice(-20), FALLIDAS);
       var msg = 'No se pudo enviar la atención pendiente de ' + (item.nombre || 'trabajador') + ' (DNI ' + (item.body.dni || '') + ').\n\n' +
                 'Motivo: ' + ((r && r.error) || 'desconocido') + '\n\nPor favor regístrala nuevamente.';
-      try { if (typeof appAlert === 'function') appAlert(msg); else alert(msg); } catch (e) {}
+      try { if (typeof appAlert === 'function') appAlert(msg); else rlAvisar(msg); } catch (e) {}
       try { if (window.rlSalud) rlSalud.registrar('atencion_rechazada', 'saveAtencion', null, (r && r.error) || ''); } catch (e) {}
     }
   }).then(function () { procesando = false; pintar(); }, function () { procesando = false; pintar(); });

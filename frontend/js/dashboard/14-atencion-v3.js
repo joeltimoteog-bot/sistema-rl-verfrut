@@ -216,7 +216,7 @@ window.recordarWhatsApp = async function (nro) {
   var ok = (typeof appConfirm === 'function')
     ? await appConfirm('Se abrira WhatsApp con este mensaje para ' + (a.nombre || '') +
                        ' (' + a.celular + '):\n\n' + texto)
-    : confirm('Enviar recordatorio a ' + (a.nombre || '') + '?');
+    : await rlConfirmar('Enviar recordatorio a ' + (a.nombre || '') + '?');
   if (!ok) return;
 
   window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(texto), '_blank');

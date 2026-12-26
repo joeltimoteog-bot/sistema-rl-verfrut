@@ -17,7 +17,7 @@
   function dmy(s) { return s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + '/' + String(s).slice(0, 4) : ''; }
   function hoy() { return new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); }
   function n2(x) { return Number(x || 0).toFixed(2); }
-  function aviso(m) { if (typeof appAlert === 'function') return appAlert(m); alert(m); }
+  function aviso(m) { if (typeof appAlert === 'function') return appAlert(m); rlAvisar(m); }
   async function llamar(ruta, accion, cuerpo) {
     var b = Object.assign({}, cuerpo || {}, { usuario: (typeof USER !== 'undefined' && USER) ? USER.usuario : '' });
     if (ruta === 'horas/guardar/') b.client_id = 'hc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -123,12 +123,12 @@
   }
   async function descartar(dni) {
     var p = buscar(dni); if (!p) return;
-    var si = typeof appConfirm === 'function' ? await appConfirm('¿' + p.nombre + ' NO es cesado?\nDejará de aparecer como sugerencia y sigue en las listas.') : confirm(p.nombre + ': ¿no es cesado?');
+    var si = await rlConfirmar('¿' + p.nombre + ' NO es cesado?\nDejará de aparecer como sugerencia y sigue en las listas.');
     if (si) await guardar('horasCesadoMarcar', { dni: dni, nombre: p.nombre, empresa: p.empresa, descartar: true, motivo: 'NO ES CESADO' }, 'Listo: ' + p.nombre + ' sigue en las listas');
   }
   async function reactivar(dni) {
     var p = buscar(dni); if (!p) return;
-    var si = typeof appConfirm === 'function' ? await appConfirm('¿Reactivar a ' + p.nombre + '?\nVuelve al Resumen General y se le pueden registrar horas de nuevo.') : confirm('¿Reactivar a ' + p.nombre + '?');
+    var si = await rlConfirmar('¿Reactivar a ' + p.nombre + '?\nVuelve al Resumen General y se le pueden registrar horas de nuevo.');
     if (si) await guardar('horasCesadoQuitar', { dni: dni, motivo: 'REACTIVADO' }, '✅ ' + p.nombre + ' reactivado');
   }
   function verDetalle(dni) {

@@ -18,7 +18,7 @@
   function yo() { try { return (typeof USER !== 'undefined' && USER) ? String(USER.usuario || '').toLowerCase().trim() : ''; } catch (e) { return ''; } }
   function cache() { try { return (typeof CACHE !== 'undefined' && CACHE && Array.isArray(CACHE.usuarios)) ? CACHE.usuarios : []; } catch (e) { return []; } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function aviso(m, ok) { try { if (typeof window.mostrarToast === 'function') return window.mostrarToast(m, ok ? 'success' : 'error', 5000); } catch (e) {} try { if (typeof window.appAlert === 'function') return window.appAlert(m); } catch (e) {} alert(m); }
+  function aviso(m, ok) { try { if (typeof window.mostrarToast === 'function') return window.mostrarToast(m, ok ? 'success' : 'error', 5000); } catch (e) {} try { if (typeof window.appAlert === 'function') return window.appAlert(m); } catch (e) {} rlAvisar(m); }
 
   var css = document.createElement('style');
   css.textContent = '#ueOv{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:99990}' +

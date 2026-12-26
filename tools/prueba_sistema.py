@@ -3277,6 +3277,17 @@ with sync_playwright() as pw:
             ok('Mensajes: rlPedir pide el dato en la ventana del sistema (valor sugerido, Aceptar devuelve lo escrito, Cancelar devuelve nada)', r == {'v0': '2026-12-26', 'r1': '2026-12-27', 'r2': None} and not nativos, json.dumps(r) + ' nativos=' + str(nativos))
             r = pag.evaluate("""async () => { const p1 = rlConfirmar('Primera'); await new Promise(z => setTimeout(z, 200)); const r2 = await rlConfirmar('Segunda'); const n = document.querySelectorAll('.appmsys-overlay').length; const b = document.querySelector('.appmsys-overlay .appmsys-btn-primary'); if (b) b.click(); const r1 = await p1; await new Promise(z => setTimeout(z, 300)); const p3 = rlConfirmar('Tercera'); await new Promise(z => setTimeout(z, 200)); const n3 = document.querySelectorAll('.appmsys-overlay').length; const c = document.querySelector('.appmsys-overlay .appmsys-btn-gray'); if (c) c.click(); const r3 = await p3; return { r1, r2, n, n3, r3 }; }""")
             ok('Mensajes: con una pregunta abierta, un segundo clic no abre otra (como el navegador) y al cerrarla se puede volver a preguntar', r == {'r1': True, 'r2': False, 'n': 1, 'n3': 1, 'r3': False}, json.dumps(r))
+            nat = []   # _MENSAJES_RL_V1 tanda 3: en todo el sistema ya no quedan ventanas del navegador (salvo modal-system/mensajes-rl, que son el respaldo, y el archivo 86 que no se carga)
+            for fp in sorted((RAIZ / 'frontend').rglob('*')):
+                if fp.suffix not in ('.js', '.html') or '/lib/' in str(fp) or fp.name in ('modal-system.js', 'mensajes-rl.js', '86-auto-actualizar-v1.js'): continue
+                for nl, ln in enumerate(fp.read_text(encoding='utf-8', errors='ignore').split('\n'), 1):
+                    t = ln.strip()
+                    if t.startswith(('/*', '*', '//', '<!--')): continue
+                    m = re.search(r'(?<![\w.$])(?:window\.)?(alert|confirm|prompt)\(', ln)
+                    if m and not any(0 <= ln.find(c) < m.start() for c in ('/*', '//')) and not re.match(r'\s*[A-ZÁÉÍÓÚ]+:', ln): nat.append(fp.name + ':' + str(nl))
+            pags = ['almuerzos.html', 'capacitaciones.html', 'inventario.html', 'horas.html', 'e360-informe.html', 'informe-gerencial.html', 'monitor.html', 'dashboard.html', 'usuarios.html', 'programacion-eti.html']
+            sin = [h for h in pags if 'mensajes-rl.js?v=3' not in (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8') or (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('modal-system.js') > (RAIZ / 'frontend/pages' / h).read_text(encoding='utf-8').find('mensajes-rl.js?v=3')]
+            ok('Mensajes (tanda 3): ningun modulo usa ya alert/confirm/prompt del navegador y las paginas que los usaban cargan modal-system + mensajes-rl', not nat and not sin, 'quedan: ' + ', '.join(nat[:12]) + ' | sin carga: ' + ','.join(sin))
         pag.close()
 
     # ───────── _SEDE_ALM_V1 y _SEDE_PREAV_V1 (12-dic-2026): Almuerzos y Cartas de preaviso por sede ─────────
@@ -3316,6 +3327,7 @@ with sync_playwright() as pw:
     pag.on('dialog', lambda d: d.accept())
     SEDEP['almctl'] = 'ver'; RED['almctl'] = []
     pag.goto(BASE + 'frontend/pages/almuerzos.html', wait_until='load'); pag.wait_for_timeout(2500)
+    pag.evaluate(AUTO_MODAL, '')
     r = pag.evaluate("""async () => { await cargarLista(); const tb = document.getElementById('tbody').innerText, rows = [...document.querySelectorAll('#tbody tr')];
         const beto = rows.find(t => /BETO/.test(t.innerText)), ana = rows.find(t => /ANA PIURA/.test(t.innerText));
         return { activos: document.getElementById('kActivos').innerText, chips: document.getElementById('motivosChips').innerText, hint: document.getElementById('almCtlHint').innerText,

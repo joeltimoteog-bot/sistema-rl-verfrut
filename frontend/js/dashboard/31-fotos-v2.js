@@ -7,7 +7,7 @@ var HEIC_LIB='https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
 var IDS=['fFoto1','fFoto2','fFoto3','vFotos','cInforme','cReporte'];
 function esHeic(f){return /image\/hei[cf]/i.test(f.type||'')||/\.(heic|heif)$/i.test(f.name||'');}
 function esImagen(f){return /^image\//i.test(f.type||'')||/\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(f.name||'');}
-function avisar(m,t){try{mostrarToast(m,t||'error');}catch(e){try{alert(m);}catch(e2){}}}
+function avisar(m,t){try{mostrarToast(m,t||'error');}catch(e){try{rlAvisar(m);}catch(e2){}}}
 function msgDe(el){return el&&/^fFoto\d$/.test(el.id)?document.getElementById(el.id+'Msg'):el&&el.id==='vFotos'?document.getElementById('vFotosCount'):null;}
 
 /* ── 1) Fusiones: cámara o galería ─────────────────────────────────────── */

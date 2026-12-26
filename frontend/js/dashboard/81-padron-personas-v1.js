@@ -38,7 +38,7 @@
     try { var u = JSON.parse(sessionStorage.getItem('user') || 'null'); return u && u.usuario ? String(u.usuario).trim().toLowerCase() : ''; } catch (e) { return ''; }
   }
   var esCreador = function () { return usuario() === SOLO_USUARIO; };
-  var aviso = function (m, tipo) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, tipo || 'error'); } catch (e) {} if (tipo !== 'success') alert(m); };
+  var aviso = function (m, tipo) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, tipo || 'error'); } catch (e) {} if (tipo !== 'success') rlAvisar(m); };
   var nomCompleto = function (p) { return MAY(((p.apellidos || '') + ' ' + (p.nombres || '')).trim() || p.nombre_mostrar || ''); };
 
   /* ── servidor (límite de 30 s; nunca muestra textos técnicos) ── */

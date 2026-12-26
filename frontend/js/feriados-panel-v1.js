@@ -137,10 +137,10 @@
     on('fsCancel', 'click', function () { editando = null; pintar(CFG); });
     on('fsSede', 'change', function () { leerForm(); editando.sede = this.value; editando.sectores = []; editando.excluir = []; pintar(CFG); });
     Array.prototype.forEach.call(document.querySelectorAll('input[name=fsAlc]'), function (r) { r.addEventListener('change', function () { leerForm(); editando.alc = this.value; pintar(CFG); }); });
-    on('fsAddDia', 'click', function () {
+    on('fsAddDia', 'click', async function () {
       leerForm(); var f = $('fsFecha').value, t = $('fsTipo').value;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) { $('fsErr').textContent = 'Elige la fecha primero.'; return; }
-      if (!confirm((t === 'trabaja' ? 'SE TRABAJA' : 'SE DESCANSA') + ' el ' + fmt(f) + '\n\n¿Es correcto?')) return;
+      if (!await rlConfirmar((t === 'trabaja' ? 'SE TRABAJA' : 'SE DESCANSA') + ' el ' + fmt(f) + '\n\n¿Es correcto?')) return;
       editando.dias[f] = t; pintar(CFG);
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-fs-qd]'), function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); leerForm(); delete editando.dias[this.getAttribute('data-fs-qd')]; pintar(CFG); }); });
@@ -160,7 +160,7 @@
       pintar(CFG);
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-fs-on]'), function (b) { b.addEventListener('click', function () { var r = CFG.reglas[+this.getAttribute('data-fs-on')]; r.activa = r.activa === false; pintar(CFG); aviso(); }); });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-fs-del]'), function (b) { b.addEventListener('click', function () { var i = +this.getAttribute('data-fs-del'); if (!confirm('¿Quitar la regla "' + CFG.reglas[i].nombre + '"?')) return; CFG.reglas.splice(i, 1); pintar(CFG); aviso(); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fs-del]'), function (b) { b.addEventListener('click', async function () { var i = +this.getAttribute('data-fs-del'); if (!await rlConfirmar('¿Quitar la regla "' + CFG.reglas[i].nombre + '"?')) return; CFG.reglas.splice(i, 1); pintar(CFG); aviso(); }); });
     on('fsDia', 'change', function () { verDia = this.value; quien(); });
   }
   function aviso() { var m = $('ferMsg'); if (m) { m.style.color = '#fde047'; m.textContent = '⚠️ Hay cambios sin guardar: presiona 💾 Guardar configuración.'; } }

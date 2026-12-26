@@ -291,7 +291,7 @@ async function _permListaUsuarios() {
   return d;
 }
 async function permAbrir() {
-  if (!_permEsAdmin()) { alert('Solo un administrador puede cambiar permisos.'); return; }
+  if (!_permEsAdmin()) { rlAvisar('Solo un administrador puede cambiar permisos.'); return; }
   permCrearModal();
   document.getElementById('permOverlay').style.display = 'flex';
   permPintarLista({});

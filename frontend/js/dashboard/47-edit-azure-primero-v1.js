@@ -72,7 +72,7 @@ function edReintentar() {
       edQuitar(item);
       var f = edLeer(ED_FALLIDAS); f.push(Object.assign({}, item, { error: (r.j && r.j.error) || ('HTTP ' + r.status) })); edGuardar(f.slice(-20), ED_FALLIDAS);
       var msg = 'No se pudo enviar la edición pendiente de la atención N° ' + item.nro + '.\n\nMotivo: ' + ((r.j && r.j.error) || ('HTTP ' + r.status)) + '\n\nPor favor vuelve a editarla.';
-      try { if (typeof appAlert === 'function') appAlert(msg); else alert(msg); } catch (e) {}
+      try { if (typeof appAlert === 'function') appAlert(msg); else rlAvisar(msg); } catch (e) {}
     }   /* sin respuesta, 401, 423 o 5xx: se reintenta en el proximo ciclo */
   }).then(function () { edProcesando = false; edPintar(); }, function () { edProcesando = false; edPintar(); });
 }

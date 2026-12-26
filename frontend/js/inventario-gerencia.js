@@ -219,7 +219,7 @@
   function pdf() {
     var R = G.datos; if (!R || !R.evento) return;
     var w = window.open('', '_blank');
-    if (!w) { alert('El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes para este sitio e intenta de nuevo.'); return; }
+    if (!w) { rlAvisar('El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes para este sitio e intenta de nuevo.'); return; }
     var e = R.evento, titulo = 'Reporte ' + e.titulo + ' ' + e.anio + ' - Sede ' + (R.sede_nombre || '');
     var estilo = ($('invGerCss') || {}).textContent || '';
     w.document.open();
@@ -263,7 +263,7 @@
       });
       var nom = ('Reporte gerencia ' + e.titulo + ' ' + e.anio + ' ' + (R.sede_nombre || '')).replace(/[^\p{L}\p{N}\s.-]/gu, '').replace(/\s+/g, ' ').trim();
       X.writeFile(wb, nom + '.xlsx');
-    } catch (er) { alert('No se pudo preparar el Excel. Intenta de nuevo.'); }
+    } catch (er) { rlAvisar('No se pudo preparar el Excel. Intenta de nuevo.'); }
     finally { if (btn) { btn.disabled = false; btn.innerHTML = t0; } }
   }
   window._invGerencia = { pintar: pintar, cargar: cargar, G: G, _reporteHtml: reporteHtml };

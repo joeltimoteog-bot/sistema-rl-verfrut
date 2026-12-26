@@ -13,7 +13,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
   function yo() { try { return k((typeof USER !== 'undefined' && USER && USER.usuario) || JSON.parse(sessionStorage.getItem('user') || '{}').usuario); } catch (e) { return ''; } }
-  function aviso(m, t) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, t); } catch (e) {} alert(m); }
+  function aviso(m, t) { try { if (typeof mostrarToast === 'function') return mostrarToast(m, t); } catch (e) {} rlAvisar(m); }
 
   function cargarElim() {
     return fetch(BASE + '/usuarios/lista?incluirEliminados=1', { cache: 'no-store' })

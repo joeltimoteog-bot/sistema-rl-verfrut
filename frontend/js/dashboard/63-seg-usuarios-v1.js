@@ -46,7 +46,7 @@
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d && d.success) { try { (window.toast || window.notify || alert)('🔓 ' + usr + ': bloqueo liberado'); } catch (e) {} return cargar(true); }
         throw new Error((d && d.error) || 'No se pudo desbloquear');
-      }).catch(function (e) { alert('❌ ' + e.message); btn.disabled = false; btn.textContent = '🔓 Desbloquear'; });
+      }).catch(function (e) { rlAvisar('❌ ' + e.message); btn.disabled = false; btn.textContent = '🔓 Desbloquear'; });
   }
   /* engancha el dibujo de la tabla del dashboard */
   var orig = window._renderUs;

@@ -28,7 +28,7 @@
   function tk() { try { return sessionStorage.getItem('rl_token') || ''; } catch (e) { return ''; } }
   function ahoraTxt(iso) { var d = iso ? new Date(iso) : new Date(); if (isNaN(d)) d = new Date(); var p = function (n) { return ('0' + n).slice(-2); }; return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   function toast(m, t) { try { if (typeof mostrarFeedback === 'function') mostrarFeedback(t === 'error' ? 'err' : t === 'warn' ? 'dup' : 'ok', m); else if (typeof mostrarToast === 'function') mostrarToast(m, t); } catch (e) {} }
-  async function pregunta(msg) { try { if (typeof appConfirm === 'function') return await appConfirm(msg); } catch (e) {} return confirm(msg); }
+  async function pregunta(msg) { return rlConfirmar(msg); }   /* _MENSAJES_RL_V1 */
 
   /* ── estado ── */
   var KEY = 'rl_cap_firma_' + ((usr() || {}).usuario || '');

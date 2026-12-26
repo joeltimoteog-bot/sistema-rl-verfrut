@@ -16,7 +16,7 @@
   var LOGO = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/img/unifrutti-logo.png';
   var XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
   var $ = function (id) { return document.getElementById(id); };
-  var avisar = function (m) { try { if (typeof toast === 'function') toast(m, 5000); else alert(m); } catch (e) {} };
+  var avisar = function (m) { try { if (typeof toast === 'function') toast(m, 5000); else rlAvisar(m); } catch (e) {} };
 
   function usuario() { try { var r = sessionStorage.getItem('user'); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } }
   function cargar(src) { return new Promise(function (ok, no) { var e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = function () { no(new Error('No se pudo cargar ' + src)); }; document.head.appendChild(e); }); }
@@ -108,7 +108,7 @@
           if (!window.etiPorSupervisor) await cargar('../js/progeti-por-supervisor-v1.js?v=5');
           if (!window.etiEstadisticas) await cargar('../js/progeti-estadisticas-v1.js?v=2');
           window.etiEstadisticas.abrir();
-        } catch (er) { alert('No se pudo abrir Estadísticas: ' + er.message); }
+        } catch (er) { rlAvisar('No se pudo abrir Estadísticas: ' + er.message); }
       };
       tabs.appendChild(e2);
     }

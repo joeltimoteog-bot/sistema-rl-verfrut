@@ -60,7 +60,7 @@
   /* ── falta del dia ── */
   async function falta(dni, quitar) {
     var c = (colaboradores || []).find(function (x) { return String(x.dni) === String(dni); }); if (!c) return;
-    if (!quitar && !confirm('¿Marcar FALTA de hoy a ' + c.nombre + '?\nEstaba programado y no vino.')) return;
+    if (!quitar && !await rlConfirmar('¿Marcar FALTA de hoy a ' + c.nombre + '?\nEstaba programado y no vino.')) return;
     try {
       var d = await post({ action: 'almFalta', dni: String(dni), quitar: !!quitar });
       if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo guardar');
@@ -123,7 +123,7 @@
     } catch (x) { aviso('✗ ' + x.message, true); btn.disabled = false; btn.textContent = 'Guardar novedad'; }
   }
   async function anular(id, dni) {
-    if (!confirm('¿Anular esta novedad? La persona vuelve a programarse en esas fechas.')) return;
+    if (!await rlConfirmar('¿Anular esta novedad? La persona vuelve a programarse en esas fechas.')) return;
     try {
       var d = await post({ action: 'almNovedadQuitar', id: id });
       if (!d || !d.success) throw new Error((d && d.error) || 'No se pudo anular');
