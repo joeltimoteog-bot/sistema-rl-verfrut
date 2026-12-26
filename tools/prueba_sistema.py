@@ -3248,6 +3248,22 @@ with sync_playwright() as pw:
         if 'calculo' in ruta:
             v = pag.evaluate("(typeof OFICIAL !== 'undefined' && OFICIAL) ? OFICIAL.version + '|' + P.rmv : 'sin oficiales'")
             ok('Calculo: los parametros oficiales salen de Supabase (no de la hoja de Google)', v == 'vPRUEBA-SUPABASE|1130' and 'calcParamsLeer' not in RED['google'], v + ' | google: ' + ','.join(sorted(set(RED['google']))))
+            # _MENSAJES_RL_V1 (26-dic-2026): confirmaciones y avisos con la ventana del sistema (no la gris del navegador)
+            nativos = []; pag.on('dialog', lambda d: (nativos.append(d.message), d.dismiss()))
+            r = pag.evaluate("""async () => { P.horarios.push(JSON.parse(JSON.stringify(P.horarios[0]))); const n0 = P.horarios.length;
+                const pr = quitarHorario(n0 - 1); await new Promise(z => setTimeout(z, 400));
+                const ov = document.querySelector('.appmsys-overlay'); const txt = ov ? ov.innerText : '';
+                const cancelar = ov && [...ov.querySelectorAll('button')].find(b => /cancel/i.test(b.textContent) || b.classList.contains('appmsys-btn-gray'));
+                if (cancelar) cancelar.click(); await pr; await new Promise(z => setTimeout(z, 400)); const n1 = P.horarios.length;
+                const pr2 = quitarHorario(n0 - 1); await new Promise(z => setTimeout(z, 400));
+                const ov2 = document.querySelector('.appmsys-overlay'); const okb = ov2 && ov2.querySelector('.appmsys-btn-primary, .appmsys-btn-danger');
+                if (okb) okb.click(); await pr2; await new Promise(z => setTimeout(z, 400));
+                return { txt, n0, n1, n2: P.horarios.length, tipos: [typeof rlConfirmar, typeof rlAvisar, typeof appConfirm].join(',') }; }""")
+            ok('Calculo: "Quitar horario" pregunta con la ventana del sistema; Cancelar no quita y Aceptar quita', 'Quitar el horario' in r['txt'] and r['n1'] == r['n0'] and r['n2'] == r['n0'] - 1 and r['tipos'] == 'function,function,function' and not nativos, json.dumps(r, ensure_ascii=False) + ' nativos=' + str(nativos))
+            r = pag.evaluate("""async () => { const pr = rlAvisar('✅ Prueba de aviso'); await new Promise(z => setTimeout(z, 300)); const ov = document.querySelector('.appmsys-overlay'); const t = ov ? ov.innerText : ''; const b = ov && ov.querySelector('.appmsys-btn-primary'); if (b) b.click(); await pr; return t; }""")
+            ok('Calculo: los avisos salen en la ventana del sistema (sin alert del navegador)', 'Prueba de aviso' in r and not nativos, r[:120] + ' nativos=' + str(nativos))
+            fuente = (RAIZ / 'frontend/pages/calculo-remunerativo.html').read_text(encoding='utf-8') + (RAIZ / 'frontend/pages/programacion-eti.html').read_text(encoding='utf-8')
+            ok('Calculo y Programacion ETI: ya no usan alert/confirm/prompt del navegador y cargan modal-system + mensajes-rl', not re.search(r'(?<![\w.])(alert|confirm|prompt)\(', fuente) and fuente.count('../js/mensajes-rl.js') == 2 and fuente.count('../js/modal-system.js') == 2)
         pag.close()
 
     # ───────── _SEDE_ALM_V1 y _SEDE_PREAV_V1 (12-dic-2026): Almuerzos y Cartas de preaviso por sede ─────────

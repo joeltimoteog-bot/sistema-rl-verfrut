@@ -4,6 +4,8 @@
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
+<script src="../js/modal-system.js"></script>  <!-- _MENSAJES_RL_V1 (26-dic): ventanas del sistema en vez de las del navegador -->
+<script src="../js/mensajes-rl.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Programación ETI · Sistema RL</title>
@@ -614,7 +616,7 @@ $('anual').addEventListener('click',async e=>{
   if(sd){
     const emp=sd.dataset.seed, y=2026, cols=EMPRESAS[emp].cols, celdas={};
     Object.entries(SEED_2026[emp]).forEach(([t,ws])=>ws.forEach(w=>cols.forEach(c=>celdas[c+'|'+w]=t)));
-    if(!confirm(`Cargar la proyección 2026 de ${EMPRESAS[emp].nom} (${Object.keys(celdas).length} celdas) tal como está en tu Excel.\n\nSolo pinta el cronograma: NO crea programaciones ni envía alertas a los supervisores.`))return;
+    if(!await rlConfirmar(`Cargar la proyección 2026 de ${EMPRESAS[emp].nom} (${Object.keys(celdas).length} celdas) tal como está en tu Excel.\n\nSolo pinta el cronograma: NO crea programaciones ni envía alertas a los supervisores.`))return;
     if(await guardarPlan(y,emp,celdas))toast('📥 Proyección 2026 cargada');
     return;
   }
@@ -769,7 +771,7 @@ function verDetalle(id){
   $('btnCerrar').onclick=()=>$('modal').style.display='none';
   if($('btnReprog'))$('btnReprog').onclick=()=>reprogramar(p);
   if(puedeAnular)$('btnAnular').onclick=async()=>{
-    if(!confirm('¿Anular esta programación? Desaparecerá también para el supervisor.'))return;
+    if(!await rlConfirmar('¿Anular esta programación? Desaparecerá también para el supervisor.'))return;
     try{await deleteDoc(doc(db,COL_PROG,p.id));$('modal').style.display='none';toast('🗑️ Programación anulada');}
     catch(err){console.error(err);toast('❌ No se pudo anular');}
   };
@@ -837,9 +839,9 @@ function regen(){
   chips();
 }
 $('pIni').addEventListener('change',regen); $('pFin').addEventListener('change',regen);
-$('btnExtra').addEventListener('click',()=>{const f=$('pExtra').value;if(!f)return toast('Elige una fecha');
+$('btnExtra').addEventListener('click',async()=>{const f=$('pExtra').value;if(!f)return toast('Elige una fecha');
   if(sel.includes(f))return toast('⚠️ Esa fecha ya está');
-  if(!esHabil(dt(f))&&!confirm('Esa fecha es domingo/feriado/no hábil. ¿Agregarla igual?'))return;
+  if(!esHabil(dt(f))&&!(await rlConfirmar('Esa fecha es domingo/feriado/no hábil. ¿Agregarla igual?')))return;
   sel.push(f);sel.sort();$('pExtra').value='';chips();});
 function onSup(){$('pAsuntoBox').style.display=$('pTema').value==='COMUNICADOS'?'':'none';const v=$('pSup').value;$('pEnlace').innerHTML=v?htmlEnlace(v.split('|')[0],$('pTema').value):'';avisoDup();}
 $('pSup').addEventListener('change',onSup);
@@ -857,7 +859,7 @@ $('btnGuardar').addEventListener('click',async()=>{
   const v=$('pSup').value,tema=$('pTema').value;
   if(!v||!tema||!sel.length)return toast('Completa supervisor, tipo y al menos una fecha');
   if(tema==='COMUNICADOS'&&!$('pAsunto').value.trim()){$('pAsunto').focus();return toast('📢 Escribe el asunto del comunicado');}
-  if($('pAviso').textContent&&!confirm('Hay fechas que ya están programadas para este sector y tipo. ¿Guardar de todas formas?'))return;
+  if($('pAviso').textContent&&!await rlConfirmar('Hay fechas que ya están programadas para este sector y tipo. ¿Guardar de todas formas?'))return;
   const [supervisor,sector]=v.split('|'); const fechas=[...sel].sort();
   const en=enlaceDe(supervisor);
   const btn=$('btnGuardar'); btn.disabled=true;
@@ -943,7 +945,7 @@ $('btnCopiar').addEventListener('click',async()=>{
   const y=+$('fAnio').value,y2=y+1,f=$('fEmp').value,emps=f?[f]:['RAPEL','VERFRUT'];
   const vacios=emps.filter(e=>!Object.keys(planDe(y2,e)).length);
   if(!vacios.length)return toast(`⚠️ ${y2} ya tiene proyección. Bórrala primero si quieres copiar.`,4500);
-  if(!confirm(`Copiar la proyección ${y} → ${y2} de ${vacios.map(e=>EMPRESAS[e].logo).join(' y ')} (mismas semanas y colores).\n\nSolo pinta el cronograma: NO crea programaciones ni envía alertas.`))return;
+  if(!await rlConfirmar(`Copiar la proyección ${y} → ${y2} de ${vacios.map(e=>EMPRESAS[e].logo).join(' y ')} (mismas semanas y colores).\n\nSolo pinta el cronograma: NO crea programaciones ni envía alertas.`))return;
   let n=0;for(const e of vacios){const pl=planDe(y,e);if(Object.keys(pl).length){if(await guardarPlan(y2,e,{...pl}))n++;}}
   if(n){toast(`📋 Proyección copiada a ${y2}`);if([...$('fAnio').options].some(o=>+o.value===y2)){$('fAnio').value=y2;mAnio=y2;render();}}
   else toast('⚠️ No hay nada proyectado en '+y+' para copiar');
@@ -975,8 +977,8 @@ function fantasmasDe(fecha,d){
 }
 /* popover: programar en un dia */
 let _popSel=null;
-function abrirDia(fecha){
-  if(!esHabil(dt(fecha))&&!confirm('Ese día no es hábil (domingo/feriado/sábado de temporada baja). ¿Programar igual?'))return;
+async function abrirDia(fecha){
+  if(!esHabil(dt(fecha))&&!await rlConfirmar('Ese día no es hábil (domingo/feriado/sábado de temporada baja). ¿Programar igual?'))return;
   const x=semanaETI(fecha),pend=pendientesSemana(fecha),d=dt(fecha);
   const DIAS_T=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
   _popSel=pend.length?0:null;
@@ -1000,7 +1002,7 @@ function abrirDia(fecha){
     if(!q.sup){toast(`⚠️ ${colLbl(q.sec)} no tiene supervisor activo. Agrégalo en Capacitaciones ETI → Supervisores.`,5000);return;}
     const tema=TEMA_DE[q.t];
     const dup=PROGS.filter(p=>normSect(p.sector)===q.sec&&p.tema===tema&&fechasDe(p).includes(fecha));
-    if(dup.length&&!confirm('Ya existe '+tipoDe(tema).t+' para '+colLbl(q.sec)+' ese día. ¿Guardar de todas formas?'))return;
+    if(dup.length&&!await rlConfirmar('Ya existe '+tipoDe(tema).t+' para '+colLbl(q.sec)+' ese día. ¿Guardar de todas formas?'))return;
     const b=$('popOk');b.disabled=true;b.textContent='Guardando…';
     try{
       await crearProgramacion({supervisor:q.sup.nombre,sector:q.sup.sector,tema,fechas:[fecha],turno:$('popTurno').value||'',obs:''});

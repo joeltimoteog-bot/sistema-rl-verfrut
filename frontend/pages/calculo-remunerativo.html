@@ -4,6 +4,8 @@
 <script src="/sistema-rl-verfrut/frontend/js/azure-token.js?v=20"></script>  <!-- _AZ_TOKEN_V1: la sesion va en toda consulta a Azure (debe ser el primer script) -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia.js?v=3"></script>  <!-- _VIGIA_V1 (02-nov): tiempo real, detecta cambios en Azure cada 15 s -->
 <script src="/sistema-rl-verfrut/frontend/js/vigia-paginas.js?v=1" defer></script>
+<script src="../js/modal-system.js"></script>  <!-- _MENSAJES_RL_V1 (26-dic): ventanas del sistema en vez de las del navegador -->
+<script src="../js/mensajes-rl.js?v=1"></script>
 <script src="/sistema-rl-verfrut/frontend/js/firebase-llave.js?v=1"></script> <!-- _FB_LLAVE_V1 (18-oct): llave anonima para presencia/mensajes/trafico (debe ir antes de trafico.js/presencia.js) -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -797,12 +799,12 @@ function quitarFeriado(f) { P.feriados = P.feriados.filter(x => x !== f); render
 function _basicaCambio() { var f = parseFloat(v('pFactor')) || P.factorBruta, b = parseFloat(v('pBasica')) || 0; if (b) el('pBruta').value = Math.round(b * f * 100) / 100; }
 function _brutaCambio() { var f = parseFloat(v('pFactor')) || P.factorBruta, b = parseFloat(v('pBruta')) || 0; if (b) el('pBasica').value = Math.round(b / f * 100) / 100; }
 function guardarParams() {
-  if (!_crEsDueno()) { alert('🔒 Solo el administrador del sistema puede modificar los parámetros.'); return; }   /* _CALC_DUENO_V1 */
+  if (!_crEsDueno()) { rlAvisar('🔒 Solo el administrador del sistema puede modificar los parámetros.'); return; }   /* _CALC_DUENO_V1 */
   leerParamsUI(); P._modLocal = true;
   localStorage.setItem(LS_KEY, JSON.stringify(P));
   el('qBruta').value = P.remBruta; el('hBruta').value = pVigente(P).remBruta;   /* _RMV_2026_V1 */
   el('dBasica').value = Math.round(basicaDe(pVigente(P)) * 100) / 100;
-  renderCal(); renderPar(); alert('✅ Parámetros guardados en este equipo');
+  renderCal(); renderPar(); rlAvisar('✅ Parámetros guardados en este equipo');
 }
 /* _HORARIOS_V1: edicion de la tabla de horarios (solo el dueño: la pestaña queda bloqueada para los demas) */
 function setHorario(i, c, val) {
@@ -815,9 +817,9 @@ function addHorario() {
   const n = JSON.parse(JSON.stringify(ult)); n.desde = fmtISO(new Date()); n.nota = 'Nuevo horario';
   P.horarios.push(n); renderPar(); try { renderCal(); } catch (e) {}
 }
-function quitarHorario(i) {
-  if (P.horarios.length <= 1) { alert('Debe quedar al menos un horario.'); return; }
-  if (!confirm('¿Quitar el horario que rige desde ' + P.horarios[i].desde + '?')) return;
+async function quitarHorario(i) {
+  if (P.horarios.length <= 1) { rlAvisar('Debe quedar al menos un horario.'); return; }
+  if (!(await rlConfirmar('¿Quitar el horario que rige desde ' + P.horarios[i].desde + '?'))) return;
   P.horarios.splice(i, 1); renderPar(); try { renderCal(); } catch (e) {}
 }
 function leerParamsUI() {
@@ -829,12 +831,12 @@ function leerParamsUI() {
   P.tarifaBonoAplicacion = parseFloat(v('pBonoAp'));
   P.jornadaAltaLV = parseFloat(v('pJA')); P.jornadaBajaLV = parseFloat(v('pJB')); P.jornadaBajaSab = parseFloat(v('pJS'));
 }
-function restaurarParams() {
+async function restaurarParams() {
   if (!_crEsDueno()) { volverOficiales(); return; }   /* _CALC_DUENO_V1 */
-  if (typeof OFICIAL !== 'undefined' && OFICIAL && OFICIAL.params) { if (confirm('¿Volver a los parámetros OFICIALES publicados por el administrador?')) volverOficiales(); return; }   /* _CALC_PARAMS_V1 */
-  if (!confirm('¿Restaurar todos los parámetros a los valores 2026 del Excel oficial?')) return;
+  if (typeof OFICIAL !== 'undefined' && OFICIAL && OFICIAL.params) { if (await rlConfirmar('¿Volver a los parámetros OFICIALES publicados por el administrador?')) volverOficiales(); return; }   /* _CALC_PARAMS_V1 */
+  if (!(await rlConfirmar('¿Restaurar todos los parámetros a los valores 2026 del Excel oficial?'))) return;
   localStorage.removeItem(LS_KEY); P = JSON.parse(JSON.stringify(PARAMS_DEFAULT));
-  initQuin(); initDia(); initHE(); renderPar(); renderCal(); alert('✅ Valores restaurados');
+  initQuin(); initDia(); initHE(); renderPar(); renderCal(); rlAvisar('✅ Valores restaurados');
 }
 
 /* ════════ INIT ════════ */
@@ -908,7 +910,7 @@ function crPreviewRem(){
 }
 function crAplicarRem(){
   var m = parseFloat(el('crRemMonto').value) || 0;
-  if (m <= 0) { alert('Escribe un monto mayor a cero.'); return; }
+  if (m <= 0) { rlAvisar('Escribe un monto mayor a cero.'); return; }
   var fac = P.factorBruta || 1.2638;
   var bruta = el('crRemTipo').value === 'basica' ? m * fac : m;
   el('qBruta').value = Math.round(bruta*100)/100;
@@ -971,7 +973,7 @@ function crCalcTurno(){
 /* Vuelca el reparto en las casillas de la quincena elegida.
    modo 'todo'   -> también reemplaza las horas normales (pasa a modo manual)
    modo 'extras' -> solo nocturnas y horas extras; deja las horas del calendario */
-function crAplicarTurno(q, modo){
+async function crAplicarTurno(q, modo){
   var rep = window._crRep, dias = window._crDias || 1;
   if (!rep) return;
   if (!qManual) renderQuin();
@@ -979,7 +981,7 @@ function crAplicarTurno(q, modo){
   var aviso = modo === 'todo'
     ? 'Se reemplazarán las horas normales, nocturnas y todas las horas extras de la ' + etiqueta + '.\n\nAdemás se cambiará a "horas manuales" para que se usen estas y no las del calendario.'
     : 'Se reemplazarán solo las horas nocturnas y las horas extras de la ' + etiqueta + '.\nLas horas normales seguirán saliendo del calendario.';
-  if (!confirm(aviso + '\n\n¿Continuar?')) return;
+  if (!(await rlConfirmar(aviso + '\n\n¿Continuar?'))) return;
 
   var m = qManual[q];
   m.hrsBasicoNoc = Math.round(rep.normNoc * dias * 100) / 100;
@@ -1075,18 +1077,18 @@ function renderOficial() {
     'Los cálculos de octubre en adelante ya usan S/ ' + fnum(rh) + '. Pon la RMV en S/ ' + fnum(rh) + ' (la Rem. Bruta al mínimo se ajusta sola), guarda' + (_crEsAdmin() ? ' y <b>publica como oficiales</b>.' : '.'));
   d.innerHTML = html;
 }
-function publicarOficiales() {
+async function publicarOficiales() {
   leerParamsUI();
   var u = _crUser();
-  if (!confirm('Se publicarán estos parámetros (RMV S/ ' + fnum(P.rmv) + ', Rem. Bruta S/ ' + fnum(P.remBruta) + ', tasas AFP, jornadas y feriados) como OFICIALES.\n\nTodos los usuarios los usarán al abrir el módulo.\n\n¿Continuar?')) return;
+  if (!await rlConfirmar('Se publicarán estos parámetros (RMV S/ ' + fnum(P.rmv) + ', Rem. Bruta S/ ' + fnum(P.remBruta) + ', tasas AFP, jornadas y feriados) como OFICIALES.\n\nTodos los usuarios los usarán al abrir el módulo.\n\n¿Continuar?')) return;
   _calcPedir('guardar', { params: _crLimpio(P) })   /* _CALC_SUPABASE_V1: se publica en Supabase (quien publica sale de la sesion) */
     .then(function (j) {
-      if (!j || !j.success) { alert('❌ ' + ((j && j.error) || 'No se pudo publicar.')); return; }
+      if (!j || !j.success) { rlAvisar('❌ ' + ((j && j.error) || 'No se pudo publicar.')); return; }
       OFICIAL = { params: _crLimpio(P), version: j.version, fecha: 'hace un momento', por: u.usuario };
       P._oficialVersion = j.version; P._modLocal = false;
       try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch (e) {}
-      renderPar(); alert('✅ Parámetros publicados como oficiales (' + j.version + ').');
-    }).catch(function () { alert('📡 Sin conexión: no se pudo publicar. Intenta nuevamente.'); });
+      renderPar(); rlAvisar('✅ Parámetros publicados como oficiales (' + j.version + ').');
+    }).catch(function () { rlAvisar('📡 Sin conexión: no se pudo publicar. Intenta nuevamente.'); });
 }
 
 /* ── _FERIADOS_V1: aviso de diferencias con los feriados nacionales ── */
