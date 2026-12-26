@@ -41,7 +41,7 @@
   function sistema() {
     if (/bienestar-social/.test(ruta) || $('proWelcome')) return 'bs';
     if (/eti-evaluacion|evaluacion/.test(ruta)) return 'eval';
-    if (/sistema-eti/.test(ruta)) return 'cap';
+    if (/sistema-eti|\/eti\/capacitaciones/.test(ruta)) return 'cap';   /* _ETI_UNIDO_V1 */
     if ($('appPage')) return 'cap';
     if ($('eti-side') || $('slogin')) return 'eval';
     return '';

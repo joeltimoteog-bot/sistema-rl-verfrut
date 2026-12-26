@@ -3433,6 +3433,15 @@ for _fp in ETI_DIR.rglob('*'):
         for _m in re.findall(r"""["'](/(?:sistema-eti|eti-evaluacion-verfrut)/[^"']*)""", _fp.read_text(encoding='utf-8', errors='ignore')): _abs.append(_fp.name + ': ' + _m)
 ok('ETI (fase 1): la copia no apunta con rutas fijas a /sistema-eti/ ni a /eti-evaluacion-verfrut/ (funciona en su carpeta nueva)', not _abs, '; '.join(_abs[:6]))
 
+# _ETI_UNIDO_V1 fase 2: el ingreso, la barra de modulos y los informes abren ETI en su direccion nueva (las viejas redirigen desde sus repositorios)
+_idx = (RAIZ / 'index.html').read_text(encoding='utf-8'); _pgh = (RAIZ / 'frontend/js/plataforma-gh.js').read_text(encoding='utf-8'); _inf = (RAIZ / 'frontend/js/eti-informes-acceso-v1.js').read_text(encoding='utf-8')
+_NC = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/eti/capacitaciones/'; _NE = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/eti/evaluaciones/'
+ok('ETI (fase 2): el ingreso (tarjetas ETI), la barra de modulos y los Informes ETI abren las direcciones nuevas; ya no enlazan a /sistema-eti/ ni a /eti-evaluacion-verfrut/',
+   ("irAConSSO('" + _NC + "')") in _idx and ("irAConSSO('" + _NE + "')") in _idx and _pgh.count(_NC) == 1 and _pgh.count(_NE) == 1 and _NE in _inf
+   and not re.search(r'sistemarrll\.com/(sistema-eti|eti-evaluacion-verfrut)/', _idx + _pgh + _inf))
+_rx = re.search(r"var SIS = (/.*?/)\.test\(ruta\) \? 'eval' : \((/.*?/)\.test", _pgh)
+ok('ETI (fase 2): la barra reconoce Capacitaciones tambien en la direccion nueva (y Evaluaciones sigue reconocida)', _rx and '\\/eti\\/capacitaciones' in _rx.group(2) and 'evaluacion' in _rx.group(1))
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:

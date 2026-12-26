@@ -17,7 +17,7 @@
      con la sede de cada ingreso (archivo aparte: frontend/js/ingreso-gh.js; se carga aunque la imagen institucional este apagada). */
   try {
     if (!window._INGRESO_GH_V1 && !document.getElementById('ghIngresoJs')) {
-      var ghIng = document.createElement('script'); ghIng.id = 'ghIngresoJs'; ghIng.src = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/js/ingreso-gh.js?v=1';
+      var ghIng = document.createElement('script'); ghIng.id = 'ghIngresoJs'; ghIng.src = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/js/ingreso-gh.js?v=2';
       (document.head || document.documentElement).appendChild(ghIng);
     }
   } catch (e) {}
@@ -27,7 +27,7 @@
   var LOGO = BASE + 'img/unifrutti-logo.png';
   var SALUD = 'https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/salud?forceFunctionRegion=sa-east-1';
   var ruta = String(location.pathname || '').toLowerCase();
-  var SIS = /eti-evaluacion|evaluacion/.test(ruta) ? 'eval' : (/sistema-eti/.test(ruta) ? 'cap' : 'otro');
+  var SIS = /eti-evaluacion|evaluacion/.test(ruta) ? 'eval' : (/sistema-eti|\/eti\/capacitaciones/.test(ruta) ? 'cap' : 'otro')   /* _ETI_UNIDO_V1: + direccion nueva */;
   /* en la carpeta local de pruebas el sistema se reconoce por su estructura */
   function sistema() {
     if (SIS !== 'otro') return SIS;
@@ -135,8 +135,8 @@
       '<span class="gh-nom"><b>UNIFRUTTI PERÚ</b><small>Plataforma de Gestión Humana</small></span></span>' +
       '<nav aria-label="Sistemas de la plataforma">' +
       '<a href="#" data-gh="rrll"><span class="gh-l">Relaciones Laborales</span><span class="gh-c">RR.LL.</span></a>' +
-      '<a href="https://sistemarrll.com/eti-evaluacion-verfrut/"' + (s === 'eval' ? ' class="on" aria-current="page"' : '') + '><span class="gh-l">Evaluación ETI</span><span class="gh-c">Evaluación</span></a>' +
-      '<a href="https://sistemarrll.com/sistema-eti/"' + (s === 'cap' ? ' class="on" aria-current="page"' : '') + '><span class="gh-l">Capacitaciones ETI</span><span class="gh-c">Capacitación</span></a>' +
+      '<a href="https://sistemarrll.com/sistema-rl-verfrut/frontend/eti/evaluaciones/"' + (s === 'eval' ? ' class="on" aria-current="page"' : '') + '><span class="gh-l">Evaluación ETI</span><span class="gh-c">Evaluación</span></a>' +
+      '<a href="https://sistemarrll.com/sistema-rl-verfrut/frontend/eti/capacitaciones/"' + (s === 'cap' ? ' class="on" aria-current="page"' : '') + '><span class="gh-l">Capacitaciones ETI</span><span class="gh-c">Capacitación</span></a>' +
       '</nav>' +
       '<span class="gh-sede" id="gh-sede" style="display:none" title="Sede con la que trabaja en este sistema"></span>' +   /* _GH_SEDE_V1 */
       '<span class="gh-estado" id="gh-estado" title="Estado del servidor"><i></i><span>Servidor en línea</span></span>';

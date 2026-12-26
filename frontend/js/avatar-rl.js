@@ -61,7 +61,7 @@
   if (apagado) return;
 
   /* ── Capacitaciones ETI y Evaluaciones ETI: sexo y jefatura se piden al servidor con la sesion que ya tiene la pagina ── */
-  var esETI = /sistema-eti|evaluacion|eti-evaluacion/i.test(location.pathname) || !!document.getElementById('sfAvatar') || !!document.getElementById('es-av');
+  var esETI = /sistema-eti|evaluacion|eti-evaluacion|\/frontend\/eti\//i.test(location.pathname) || !!document.getElementById('sfAvatar') || !!document.getElementById('es-av');
   if (!esETI) return;
   var API = 'https://exdjzbfinppzatjyimxn.supabase.co/functions/v1/api/auth/sso?forceFunctionRegion=sa-east-1';
   var pidiendo = false, sexoETI = null, jefeETI = false, tokenVisto = '';
