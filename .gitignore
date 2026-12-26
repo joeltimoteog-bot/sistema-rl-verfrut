@@ -60,3 +60,8 @@ migracion/estado-corte.json
 migracion/inventario-campos-eti.txt
 migracion/verificar-bs.js
 migracion/verificar-elim.js
+
+# _MAQUETAS_RETIRADAS (26-dic-2026): maquetas de prueba; quedan en la PC pero ya no se publican
+/login-preview.html
+/modulos-preview.html
+/dashboard-theme-preview.html

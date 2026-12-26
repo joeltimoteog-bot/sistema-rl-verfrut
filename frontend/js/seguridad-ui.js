@@ -400,6 +400,9 @@
   function tokenPayload() { try { var t = token(); if (!t) return {}; var p = t.split('.')[1]; p = p.replace(/-/g, '+').replace(/_/g, '/'); while (p.length % 4) p += '='; return JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(p), function (c) { return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2); }).join(''))); } catch (e) { return {}; } }
   function claveDebil() { var p = tokenPayload(); return p.cd === 1; }
   function cambioObligatorio() { var p = tokenPayload(); return p.co === 1; }
+  /* _CLAVE_VENCE_V1: cv = dias para que venza la clave (0 = vencida; -1 o ausente = sin aviso) */
+  function diasVence() { var p = tokenPayload(); return (typeof p.cv === 'number' && p.cv >= 0) ? p.cv : -1; }
+  function avisoPospuestoKey() { var u = usuario(); return 'rl_clave_vence_luego_' + String((u && u.usuario) || '').toLowerCase(); }
   function claveClaveOk() { var u = usuario(); return 'rl_clave_ok_' + String((u && u.usuario) || '').toLowerCase(); }
   function evaluarClave(c, u) {   /* misma regla que shared/clave-politica.js */
     c = String(c || ''); u = String(u || '').trim().toLowerCase(); var cl = c.toLowerCase();
@@ -429,7 +432,7 @@
       if (sinError !== true) $('pwErr').textContent = (n && $('pwRep').value && !igual) ? 'Las dos contraseñas nuevas no coinciden.' : (n && !distinta ? 'La nueva debe ser distinta a la actual.' : '');
     }
     ['pwActual', 'pwNueva', 'pwRep'].forEach(function (id) { $(id).addEventListener('input', function () { pintar(); }); });
-    $('pwLuego').onclick = function () { pwPospuesta = true; ov.classList.remove('on'); };
+    $('pwLuego').onclick = function () { pwPospuesta = true; try { if (diasVence() > 0) sessionStorage.setItem(avisoPospuestoKey(), '1'); } catch (e) {} ov.classList.remove('on'); };
     $('pwGuardar').onclick = function () {
       var b = $('pwGuardar'); b.disabled = true; b.textContent = 'Guardando…'; $('pwErr').textContent = '';
       var cuerpo = { actual: $('pwActual').value, nueva: $('pwNueva').value, client_id: 'pw-' + Date.now().toString(36) };
@@ -456,6 +459,11 @@
     var temporal = (tokenPayload().ct === 1);
     $('pwTit').textContent = desdeCuenta ? 'Cambiar mi contraseña' : (temporal ? 'Crea tu contraseña' : 'Actualiza tu contraseña');
     $('pwSub').textContent = desdeCuenta ? 'Elige una nueva contraseña que solo tú conozcas.' : (temporal ? 'Entraste con una contraseña temporal que te dio Coordinación. Escríbela como "actual" y crea la tuya.' : 'Tu contraseña actual es fácil de adivinar. Elige una nueva que solo tú conozcas.');
+    var dv = diasVence();
+    if (!desdeCuenta && !temporal && !claveDebil() && dv >= 0) {
+      $('pwTit').textContent = dv === 0 ? 'Tu contraseña venció' : 'Tu contraseña vence pronto';
+      $('pwSub').textContent = dv === 0 ? 'Por seguridad, la contraseña se renueva cada 90 días. Crea una nueva para continuar.' : ('Por seguridad, la contraseña se renueva cada 90 días. La tuya vence en ' + dv + (dv === 1 ? ' día' : ' días') + '. Puedes cambiarla ahora o más tarde.');
+    }
     $('pwLuego').style.display = (obligatorio && !desdeCuenta) ? 'none' : '';
     $('pwLuego').textContent = desdeCuenta ? 'Cancelar' : 'Más tarde';
     ov.classList.add('on'); setTimeout(function () { try { $('pwActual').focus(); } catch (e) {} }, 60);
@@ -464,7 +472,9 @@
     try {
       if (!usuario() || !token() || pwPospuesta) return;
       if (sessionStorage.getItem(claveClaveOk())) return;
-      if (!claveDebil()) return;
+      var dv = diasVence();
+      if (!claveDebil() && dv < 0) return;
+      if (!claveDebil() && dv > 0) { try { if (sessionStorage.getItem(avisoPospuestoKey())) return; } catch (e) {} }
       if ($('segOv') || ($('pwOv') && $('pwOv').classList.contains('on'))) return;   /* primero el compromiso */
       mostrarClave(cambioObligatorio(), false);
     } catch (e) {}

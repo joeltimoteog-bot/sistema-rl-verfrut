@@ -23,7 +23,8 @@
   /* clave de cada boton: su id; si no tiene, "mod_" + destino de su onclick (misma regla que ui-piel.js) */
   var GRUPOS = [
     { n: 'Inicio',                     c: ['mod_dashboard'] },
-    { n: 'Atención al trabajador',     c: ['navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navCorreo', 'navSolicitudes', 'navHoras', 'navCalcRemu'] },
+    { n: 'Atención al trabajador',     c: ['navAt', 'mod_trabajadores', 'mod_consulta', 'mod_consulta-masiva', 'navCorreo', 'navSolicitudes'] },
+    { n: 'Tiempo y remuneraciones',    c: ['navHoras', 'navCalcRemu'] },   /* _MENU_TIEMPO_V1 (26-dic): horas y calculo remunerativo en su propio grupo */
     { n: 'Campo y transporte',         c: ['navVisitas', 'navFusiones', 'navAlmuerzos', 'navMantenimiento'] },
     { n: 'Casos y cumplimiento',       c: ['navCasos', 'navCumpl', 'navPreaviso', 'navCeses', 'navEquipo'] },
     { n: 'Capacitación y evaluación',  c: ['mod_capacitaciones', 'navProgEti', 'navAppEti', 'navEval360'] },

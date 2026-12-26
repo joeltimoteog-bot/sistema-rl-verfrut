@@ -67257,7 +67257,26 @@ var require_auth_login = __commonJS({
           claveTemporal = !!(ct.recordset[0] && ct.recordset[0].ct);
         } catch (e) {
         }
-        const cambioObligatorio = process.env.CLAVE_CAMBIO_OBLIGATORIO === "1" || claveTemporal;
+        let claveVenceDias = null, claveVencida = false;   /* _CLAVE_VENCE_V1: renovacion de clave cada CLAVE_VENCE_DIAS (90 por defecto; 0 = apagado) */
+        try {
+          const _dv = parseInt(process.env.CLAVE_VENCE_DIAS || "90", 10);
+          if (_dv > 0) {
+            const rv = await pool.request().input("u", sql.NVarChar, usuario).query("SELECT clave_cambiada AS cc FROM dbo.usuarios WHERE usuario = @u");
+            const cc = rv.recordset[0] && rv.recordset[0].cc;
+            if (!cc) {
+              await pool.request().input("u", sql.NVarChar, usuario).query("UPDATE dbo.usuarios SET clave_cambiada = SYSUTCDATETIME() WHERE usuario = @u AND clave_cambiada IS NULL");
+            } else {
+              const t = new Date(cc).getTime();
+              if (!isNaN(t)) {
+                claveVenceDias = _dv - Math.floor((Date.now() - t) / 864e5);
+                claveVencida = claveVenceDias <= 0;
+              }
+            }
+          }
+        } catch (eV) {
+          context.log.warn("[_CLAVE_VENCE_V1] " + eV.message);
+        }
+        const cambioObligatorio = process.env.CLAVE_CAMBIO_OBLIGATORIO === "1" || claveTemporal || claveVencida;
         try {
           await pool.request().query("IF COL_LENGTH('dbo.usuarios','clave_fuerte') IS NULL ALTER TABLE dbo.usuarios ADD clave_fuerte BIT NULL, clave_cambiada DATETIME2(0) NULL");
           await pool.request().input("u", sql.NVarChar, usuario).input("f", sql.Bit, pol.ok ? 1 : 0).query("UPDATE dbo.usuarios SET clave_fuerte = @f WHERE usuario = @u");
@@ -67281,8 +67300,10 @@ var require_auth_login = __commonJS({
             /* _CLAVE_POLITICA_V1: clave debil o temporal (la pantalla lo lee del token) */
             co: cambioObligatorio ? 1 : 0,
             /* cambio obligatorio (CLAVE_CAMBIO_OBLIGATORIO=1 o clave temporal) */
-            ct: claveTemporal ? 1 : 0
+            ct: claveTemporal ? 1 : 0,
             /* clave temporal puesta por el administrador */
+            cv: claveVenceDias !== null && claveVenceDias <= 7 ? Math.max(claveVenceDias, 0) : -1
+            /* _CLAVE_VENCE_V1: dias para que venza (0 = vencida, -1 = sin aviso) */
           });
         } catch (tErr) {
           context.log.warn("No se pudo firmar JWT (\xBFfalta JWT_SECRET?):", tErr.message);
@@ -67300,6 +67321,8 @@ var require_auth_login = __commonJS({
             cambioObligatorio,
             claveTemporal,
             /* _CLAVE_POLITICA_V1 */
+            claveVenceDias,
+            claveVencida,
             user: {
               id: u.id_sistema,
               usuario: u.usuario,
@@ -89017,8 +89040,19 @@ var require_adaptador_edge = __commonJS({
     }).sort(function(a, b) {
       return b.fijas - a.fijas || b.ruta.length - a.ruta.length;
     });
+    const _CORS_OK = /^(https:\/\/(www\.)?sistemarrll\.com|https:\/\/joeltimoteog-bot\.github\.io|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/i, _corsVistos = {};
+    function corsPermitido(o) {   /* _CORS_V1: CORS_MODO = registrar (por defecto: igual que antes, anota origenes nuevos) | estricto | abierto */
+      if (!o || _CORS_OK.test(o)) return true;
+      const modo = String(process.env.CORS_MODO || "registrar").toLowerCase();
+      if (!_corsVistos[o]) {
+        _corsVistos[o] = 1;
+        console.warn("[_CORS_V1] origen no reconocido (" + modo + "): " + String(o).slice(0, 120));
+      }
+      return modo !== "estricto";
+    }
     function cors(request) {
-      const origen = request.headers.get("origin") || "*";
+      const _o = request.headers.get("origin");
+      const origen = corsPermitido(_o) ? _o || "*" : "https://sistemarrll.com";
       return {
         "Access-Control-Allow-Origin": origen,
         "Vary": "Origin",
@@ -89042,6 +89076,19 @@ var require_adaptador_edge = __commonJS({
         console.error.apply(console, [prefijo].concat([].slice.call(arguments)));
       };
       return f;
+    }
+    const MSG_500 = "Ocurri\xF3 un problema en el servidor. Intenta de nuevo en un momento; si contin\xFAa, avisa a Coordinaci\xF3n";
+    const _TECNICO = /error interno|relation|column|syntax|violat|duplicate key|constraint|econn|timeout|typeerror|referenceerror|rangeerror|cannot read|is not a function|is not defined|undefined|\bnull\b|sqlstate|postgres|\bsql\b|deno|json|stack|42[0-9a-z]{3}|23[0-9]{3}/i;
+    function errorClaro(fn, status, cuerpo, inv) {   /* _ERROR_CLARO_V1: en un 500 no se muestra el detalle tecnico (queda en el registro con ref) */
+      try {
+        if (status !== 500 || !cuerpo || typeof cuerpo !== "object" || typeof cuerpo.error !== "string") return cuerpo;
+        if (String(process.env.ERROR_CLARO || "").toLowerCase() === "off" || !_TECNICO.test(cuerpo.error)) return cuerpo;
+        const ref = String(inv || "").slice(0, 8);
+        console.error("[" + fn + "] 500 ref=" + ref + ": " + String(cuerpo.error).slice(0, 500));
+        return Object.assign({}, cuerpo, { error: MSG_500 + " (ref " + ref + ")", ref });
+      } catch (e) {
+        return cuerpo;
+      }
     }
     async function manejar(request) {
       const url = new URL(request.url);
@@ -89133,13 +89180,14 @@ var require_adaptador_edge = __commonJS({
           if (!tieneTipo) h["Content-Type"] = "text/plain; charset=utf-8";
         } else if (cuerpo instanceof Uint8Array || cuerpo instanceof ArrayBuffer) {
         } else {
+          cuerpo = errorClaro(r.fn, res.status, cuerpo, context.invocationId);
           cuerpo = JSON.stringify(cuerpo);
           if (!tieneTipo) h["Content-Type"] = "application/json; charset=utf-8";
         }
         return new Response(cuerpo, { status: res.status || 200, headers: h });
       } catch (err) {
-        console.error("[" + r.fn + "] excepcion: " + (err && err.stack || err));
-        return new Response(JSON.stringify({ success: false, error: "Error interno: " + (err && err.message) }), { status: 500, headers: Object.assign({ "Content-Type": "application/json" }, C) });
+        console.error("[" + r.fn + "] excepcion: " + (err && err.stack || err) + " ref=" + String(context.invocationId).slice(0, 8));
+        return new Response(JSON.stringify({ success: false, error: MSG_500 + " (ref " + String(context.invocationId).slice(0, 8) + ")", ref: String(context.invocationId).slice(0, 8) }), { status: 500, headers: Object.assign({ "Content-Type": "application/json" }, C) });
       }
     }
     module.exports = { manejar, rutas: TABLA.length };

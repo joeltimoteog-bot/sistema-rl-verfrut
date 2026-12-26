@@ -3335,6 +3335,37 @@ with sync_playwright() as pw:
     SEDEP['preav'] = None
     ok('Preavisos por sede sin errores de JavaScript', not errores, '; '.join(errores[:3]))
     pag.close()
+    # ── _CLAVE_VENCE_V1 (26-dic-2026): renovacion de clave cada 90 dias (aviso 7 dias antes y cambio obligatorio al vencer) ──
+    pag = ctx.new_page(); errores = []
+    pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
+    pag.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pag.wait_for_timeout(4000)
+    TOK = "(p) => { const b = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_'); sessionStorage.setItem('rl_token', b({alg:'HS256'}) + '.' + b(p) + '.x'); sessionStorage.removeItem('rl_clave_ok_jtimoteo'); if (!p.mantenerLuego) sessionStorage.removeItem('rl_clave_vence_luego_jtimoteo'); delete p.mantenerLuego; const o = document.getElementById('pwOv'); if (o) o.classList.remove('on'); }"
+    ESTADO = "() => { const o = document.getElementById('pwOv'); return { on: !!o && o.classList.contains('on'), tit: o ? document.getElementById('pwTit').textContent : '', sub: o ? document.getElementById('pwSub').textContent : '', luego: o ? document.getElementById('pwLuego').style.display : '' }; }"
+    pag.evaluate(TOK, {'usuario': 'jtimoteo', 'cd': 0, 'co': 0, 'ct': 0, 'cv': -1}); pag.wait_for_timeout(2200)
+    r = pag.evaluate(ESTADO)
+    ok('Clave 90 dias: con la clave al dia (cv -1) no aparece ningun aviso', not r['on'], json.dumps(r, ensure_ascii=False))
+    pag.evaluate(TOK, {'usuario': 'jtimoteo', 'cd': 0, 'co': 0, 'ct': 0, 'cv': 5}); pag.wait_for_timeout(2200)
+    r = pag.evaluate(ESTADO)
+    ok('Clave 90 dias: a 5 dias de vencer aparece "Tu contraseña vence pronto", dice 5 días y deja "Más tarde"', r['on'] and r['tit'] == 'Tu contraseña vence pronto' and 'vence en 5 días' in r['sub'] and r['luego'] != 'none', json.dumps(r, ensure_ascii=False))
+    pag.evaluate("() => document.getElementById('pwLuego').click()")
+    marca = pag.evaluate("() => sessionStorage.getItem('rl_clave_vence_luego_jtimoteo')")
+    pag.reload(wait_until='load'); pag.wait_for_timeout(3000)
+    pag.evaluate(TOK, {'usuario': 'jtimoteo', 'cd': 0, 'co': 0, 'ct': 0, 'cv': 5, 'mantenerLuego': True}); pag.wait_for_timeout(2200)
+    r = pag.evaluate(ESTADO)
+    ok('Clave 90 dias: si elige "Más tarde" no se repite al cambiar de pagina en la misma sesion', marca == '1' and not r['on'], str(marca) + ' ' + json.dumps(r, ensure_ascii=False))
+    pag.reload(wait_until='load'); pag.wait_for_timeout(3000)
+    pag.evaluate(TOK, {'usuario': 'jtimoteo', 'cd': 0, 'co': 1, 'ct': 0, 'cv': 0}); pag.wait_for_timeout(2200)
+    r = pag.evaluate(ESTADO)
+    ok('Clave 90 dias: vencida aparece "Tu contraseña venció", obligatoria (sin "Más tarde")', r['on'] and r['tit'] == 'Tu contraseña venció' and '90 días' in r['sub'] and r['luego'] == 'none', json.dumps(r, ensure_ascii=False))
+    pag.reload(wait_until='load'); pag.wait_for_timeout(3000)
+    pag.evaluate(TOK, {'usuario': 'jtimoteo', 'cd': 1, 'co': 0, 'ct': 0, 'cv': 3}); pag.wait_for_timeout(2200)
+    r = pag.evaluate(ESTADO)
+    ok('Clave 90 dias: una clave debil sigue mostrando su propio aviso (no se mezcla)', r['on'] and 'fácil de adivinar' in r['sub'], json.dumps(r, ensure_ascii=False))
+    # ── _MENU_TIEMPO_V1: Horas y Calculo remunerativo en el grupo "Tiempo y remuneraciones" ──
+    r = pag.evaluate("() => { const o = document.getElementById('pwOv'); if (o) o.classList.remove('on'); const t = [...document.querySelectorAll('#sb .nav .mg-t')].map(x => x.getAttribute('data-mg-titulo')); const ord = (id) => { const e = document.getElementById(id); return e ? Number(e.getAttribute('data-mgo')) : null; }; return { t, horas: ord('navHoras'), remu: ord('navCalcRemu'), at: ord('navAt') }; }")
+    ok('Menu: existe el grupo "Tiempo y remuneraciones" con Horas y Calculo remunerativo (despues de Atencion al trabajador)', 'Tiempo y remuneraciones' in r['t'] and r['horas'] is not None and r['remu'] is not None and 200 <= r['horas'] < 300 and 200 <= r['remu'] < 300 and r['at'] is not None and r['at'] < 200, json.dumps(r, ensure_ascii=False))
+    ok('Clave 90 dias y menu sin errores de JavaScript', not errores, '; '.join(errores[:3]))
+    pag.close()
     nav.close()
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
