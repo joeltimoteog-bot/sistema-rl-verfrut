@@ -1363,8 +1363,7 @@ window.onload = function() {
   }
   // Firebase PRIMERO — antes de cualquier llamada a la API
   console.log('[Firebase][Est] onload: iniciando escucha Firebase');
-  _fbIniciarEscuchaEst(12);
-  _fbIniciarEscuchaModulosEst(12);
+  if (window.RL_EST_FB === true) { _fbIniciarEscuchaEst(12); _fbIniciarEscuchaModulosEst(12); }   /* _EST_SIN_FB_V1 */
   if (cargarCacheLS()) {
     // Cache válido: mostrar inmediatamente y refrescar en background (si Firebase no tomó el relevo)
     renderEstadisticasAdmin(CACHE.estadisticasAdmin);
@@ -1384,7 +1383,8 @@ window.addEventListener('beforeunload', () => { clearTimeout(_estTimer); });
 </script>
 
 <!-- Firebase SDK — Estadísticas en tiempo real -->
-<script type="module">
+<!-- _EST_SIN_FB_V1: este bloque de Firebase no se ejecuta salvo localStorage.rl_est_fb=on -->
+<script type="text/x-rl-firebase" id="fbEstModulo">
 import { initializeApp }        from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getDatabase, ref, onValue } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -1421,6 +1421,13 @@ window._fbSuscribirModulosEst = function(callback) {
     console.error('[Firebase][Est][module] Error onValue estadisticas_modulos:', err.code, err.message);
   });
 };
+</script>
+<script>/* _EST_SIN_FB_V1 (25-dic-2026, Opcion C paso 4): las cifras salen solo de Supabase, que aplica sede (Piura/Olmos) y area
+   (RR.LL./Bienestar). Los contadores de Firebase eran globales: mostraban Olmos y Bienestar a quien no debe verlos.
+   Ya no se carga el SDK de Firebase ni se pide la llave anonima en esta pagina.
+   Volver a Firebase en un navegador: localStorage.rl_est_fb = 'on' */
+(function () { var on = false; try { on = localStorage.getItem('rl_est_fb') === 'on'; } catch (e) {} window.RL_EST_FB = on; if (!on) return;
+  var s = document.createElement('script'); s.type = 'module'; s.textContent = document.getElementById('fbEstModulo').textContent; document.body.appendChild(s); })();
 </script>
 
 <script>

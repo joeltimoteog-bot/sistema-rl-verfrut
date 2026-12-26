@@ -441,7 +441,7 @@ let _R_SEDE_SRV = null;            /* null = aun no se sabe · '' = ve las dos s
 const _R_ESPERA = { est: null, mod: null, cbEst: null, cbMod: null };
 function _rSedeEfecto() { return _R_SEDE_SRV || _R_VISTA || ''; }
 function _rSedeNombre() { return _rSedeEfecto() === 'OLMOS' ? 'Olmos' : 'Piura'; }
-function _rFbPermitido() { return !_R_VISTA && _R_SEDE_SRV === ''; }
+function _rFbPermitido() { return window.RL_EST_FB === true && !_R_VISTA && _R_SEDE_SRV === ''; }   /* _EST_SIN_FB_V1 */
 function _rSedeServidor(sd) {
   sd = (sd === 'OLMOS' || sd === 'PIURA') ? sd : '';
   const antes = _R_SEDE_SRV; _R_SEDE_SRV = sd;
@@ -1050,8 +1050,7 @@ window.onload = function() {
     cargarResumen();
   }
   // Firebase: iniciar escucha de estadísticas para ranking en tiempo real
-  _rFbIniciarConRetry(10);
-  _rFbIniciarModulos(10);
+  if (window.RL_EST_FB === true) { _rFbIniciarConRetry(10); _rFbIniciarModulos(10); }   /* _EST_SIN_FB_V1 */
   // Resumen ejecutivo (todos los módulos)
   cargarResumenEjecutivo();
   setInterval(cargarResumenEjecutivo, 60000);
@@ -1104,7 +1103,8 @@ function _rFbIniciarConRetry(intentos) {
 </script>
 
 <!-- Firebase SDK — estadísticas en tiempo real -->
-<script type="module">
+<!-- _EST_SIN_FB_V1: este bloque de Firebase no se ejecuta salvo localStorage.rl_est_fb=on -->
+<script type="text/x-rl-firebase" id="fbResModulo">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -1144,6 +1144,13 @@ window._fbSuscribirModulosR = function(callback) {
 
 // Acceso directo a los datos en caché del listener
 window._fbDatosEstadisticas = function() { return null; }; // sobrescrito por listener
+</script>
+<script>/* _EST_SIN_FB_V1 (25-dic-2026, Opcion C paso 4): las cifras salen solo de Supabase, que aplica sede (Piura/Olmos) y area
+   (RR.LL./Bienestar). Los contadores de Firebase eran globales: mostraban Olmos y Bienestar a quien no debe verlos.
+   Ya no se carga el SDK de Firebase ni se pide la llave anonima en esta pagina.
+   Volver a Firebase en un navegador: localStorage.rl_est_fb = 'on' */
+(function () { var on = false; try { on = localStorage.getItem('rl_est_fb') === 'on'; } catch (e) {} window.RL_EST_FB = on; if (!on) return;
+  var s = document.createElement('script'); s.type = 'module'; s.textContent = document.getElementById('fbResModulo').textContent; document.body.appendChild(s); })();
 </script>
 
 <script>

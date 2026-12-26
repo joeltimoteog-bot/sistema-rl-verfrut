@@ -2656,6 +2656,7 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => { const d = await apiGet({action:'getEstadisticasAdmin', empresa:'', anio:'2025'}); return d && d.success ? 'OK' : 'ERROR'; }""")
     ok('Pagina Estadisticas: con Supabase caido NO se consulta a Google (respaldo cerrado, _SIN_GOOGLE_V1)', r == 'ERROR' and 'getEstadisticasAdmin' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     MODX['modo'] = 'ok'
+    ok('Pagina Estadisticas (_EST_SIN_FB_V1): no carga el SDK de Firebase ni escucha sus contadores globales; las cifras salen de Supabase', pag.evaluate("() => window.RL_EST_FB === false && document.getElementById('fbEstModulo').type === 'text/x-rl-firebase' && typeof window._fbSuscribirEstEst === 'undefined' && !Array.from(document.scripts).some(x => x.type === 'module' && /firebase-app/.test(x.textContent))"))
     ok('Pagina Estadisticas sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 
@@ -2942,7 +2943,15 @@ with sync_playwright() as pw:
     ok('Resumen General: la lista y el resumen ejecutivo salen de Supabase (ya NO se piden a Google), sin sede elegida no se manda sede y se ve todo', r['rT'] == '7' and r['rP'] == '3' and 'SUP PIURA SERVIDOR' in r['sup'] and 'ANA PIURA SERVIDOR' in r['tabla'] and r['vis'] == '5' and r['aviso'] == '' and not pide() and 'general:' in SEDEP['res_cab'] and 'ejecutivo:' in SEDEP['res_cab'] and r['tipos'] == 'objectobject' and r['sel'] == 'SELECT:', json.dumps(r, ensure_ascii=False)[:500] + ' | ' + ','.join(SEDEP['res_cab'][:4]) + ' | ' + ','.join(pide()))
     ok('Resumen General: la copia local es por usuario y sede (la copia comun anterior ya no existe)', r['llaves'] == 'rl_rej_cache_jtimoteo_T,rl_resumen_cache_jtimoteo_T', r['llaves'])
     f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
-    ok('Resumen General: quien ve las dos sedes sin elegir ninguna conserva las cifras en tiempo real de Firebase (como siempre)', f and r['fb'] is True and r['kHoy'] == '999' and r['mVis'] == '999' and 'SUPERVISOR DE FIREBASE' in r['sup'], json.dumps(r, ensure_ascii=False)[:400])
+    # _EST_SIN_FB_V1 (25-dic-2026): Firebase ya no pinta cifras (eran globales: sin sede ni area); todo sale de Supabase
+    ok('Resumen General (_EST_SIN_FB_V1): ya no usa las cifras de Firebase, aunque Firebase mande datos; quedan las de Supabase', r['fb'] is False and r['kHoy'] != '999' and r['mVis'] != '999' and 'SUPERVISOR DE FIREBASE' not in r['sup'] and r['rT'] == '7', json.dumps(r, ensure_ascii=False)[:400])
+    ok('Resumen General (_EST_SIN_FB_V1): no carga el SDK de Firebase (el bloque queda inerte)', pr.evaluate("() => window.RL_EST_FB === false && document.getElementById('fbResModulo').type === 'text/x-rl-firebase' && !Array.from(document.scripts).some(x => x.type === 'module' && /firebase-app/.test(x.textContent))"))
+    pr.evaluate("() => { localStorage.setItem('rl_est_fb', 'on'); }")
+    pr.reload(wait_until='load'); pr.evaluate(FBSIM); pr.wait_for_timeout(4500)
+    pr.evaluate("() => { window.RLSedeModulo.dibujar('TODO'); }")
+    f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
+    ok('Resumen General (_EST_SIN_FB_V1): con el interruptor rl_est_fb=on vuelve el comportamiento anterior (cifras de Firebase para quien ve las dos sedes)', f and r['fb'] is True and r['kHoy'] == '999' and r['mVis'] == '999' and 'SUPERVISOR DE FIREBASE' in r['sup'], json.dumps(r, ensure_ascii=False)[:400])
+    pr.evaluate("() => { localStorage.removeItem('rl_est_fb'); }")
     SEDEP['res'] = 'OLMOS'; SEDEP['res_cab'].clear(); RED['google'].clear()
     pr.evaluate("() => { sessionStorage.setItem('rl_sede_vista', 'OLMOS'); localStorage.setItem('rl_resumen_cache', JSON.stringify({ts: Date.now(), data: {total: 555, lista: [{nro: 1, nombre: 'COPIA COMUN DE PIURA', supervisor: 'X'}], porSupervisor: {X: {nombre: 'COPIA COMUN DE PIURA', total: 555, pendientes: 0, resueltos: 0, enProceso: 0}}}})); }")
     pr.reload(wait_until='load'); pr.evaluate(FBSIM); pr.wait_for_timeout(4500)
@@ -2950,13 +2959,13 @@ with sync_playwright() as pw:
     f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
     ok('Resumen General por sede: con Olmos elegida pide Olmos al servidor, sale VACIO y lo dice ("aun no hay ... para la sede Olmos"), con el selector en Olmos',
        r['rT'] == '0' and 'Aún no hay atenciones registradas para la sede Olmos' in r['sup'] and 'registradas para la sede Olmos' in r['aviso'] and r['sel'] == 'SELECT:OLMOS' and r['vis'] == '0' and 'general:OLMOS' in SEDEP['res_cab'] and 'ejecutivo:OLMOS' in SEDEP['res_cab'] and not [c for c in SEDEP['res_cab'] if c.endswith(':')] and not pide(), json.dumps(r, ensure_ascii=False)[:500] + ' | ' + ','.join(SEDEP['res_cab'][:4]))
-    ok('Resumen General por sede: con una sede elegida NO se pintan las cifras de Firebase (son de las dos sedes) ni la copia local comun de antes', f and r['fb'] is False and '999' not in json.dumps(r) and '555' not in json.dumps(r) and 'COPIA COMUN' not in json.dumps(r) and r['mVis'] == '0' and r['mCap'] == '0' and r['llaves'] == 'rl_rej_cache_jtimoteo_OLMOS,rl_rej_cache_jtimoteo_T,rl_resumen_cache_jtimoteo_OLMOS,rl_resumen_cache_jtimoteo_T', json.dumps(r, ensure_ascii=False)[:500])
+    ok('Resumen General por sede: con una sede elegida NO se pintan las cifras de Firebase (son de las dos sedes) ni la copia local comun de antes', r['fb'] is False and '999' not in json.dumps(r) and '555' not in json.dumps(r) and 'COPIA COMUN' not in json.dumps(r) and r['mVis'] == '0' and r['mCap'] == '0' and r['llaves'] == 'rl_rej_cache_jtimoteo_OLMOS,rl_rej_cache_jtimoteo_T,rl_resumen_cache_jtimoteo_OLMOS,rl_resumen_cache_jtimoteo_T', json.dumps(r, ensure_ascii=False)[:500])
     SEDEP['res'] = 'PIURA'; SEDEP['res_cab'].clear(); RED['google'].clear()
     pr.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); Object.keys(localStorage).filter(k => /^rl_(resumen|rej)_cache/.test(k)).forEach(k => localStorage.removeItem(k)); }")
     pr.reload(wait_until='load'); pr.evaluate(FBSIM); f0 = pr.evaluate(FBDA); pr.wait_for_timeout(4500)
     f = pr.evaluate(FBDA); pr.wait_for_timeout(1500); r = json.loads(pr.evaluate(LEE))
     ok('Resumen General por sede: a quien es de una sola sede (el servidor responde con su sede) tampoco se le pintan las cifras de Firebase, ni antes ni despues de la respuesta',
-       f and r['fb'] is False and '999' not in json.dumps(r) and 'FIREBASE' not in json.dumps(r) and r['rT'] == '7' and r['mVis'] == '5' and r['aviso'] == '' and 'general:' in SEDEP['res_cab'] and not pide(), json.dumps(r, ensure_ascii=False)[:500])
+       r['fb'] is False and '999' not in json.dumps(r) and 'FIREBASE' not in json.dumps(r) and r['rT'] == '7' and r['mVis'] == '5' and r['aviso'] == '' and 'general:' in SEDEP['res_cab'] and not pide(), json.dumps(r, ensure_ascii=False)[:500])
     SEDEP['res'] = 'sin_sede'; RED['google'].clear()
     pr.evaluate("() => { Object.keys(localStorage).filter(k => /^rl_(resumen|rej)_cache/.test(k)).forEach(k => localStorage.removeItem(k)); }")
     pr.reload(wait_until='load'); pr.wait_for_timeout(3500); r = json.loads(pr.evaluate(LEE))
