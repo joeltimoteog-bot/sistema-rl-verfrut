@@ -69843,6 +69843,124 @@ var require_bs = __commonJS({
       }
       return out;
     }
+    /* _BS_INDICADORES_V1 (26-dic-2026, pedido de Joel): los 6 indicadores de Bienestar (B1 a B6), con datos reales de Supabase.
+       Solo cifras (ningun nombre ni DNI). Quien lo ve: administradores de Bienestar o quien tenga el modulo Estadisticas; por su sede.
+       B1 Atencion registrada el mismo dia (meta 95): atenciones de la gente de Bienestar cuya fecha de registro (hora de Lima) es la fecha de la atencion.
+       B2 Alertas de subsidio con expediente (meta 90): trabajadores que pasaron los 20 dias de descanso en el ano y ya tienen expediente en Subsidios.
+       B3 Hallazgos cerrados en plazo (meta 85): quejas y sugerencias cuyo plazo (15 dias habiles) cae en el periodo y se cerraron a tiempo.
+          La tabla no guarda fecha de cierre: se usa la ultima modificacion (aproximado).
+       B4 Casos sociales con seguimiento al dia (meta 90): casos abiertos con un seguimiento (o detectados) en los ultimos 15 dias.
+       B5 Gestantes y lactancia al dia (meta 100): lactancias abiertas sin alertas rojas + gestantes abiertas cuya fecha probable de parto no esta vencida sin registrar el parto.
+       B6 Fundos con checklist de condiciones (meta 100): fundos con visita en el periodo sobre los fundos visitados en los ultimos 12 meses. */
+    async function indicadoresBS(pool, u, P, q) {
+      const hoyD = rHoy(), hoy = rYmd(hoyD);
+      const fOk = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) && rFecha(x) ? String(x) : null;
+      let desde = fOk(q.desde) || hoy.slice(0, 8) + "01", hasta = fOk(q.hasta) || hoy;
+      if (desde > hasta) {
+        const t = desde;
+        desde = hasta;
+        hasta = t;
+      }
+      if ((Date.parse(hasta) - Date.parse(desde)) / 864e5 > 366) desde = rYmd(rSumaCal(rFecha(hasta), -366));
+      const hastaD = rFecha(hasta), en = (d) => !!d && rYmd(d) >= desde && rYmd(d) <= hasta;
+      const ind = [];
+      const poner = (id, nombre, meta, n, d, nota, extra) => {
+        const valor = d > 0 ? Math.round(n / d * 1e3) / 10 : null;
+        ind.push(Object.assign({ id, nombre, meta, num: n, den: d, valor, estado: valor == null ? "sin_datos" : valor >= meta ? "cumple" : valor >= meta - 10 ? "riesgo" : "bajo", nota }, extra || {}));
+      };
+      const falla = (id, nombre, meta, e) => {
+        try {
+          console.warn("[_BS_INDICADORES_V1] " + id + ": " + (e && e.message));
+        } catch (x) {
+        }
+        ind.push({ id, nombre, meta, num: 0, den: 0, valor: null, estado: "sin_datos", nota: "No se pudo calcular en este momento." });
+      };
+      try {
+        const o = await SD.olmos(pool), modo = await SD.modo(pool, u && u.usuario ? { usuario: u.usuario } : null);
+        const hastaX = rYmd(rSumaCal(hastaD, 1));
+        const rA = await require_db().pgDirecto().query("SELECT fecha_atencion, fecha_registro, supervisor, usuario_sistema, empresa, fundo FROM rl.atenciones WHERE fecha_atencion >= $1 AND fecha_atencion < $2", [desde, hastaX]);
+        const at = (rA.rows || []).filter((f) => SD.esBienestar(f, o, null) && (modo === "TODO" || modo === "OLMOS" === SD.esOlmos(f, o, null)));
+        const ymdL = (v) => v instanceof Date ? new Date(v.getTime() - 5 * 36e5).toISOString().slice(0, 10) : String(v || "").slice(0, 10);
+        const ymdF = (v) => v instanceof Date ? v.toISOString().slice(0, 10) : String(v || "").slice(0, 10);
+        const con = at.filter((f) => f.fecha_registro);
+        poner("B1", "Atenci\xF3n registrada el mismo d\xEDa", 95, con.filter((f) => ymdL(f.fecha_registro) === ymdF(f.fecha_atencion)).length, con.length, "Atenciones del equipo de Bienestar registradas el mismo d\xEDa en que se dieron.");
+      } catch (e) {
+        falla("B1", "Atenci\xF3n registrada el mismo d\xEDa", 95, e);
+      }
+      try {
+        const k = (await descansosRL(pool, u, P, hasta.slice(0, 4), false)).kpis;
+        if (k.rojoConExpediente == null) throw new Error("sin cruce con subsidios");
+        poner("B2", "Alertas de subsidio con expediente", 90, k.rojoConExpediente, k.rojo, "Trabajadores que pasaron los 20 d\xEDas de descanso en " + hasta.slice(0, 4) + " y ya tienen expediente en Subsidios.", { anual: true });
+      } catch (e) {
+        falla("B2", "Alertas de subsidio con expediente", 90, e);
+      }
+      try {
+        let n = 0, d = 0, abiertosVencidos = 0;
+        (await resObjetos(pool, "bs_quejas", P.sd)).forEach((r) => {
+          if (!/QUEJA|SUGERENCIA/i.test(rTxt(r.clasificacion))) return;
+          const fb = rFecha(r.fecha_recepcion);
+          if (!fb) return;
+          const fl = RES_CFG.PLAZO_QUEJAS_TIPO === "calendario" ? rSumaCal(fb, RES_CFG.PLAZO_QUEJAS_DIAS) : rSumaHab(fb, RES_CFG.PLAZO_QUEJAS_DIAS);
+          if (!en(fl)) return;
+          d++;
+          if (/resuelt|cerrad/i.test(rTxt(r.resultado))) {
+            const fc = rFecha(r.updated_at);
+            if (!fc || fc <= fl) n++;
+          } else if (fl < hoyD) abiertosVencidos++;
+        });
+        poner("B3", "Hallazgos cerrados en plazo", 85, n, d, "Quejas y sugerencias con plazo (" + RES_CFG.PLAZO_QUEJAS_DIAS + " d\xEDas h\xE1biles) dentro del periodo, cerradas a tiempo. La fecha de cierre es aproximada (\xFAltima modificaci\xF3n).", { aproximado: true, abiertosVencidos });
+      } catch (e) {
+        falla("B3", "Hallazgos cerrados en plazo", 85, e);
+      }
+      try {
+        const lim = rSumaCal(hastaD, -15), dentro = (v) => {
+          const f = rFecha(v);
+          return !!f && f >= lim && f <= hastaD;
+        };
+        const [C, SG] = await Promise.all([resObjetos(pool, "bs_gs_casos", P.sd), resObjetos(pool, "bs_gs_seguimientos", P.sd)]);
+        const conSeg = {};
+        SG.forEach((x) => {
+          if (dentro(x.fecha_seguimiento)) conSeg[rTxt(x.id_caso)] = 1;
+        });
+        const ab = C.filter((c) => !/cerrad/i.test(rTxt(c.estado)));
+        poner("B4", "Casos sociales con seguimiento al d\xEDa", 90, ab.filter((c) => conSeg[rTxt(c.id)] || dentro(c.fecha_deteccion)).length, ab.length, "Casos sociales abiertos con un seguimiento (o detectados) en los \xFAltimos 15 d\xEDas.");
+      } catch (e) {
+        falla("B4", "Casos sociales con seguimiento al d\xEDa", 90, e);
+      }
+      try {
+        let n = 0, d = 0;
+        const [G, LA, HO] = await Promise.all([resObjetos(pool, "bs_gs_gestantes", P.sd), resObjetos(pool, "bs_gs_lactancia", P.sd), resObjetos(pool, "bs_gs_lactancia_horarios", P.sd)]);
+        G.filter((g) => !/cerrad/i.test(rTxt(g.estado))).forEach((g) => {
+          d++;
+          const fpp = rFecha(g.fecha_probable_parto);
+          if (!(fpp && rSumaCal(fpp, 7) < hoyD && !rFecha(g.fecha_parto_real))) n++;
+        });
+        const Lm = require_bs_lactancia_motor();
+        LA.filter((r) => rTxt(r.estado) !== "Cerrada").forEach((r) => {
+          d++;
+          const R = Lm.calcular(r, { horarios: HO, feriados: RES_CFG.FERIADOS, hoy });
+          if (!(R.alertas || []).some((al) => al.n === "rojo")) n++;
+        });
+        poner("B5", "Gestantes y lactancia al d\xEDa", 100, n, d, "Lactancias abiertas sin alertas rojas y gestantes abiertas sin parto pendiente de registrar.");
+      } catch (e) {
+        falla("B5", "Gestantes y lactancia al d\xEDa", 100, e);
+      }
+      try {
+        const lim = rSumaCal(hastaD, -365), todos = {}, conV = {};
+        (await resObjetos(pool, "bs_gs_visitas", P.sd)).forEach((v) => {
+          const f = rFecha(v.fecha), k = rTxt(v.fundo).toUpperCase();
+          if (!f || !k) return;
+          if (f >= lim && f <= hastaD) todos[k] = 1;
+          if (en(f)) conV[k] = 1;
+        });
+        poner("B6", "Fundos con checklist de condiciones", 100, Object.keys(conV).length, Object.keys(todos).length, "Fundos con visita de condiciones en el periodo, sobre los fundos visitados en los \xFAltimos 12 meses.");
+      } catch (e) {
+        falla("B6", "Fundos con checklist de condiciones", 100, e);
+      }
+      const conV2 = ind.filter((x) => x.valor != null);
+      return { ok: true, success: true, periodo: { desde, hasta }, hoy, indicadores: ind, puntaje: conV2.length ? Math.round(conV2.reduce((a, x) => a + Math.min(100, x.valor / x.meta * 100), 0) / conV2.length) : null,
+        medidos: conV2.length, generado: (/* @__PURE__ */ new Date()).toISOString(), fuente: "supabase" };
+    }
     /* _BS_CASOS_CONTRATO_V1 (26-dic-2026): trabajadores DE LOS CASOS por tipo de contrato y antiguedad, desde Supabase
        (antes Google: getCasosPorContrato leia hojas antiguas del padron). Mismas reglas: prueba <= 90 dias,
        indeterminado >= 54 meses, el resto plazo fijo; sin fecha de inicio o sin padron = sin dato.
@@ -70134,6 +70252,13 @@ var require_bs = __commonJS({
           const P = await permisosBS(u, q);
           P.sd = await sedeBS(pool, u);
           return res(200, accion === "dashboard" ? await resDashboard(pool, P) : await resAlertas(pool, P));
+        }
+        if (accion === "indicadores") {   /* _BS_INDICADORES_V1 */
+          if (u && u.interno) return res(403, { ok: false, success: false, message: "Solo con sesi\xF3n de usuario." });
+          const P = await permisosBS(u, q);
+          if (!P.esAdmin && !P.permisos.estadisticas) return res(403, { ok: false, success: false, message: "Sin permiso para ver los indicadores de Bienestar." });
+          P.sd = await sedeBS(pool, u);
+          return res(200, await indicadoresBS(pool, u, P, q));
         }
         if (accion === "descansos_rl") {   /* _BS_DM_RRLL_V1 */
           if (u && u.interno) return res(403, { ok: false, success: false, message: "Solo con sesi\xF3n de usuario." });

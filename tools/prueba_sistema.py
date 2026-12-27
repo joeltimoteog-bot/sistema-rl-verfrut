@@ -3474,6 +3474,10 @@ ok('Bienestar: descansos medicos del Sistema RR.LL. (_BS_DM_RRLL_V1): accion bs/
    'accion === "descansos_rl"' in _bun and '!P.esAdmin && !P.permisos.descansos' in _bun and 'SD.filtroSQL(pool, rq, u, null, "sd", { sinArea: true })' in _bun
    and 'AS._calcular(filas, anio, hoy)' in _bun and 'module.exports._diasUnicos = diasUnicos' in _bun)
 
+ok('Bienestar: indicadores B1 a B6 (_BS_INDICADORES_V1): accion bs/indicadores con permiso de Estadisticas, por sede, hora de Lima en B1 y "sin datos" cuando no hay registros',
+   'accion === "indicadores"' in _bun and '!P.esAdmin && !P.permisos.estadisticas' in _bun and 'new Date(v.getTime() - 5 * 36e5)' in _bun
+   and 'valor == null ? "sin_datos"' in _bun and all(('"B%d"' % i) in _bun for i in range(1, 7)))
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:
