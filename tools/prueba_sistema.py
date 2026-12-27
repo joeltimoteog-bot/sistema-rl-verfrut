@@ -3466,6 +3466,10 @@ ok('Bienestar: avisos dentro del sistema (_BS_AVISOS_V1): ruta bs/avisos, aviso 
    and 'P.esAdmin || P.permisos[x.modulo]' in _bun and 'sd.modo === "OLMOS"' in _bun and 'create table if not exists rl.bs_avisos' in _mav
    and (RAIZ / 'migracion/bs-avisos-REVERTIR.sql').is_file())
 
+ok('Bienestar: casos por tipo de contrato desde Supabase (_BS_CASOS_CONTRATO_V1): accion bs/casos_contrato con permisos y sede, reglas 90 dias / 54 meses',
+   'accion === "casos_contrato"' in _bun and 'async function resCasosContrato(pool, P)' in _bun and 'dias <= 90 ? "prueba" : meses >= 54 ? "indeterminado" : "plazoFijo"' in _bun
+   and 'resObjetos(pool, "bs_accidentes_casos", P.sd)' in _bun)
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:

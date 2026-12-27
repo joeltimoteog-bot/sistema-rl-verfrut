@@ -69779,6 +69779,61 @@ var require_bs = __commonJS({
       recientes.sort((x, y) => y._ts - x._ts);
       return { ok: true, success: true, quejas, accidentes, hostigamiento, subsidios, tendencia, recientes: recientes.slice(0, 10).map((it) => ({ modulo: it.modulo, icon: it.icon, fecha: it.fecha, titulo: it.titulo, estado: it.estado, empresa: it.empresa })), generado: (/* @__PURE__ */ new Date()).toISOString(), fuente: "supabase" };
     }
+    /* _BS_CASOS_CONTRATO_V1 (26-dic-2026): trabajadores DE LOS CASOS por tipo de contrato y antiguedad, desde Supabase
+       (antes Google: getCasosPorContrato leia hojas antiguas del padron). Mismas reglas: prueba <= 90 dias,
+       indeterminado >= 54 meses, el resto plazo fijo; sin fecha de inicio o sin padron = sin dato.
+       Respeta permisos por modulo y sede; no cuenta registros anulados. */
+    async function resCasosContrato(pool, P) {
+      const ver = resPermisos(P), hoy = rHoy();
+      const mesesEntre = (ini, fin) => {
+        let m = (fin.getUTCFullYear() - ini.getUTCFullYear()) * 12 + (fin.getUTCMonth() - ini.getUTCMonth());
+        if (fin.getUTCDate() < ini.getUTCDate()) m--;
+        return m;
+      };
+      const [A, H1, H2, S] = await Promise.all([ver.accidentes ? resObjetos(pool, "bs_accidentes_casos", P.sd) : [], ver.hostigamiento ? resObjetos(pool, "bs_hostigamiento", P.sd) : [],
+        ver.hostigamiento ? resObjetos(pool, "bs_hostigamiento_olmos", P.sd) : [], ver.subsidios ? resObjetos(pool, "bs_subsidios", P.sd) : []]);
+      const sujetos = [];
+      A.forEach((r) => sujetos.push(["Accidentes", r.dni]));
+      H1.concat(H2).forEach((r) => {
+        sujetos.push(["Hostigamiento", r.denunciante_dni]);
+        sujetos.push(["Hostigamiento", r.denunciado_dni]);
+      });
+      S.forEach((r) => sujetos.push(["Subsidios", r.numero]));
+      const norm = (d) => rTxt(d).replace(/^0+/, "");
+      const quiero = new Set(sujetos.map((x) => norm(x[1])).filter(Boolean));
+      const pad = {};
+      if (quiero.size) {
+        const ex = await EMP.tablasExistentes(pool, sql);
+        for (const e of EMP.EMPRESAS) {
+          if (!ex.has(e.tabla)) continue;
+          const r = await pool.request().query(`SELECT dni, fecha_inicio FROM dbo.${e.tabla}`);
+          (r.recordset || []).forEach((t) => {
+            const k = norm(t.dni);
+            if (!k || !quiero.has(k)) return;
+            const ini = t.fecha_inicio instanceof Date ? new Date(Date.UTC(t.fecha_inicio.getUTCFullYear(), t.fecha_inicio.getUTCMonth(), t.fecha_inicio.getUTCDate())) : rFecha(t.fecha_inicio);
+            if (!ini) {
+              pad[k] = { tipo: "sinDato", meses: null };
+              return;
+            }
+            const dias = Math.round((hoy - ini) / 864e5), meses = mesesEntre(ini, hoy);
+            pad[k] = { tipo: dias <= 90 ? "prueba" : meses >= 54 ? "indeterminado" : "plazoFijo", meses };
+          });
+        }
+      }
+      const porTipo = { prueba: 0, plazoFijo: 0, indeterminado: 0, sinDato: 0 }, porAntiguedad = { m3: 0, m3a12: 0, a1a3: 0, a3a54: 0, mas54: 0, sinDato: 0 }, porModulo = {};
+      const bucket = (m) => m == null ? "sinDato" : m < 3 ? "m3" : m < 12 ? "m3a12" : m < 36 ? "a1a3" : m < 54 ? "a3a54" : "mas54";
+      sujetos.forEach(([modulo, dni]) => {
+        const k = norm(dni);
+        if (!k) return;
+        const p = pad[k] || { tipo: "sinDato", meses: null };
+        porTipo[p.tipo]++;
+        porAntiguedad[bucket(p.meses)]++;
+        if (!porModulo[modulo]) porModulo[modulo] = { prueba: 0, plazoFijo: 0, indeterminado: 0, sinDato: 0 };
+        porModulo[modulo][p.tipo]++;
+      });
+      const total = porTipo.prueba + porTipo.plazoFijo + porTipo.indeterminado + porTipo.sinDato;
+      return { ok: true, success: true, total, porTipo, porAntiguedad, porModulo, generado: (/* @__PURE__ */ new Date()).toISOString(), fuente: "supabase" };
+    }
     async function resAlertas(pool, P) {
       const ver = resPermisos(P), alertas = [];
       const push = (modulo, id, regla, descripcion, fb, fl, empresa) => {
@@ -70015,6 +70070,11 @@ var require_bs = __commonJS({
           const P = await permisosBS(u, q);
           P.sd = await sedeBS(pool, u);
           return res(200, accion === "dashboard" ? await resDashboard(pool, P) : await resAlertas(pool, P));
+        }
+        if (accion === "casos_contrato") {   /* _BS_CASOS_CONTRATO_V1 */
+          const P = await permisosBS(u, q);
+          P.sd = await sedeBS(pool, u);
+          return res(200, await resCasosContrato(pool, P));
         }
         if (accion === "avisos") {   /* _BS_AVISOS_V1 */
           const P = await permisosBS(u, q);
