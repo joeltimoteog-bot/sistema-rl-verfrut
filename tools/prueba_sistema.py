@@ -3478,6 +3478,23 @@ ok('Bienestar: indicadores B1 a B6 (_BS_INDICADORES_V1): accion bs/indicadores c
    'accion === "indicadores"' in _bun and '!P.esAdmin && !P.permisos.estadisticas' in _bun and 'new Date(v.getTime() - 5 * 36e5)' in _bun
    and 'valor == null ? "sin_datos"' in _bun and all(('"B%d"' % i) in _bun for i in range(1, 7)))
 
+# ───────── _BS_UNIDO_V1 (26-dic-2026), fase 1: copia de Bienestar Social dentro del Sistema RR.LL. (frontend/bienestar) ─────────
+# (la direccion de uso sigue siendo la de siempre; esta copia aun no la abre nadie)
+BS_DIR = RAIZ / 'frontend' / 'bienestar'
+_bsp = [BS_DIR / x for x in ('index.html', 'portal.html', 'panel.html', 'publico/canal.html')] + sorted((BS_DIR / 'modulos').glob('*.html'))
+ok('Bienestar (fase 1): ingreso, portal, panel, canal publico y los 21 modulos estan dentro del Sistema RR.LL.', all(x.is_file() for x in _bsp) and len(_bsp) >= 25, str(len(_bsp)) + ' paginas')
+_bsf = []
+for _pg in _bsp:
+    if not _pg.is_file(): continue
+    for _ref in re.findall(r'(?:src|href)="(?!https?:|//|#|data:|mailto:|javascript:|/)([^"?#]+)', _pg.read_text(encoding='utf-8')):
+        if _ref.endswith(('.js', '.css', '.png', '.jpg', '.svg', '.ico', '.json', '.html')) and not (_pg.parent / _ref).resolve().is_file():
+            _bsf.append(_pg.name + ' -> ' + _ref)
+ok('Bienestar (fase 1): todas las paginas copiadas encuentran sus scripts, estilos, imagenes y enlaces locales', not _bsf, '; '.join(_bsf[:8]))
+_bsa = []
+for _fp in BS_DIR.rglob('*'):
+    if _fp.suffix in ('.js', '.html', '.css') and 'bienestar-social-verfrut' in _fp.read_text(encoding='utf-8', errors='ignore'): _bsa.append(_fp.name)
+ok('Bienestar (fase 1): la copia no apunta con rutas fijas a /bienestar-social-verfrut/ (funciona en su carpeta nueva)', not _bsa, ', '.join(_bsa[:6]))
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:
