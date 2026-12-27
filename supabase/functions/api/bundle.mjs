@@ -69848,7 +69848,7 @@ var require_bs = __commonJS({
        B1 Atencion registrada el mismo dia (meta 95): atenciones de la gente de Bienestar cuya fecha de registro (hora de Lima) es la fecha de la atencion.
        B2 Alertas de subsidio con expediente (meta 90): trabajadores que pasaron los 20 dias de descanso en el ano y ya tienen expediente en Subsidios.
        B3 Hallazgos cerrados en plazo (meta 85): quejas y sugerencias cuyo plazo (15 dias habiles) cae en el periodo y se cerraron a tiempo.
-          La tabla no guarda fecha de cierre: se usa la ultima modificacion (aproximado).
+          Fecha de cierre = "Fecha de levantamiento" de la accion correctiva; si falta, la ultima modificacion; sin ninguna, no se cuenta.
        B4 Casos sociales con seguimiento al dia (meta 90): casos abiertos con un seguimiento (o detectados) en los ultimos 15 dias.
        B5 Gestantes y lactancia al dia (meta 100): lactancias abiertas sin alertas rojas + gestantes abiertas cuya fecha probable de parto no esta vencida sin registrar el parto.
        B6 Fundos con checklist de condiciones (meta 100): fundos con visita en el periodo sobre los fundos visitados en los ultimos 12 meses. */
@@ -69895,20 +69895,31 @@ var require_bs = __commonJS({
         falla("B2", "Alertas de subsidio con expediente", 90, e);
       }
       try {
-        let n = 0, d = 0, abiertosVencidos = 0;
+        let n = 0, d = 0, abiertosVencidos = 0, sinFecha = 0, aprox = 0;
         (await resObjetos(pool, "bs_quejas", P.sd)).forEach((r) => {
           if (!/QUEJA|SUGERENCIA/i.test(rTxt(r.clasificacion))) return;
           const fb = rFecha(r.fecha_recepcion);
           if (!fb) return;
           const fl = RES_CFG.PLAZO_QUEJAS_TIPO === "calendario" ? rSumaCal(fb, RES_CFG.PLAZO_QUEJAS_DIAS) : rSumaHab(fb, RES_CFG.PLAZO_QUEJAS_DIAS);
           if (!en(fl)) return;
-          d++;
           if (/resuelt|cerrad/i.test(rTxt(r.resultado))) {
-            const fc = rFecha(r.updated_at);
-            if (!fc || fc <= fl) n++;
-          } else if (fl < hoyD) abiertosVencidos++;
+            /* _BS_INDICADORES_V2 (26-dic-2026): la fecha de cierre es la "Fecha de levantamiento" de la accion correctiva (campo que ya
+               existe); si falta, la ultima modificacion (aproximado); si no hay ninguna, el hallazgo no entra a la cuenta (no se adivina). */
+            const fLev = rFecha(r.fecha_levantamiento_ac), fc = fLev || rFecha(r.updated_at);
+            if (!fc) {
+              sinFecha++;
+              return;
+            }
+            if (!fLev) aprox++;
+            d++;
+            if (fc <= fl) n++;
+          } else {
+            d++;
+            if (fl < hoyD) abiertosVencidos++;
+          }
         });
-        poner("B3", "Hallazgos cerrados en plazo", 85, n, d, "Quejas y sugerencias con plazo (" + RES_CFG.PLAZO_QUEJAS_DIAS + " d\xEDas h\xE1biles) dentro del periodo, cerradas a tiempo. La fecha de cierre es aproximada (\xFAltima modificaci\xF3n).", { aproximado: true, abiertosVencidos });
+        poner("B3", "Hallazgos cerrados en plazo", 85, n, d, "Quejas y sugerencias con plazo (" + RES_CFG.PLAZO_QUEJAS_DIAS + " d\xEDas h\xE1biles) dentro del periodo, cerradas a tiempo seg\xFAn su fecha de levantamiento." +
+          (aprox ? " En " + aprox + " se us\xF3 la \xFAltima modificaci\xF3n porque no tienen fecha de levantamiento." : "") + (sinFecha ? " " + sinFecha + " cerrado(s) sin ninguna fecha no se cuentan." : ""), { aproximado: aprox > 0, abiertosVencidos, sinFecha });
       } catch (e) {
         falla("B3", "Hallazgos cerrados en plazo", 85, e);
       }
