@@ -69280,6 +69280,71 @@ var require_bs = __commonJS({
       return c == null ? "" : c;
     }
     var SD = require_sede();
+    /* _BS_AVISOS_V1 (26-dic-2026): avisos dentro del sistema en lugar de los correos de Google (MailApp).
+       Al crear un registro en ciertos modulos se anota un aviso; cada usuario ve solo los de los modulos que tiene
+       permitidos y de su sede (Olmos no ve Piura y al reves). Los vencimientos salen de las mismas reglas de bs/alertas.
+       Sin costo extra: una tabla pequena en la misma base. Apagar el registro de avisos: BS_AVISOS=off. */
+    var AVISO_DE_CLAVE = { bs_accidentes_casos: "Nuevo accidente registrado", bs_sugerencias: "Nueva sugerencia de mejora", bs_quejas: "Nuevo hallazgo registrado",
+      bs_hostigamiento: "Nuevo caso de hostigamiento", bs_hostigamiento_olmos: "Nuevo caso de hostigamiento", bs_subsidios: "Nuevo subsidio registrado",
+      bs_descansos: "Nuevo descanso m\xE9dico registrado", bs_gs_casos: "Nuevo caso social registrado" };
+    var avisosLista = null;
+    function asegurarAvisos(pool) {
+      if (!avisosLista) avisosLista = pool.request().query(`IF OBJECT_ID('dbo.BS_Avisos', 'U') IS NULL
+    CREATE TABLE dbo.BS_Avisos (id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_BS_Avisos PRIMARY KEY, fecha DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
+      clave NVARCHAR(40) NOT NULL, modulo NVARCHAR(40) NOT NULL, registro_id NVARCHAR(40) NULL, olmos BIT NOT NULL DEFAULT 0,
+      titulo NVARCHAR(150) NOT NULL, empresa NVARCHAR(60) NULL, por NVARCHAR(60) NULL);`).catch((e) => {
+        avisosLista = null;
+        throw e;
+      });
+      return avisosLista;
+    }
+    async function avisoNuevo(pool, clave, datos, id, usuario) {
+      const titulo = AVISO_DE_CLAVE[clave];
+      if (!titulo || String(process.env.BS_AVISOS || "").toLowerCase() === "off") return;
+      try {
+        await asegurarAvisos(pool);
+        let olmos = false;
+        try {
+          olmos = filaOlmosBS(clave, Object.assign({ created_by: usuario }, datos || {}), await SD.olmos(pool));
+        } catch (e) {
+          olmos = false;
+        }
+        await pool.request().input("c", sql.NVarChar(40), clave).input("m", sql.NVarChar(40), MODULO_DE_CLAVE[clave] || "").input("r", sql.NVarChar(40), String(id == null ? "" : id).slice(0, 40))
+          .input("o", sql.Bit, olmos ? 1 : 0).input("t", sql.NVarChar(150), titulo).input("e", sql.NVarChar(60), String((datos || {}).empresa || "").slice(0, 60)).input("p", sql.NVarChar(60), String(usuario || "").slice(0, 60))
+          .query("INSERT INTO dbo.BS_Avisos (clave, modulo, registro_id, olmos, titulo, empresa, por) VALUES (@c, @m, @r, @o, @t, @e, @p)");
+      } catch (e) {
+        try {
+          console.warn("[_BS_AVISOS_V1] no se pudo anotar el aviso (el registro SI se guardo): " + (e && e.message));
+        } catch (x) {
+        }
+      }
+    }
+    async function avisosDe(pool, P, sd) {
+      let r = { recordset: [] }, activo = true;
+      try {
+        await asegurarAvisos(pool);
+        r = await pool.request().query("SELECT TOP 300 id, fecha, clave, modulo, registro_id, olmos, titulo, empresa, por FROM dbo.BS_Avisos WHERE fecha >= DATEADD(day, -30, SYSUTCDATETIME()) ORDER BY id DESC");
+      } catch (e) {
+        activo = false;   /* sin la migracion bs-avisos.sql: solo vencimientos */
+      }
+      const esO = (v) => v === true || Number(v) === 1;
+      const items = (r.recordset || []).filter((x) => (P.esAdmin || P.permisos[x.modulo]) && (!sd || esO(x.olmos) === (sd.modo === "OLMOS"))).slice(0, 100).map((x) => ({
+        id: Number(x.id), fecha: x.fecha instanceof Date ? x.fecha.toISOString() : String(x.fecha || ""), modulo: String(x.modulo || ""), registro_id: String(x.registro_id || ""),
+        titulo: String(x.titulo || ""), empresa: String(x.empresa || ""), por: String(x.por || "")
+      }));
+      const venc = {};
+      try {
+        const A = await resAlertas(pool, Object.assign({}, P, { sd }));
+        (A.alertas || []).forEach((a) => {
+          if (a.estado !== "rojo" && a.estado !== "ambar") return;
+          const k = String(a.modulo || "Otros");
+          if (!venc[k]) venc[k] = { rojo: 0, ambar: 0 };
+          venc[k][a.estado]++;
+        });
+      } catch (e) {
+      }
+      return { ok: true, success: true, activo, items, vencimientos: venc, generado: (/* @__PURE__ */ new Date()).toISOString(), fuente: "supabase" };
+    }
     async function sedeBS(pool, u) {
       try {
         const modo = await SD.modo(pool, u && u.usuario ? { usuario: u.usuario } : null);
@@ -69951,6 +70016,10 @@ var require_bs = __commonJS({
           P.sd = await sedeBS(pool, u);
           return res(200, accion === "dashboard" ? await resDashboard(pool, P) : await resAlertas(pool, P));
         }
+        if (accion === "avisos") {   /* _BS_AVISOS_V1 */
+          const P = await permisosBS(u, q);
+          return res(200, await avisosDe(pool, P, await sedeBS(pool, u)));
+        }
         if (accion === "permisos") {
           const P = await permisosBS(u, q);
           let sedeP = "";
@@ -70016,8 +70085,10 @@ var require_bs = __commonJS({
             }
           }
           let out;
-          if (op === "crear") out = await BG.crear(pool, clave, b.datos || {}, usuario);
-          else if (op === "actualizar") {
+          if (op === "crear") {
+            out = await BG.crear(pool, clave, b.datos || {}, usuario);
+            if (out && out.ok) await avisoNuevo(pool, clave, b.datos || {}, out.id, usuario);   /* _BS_AVISOS_V1 */
+          } else if (op === "actualizar") {
             if (b.id === void 0 || b.id === null || b.id === "") return res(400, { ok: false, success: false, message: "Falta el id." });
             out = await BG.actualizar(pool, clave, b.id, b.datos || {}, usuario);
           } else if (op === "seguimiento") {

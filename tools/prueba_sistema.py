@@ -3459,6 +3459,13 @@ ok('ETI: la barra de Capacitaciones/Evaluaciones pide el pase de sesion al cambi
 _404 = (RAIZ / '404.html').read_text(encoding='utf-8') if (RAIZ / '404.html').is_file() else ''
 ok('Pagina 404 propia (Unifrutti) en lugar de la de GitHub: logo, texto en espanol y boton al Sistema RR.LL.', '_PAGINA_404_V1' in _404 and 'unifrutti-logo.png' in _404 and '/sistema-rl-verfrut/index.html' in _404 and 'No encontramos esta página' in _404)
 
+_bun = (RAIZ / 'supabase/functions/api/bundle.mjs').read_text(encoding='utf-8')
+_mav = (RAIZ / 'migracion/bs-avisos.sql').read_text(encoding='utf-8') if (RAIZ / 'migracion/bs-avisos.sql').is_file() else ''
+ok('Bienestar: avisos dentro del sistema (_BS_AVISOS_V1): ruta bs/avisos, aviso al crear sin romper el guardado, filtro por modulo y sede, migracion',
+   '_BS_AVISOS_V1' in _bun and 'accion === "avisos"' in _bun and 'await avisoNuevo(pool, clave, b.datos || {}, out.id, usuario)' in _bun
+   and 'P.esAdmin || P.permisos[x.modulo]' in _bun and 'sd.modo === "OLMOS"' in _bun and 'create table if not exists rl.bs_avisos' in _mav
+   and (RAIZ / 'migracion/bs-avisos-REVERTIR.sql').is_file())
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:
