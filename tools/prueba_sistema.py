@@ -3494,6 +3494,14 @@ _bsa = []
 for _fp in BS_DIR.rglob('*'):
     if _fp.suffix in ('.js', '.html', '.css') and 'bienestar-social-verfrut' in _fp.read_text(encoding='utf-8', errors='ignore'): _bsa.append(_fp.name)
 ok('Bienestar (fase 1): la copia no apunta con rutas fijas a /bienestar-social-verfrut/ (funciona en su carpeta nueva)', not _bsa, ', '.join(_bsa[:6]))
+# _BS_UNIDO_V2 (27-dic-2026) fase 2: el Sistema RR.LL. abre Bienestar en su carpeta nueva; la copia nunca redirige
+_bsl = []
+for _fp in (RAIZ / 'frontend').rglob('*'):
+    if _fp.suffix in ('.js', '.html') and '.bak' not in _fp.name and 'sistemarrll.com/bienestar-social-verfrut' in _fp.read_text(encoding='utf-8', errors='ignore'): _bsl.append(_fp.name)
+_bsn = sum((RAIZ / 'frontend/js/dashboard' / x).read_text(encoding='utf-8').count("'https://sistemarrll.com/sistema-rl-verfrut/frontend/bienestar/portal.html'") for x in ('04-nucleo-p4.js', '04-nucleo-dashboard.js', '82-bienestar-pase-v1.js'))
+ok('Bienestar (fase 2): la tarjeta de Bienestar del panel abre la carpeta nueva y no queda ningun enlace a la direccion antigua', not _bsl and _bsn == 5, str(_bsn) + ' enlaces nuevos; antiguos en: ' + ', '.join(_bsl[:6]))
+_bsm = [x.name for x in _bsp if x.is_file() and ('_BS_MUDANZA' in x.read_text(encoding='utf-8') or 'location.replace(N+' in x.read_text(encoding='utf-8'))]
+ok('Bienestar (fase 2): ninguna pagina de la copia trae el aviso de mudanza (no puede redirigirse a si misma)', not _bsm, ', '.join(_bsm[:6]))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]

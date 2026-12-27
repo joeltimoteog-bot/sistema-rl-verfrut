@@ -11,7 +11,7 @@
   'use strict';
   try { if (localStorage.getItem('rl_bs_pase') === 'off') return; } catch (e) {}
   var GAS_BS = 'https://script.google.com/macros/s/AKfycbyJIUtdpApEc35Jj4ZNP-3ONqGe64J1VhaRvkt87vVUNTgSagrOgOS0T99eIt0-w3Yi/exec';
-  var PORTAL = 'https://sistemarrll.com/bienestar-social-verfrut/portal.html';
+  var PORTAL = 'https://sistemarrll.com/sistema-rl-verfrut/frontend/bienestar/portal.html';
   var MAX_MS = 10 * 3600 * 1000, pidiendo = false;
   function yo() { try { return String((window.USER && USER.usuario) || '').toLowerCase().trim(); } catch (e) { return ''; } }
   function guardada() { try { return JSON.parse(localStorage.getItem('bienestarSocialAuth') || 'null'); } catch (e) { return null; } }
