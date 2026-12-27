@@ -3456,6 +3456,9 @@ ok('ETI: la barra de Capacitaciones/Evaluaciones pide el pase de sesion al cambi
    '_GH_PASE_V1' in _pg2 and "accion: 'emitir'" in _pg2 and "'#sso2=' + pase" in _pg2 and "sessionStorage.getItem('eti_rl_token') || sessionStorage.getItem('eti_token')" in _pg2 and "rl_gh_pase" in _pg2
    and all('plataforma-gh.js?v=4' in (RAIZ / 'frontend/eti' / _a / 'index.html').read_text(encoding='utf-8') for _a in ('capacitaciones', 'evaluaciones')))
 
+_404 = (RAIZ / '404.html').read_text(encoding='utf-8') if (RAIZ / '404.html').is_file() else ''
+ok('Pagina 404 propia (Unifrutti) en lugar de la de GitHub: logo, texto en espanol y boton al Sistema RR.LL.', '_PAGINA_404_V1' in _404 and 'unifrutti-logo.png' in _404 and '/sistema-rl-verfrut/index.html' in _404 and 'No encontramos esta página' in _404)
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:
