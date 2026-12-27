@@ -3470,6 +3470,10 @@ ok('Bienestar: casos por tipo de contrato desde Supabase (_BS_CASOS_CONTRATO_V1)
    'accion === "casos_contrato"' in _bun and 'async function resCasosContrato(pool, P)' in _bun and 'dias <= 90 ? "prueba" : meses >= 54 ? "indeterminado" : "plazoFijo"' in _bun
    and 'resObjetos(pool, "bs_accidentes_casos", P.sd)' in _bun)
 
+ok('Bienestar: descansos medicos del Sistema RR.LL. (_BS_DM_RRLL_V1): accion bs/descansos_rl con permiso de Descansos, sede del servidor y misma regla de las alertas de subsidio',
+   'accion === "descansos_rl"' in _bun and '!P.esAdmin && !P.permisos.descansos' in _bun and 'SD.filtroSQL(pool, rq, u, null, "sd", { sinArea: true })' in _bun
+   and 'AS._calcular(filas, anio, hoy)' in _bun and 'module.exports._diasUnicos = diasUnicos' in _bun)
+
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
 for n, c, d in resultados:

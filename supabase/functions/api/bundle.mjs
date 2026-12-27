@@ -63229,6 +63229,8 @@ var require_at_subsidio = __commonJS({
     };
     module.exports.casillaDa = casillaDa;
     module.exports._calcular = calcular;
+    module.exports._diasUnicos = diasUnicos;   /* _BS_DM_RRLL_V1 */
+    module.exports._clasificar = clasificar;
   }
 });
 
@@ -69779,6 +69781,68 @@ var require_bs = __commonJS({
       recientes.sort((x, y) => y._ts - x._ts);
       return { ok: true, success: true, quejas, accidentes, hostigamiento, subsidios, tendencia, recientes: recientes.slice(0, 10).map((it) => ({ modulo: it.modulo, icon: it.icon, fecha: it.fecha, titulo: it.titulo, estado: it.estado, empresa: it.empresa })), generado: (/* @__PURE__ */ new Date()).toISOString(), fuente: "supabase" };
     }
+    /* _BS_DM_RRLL_V1 (26-dic-2026, pedido de Joel): los descansos medicos que los supervisores registran como ATENCIONES en el
+       Sistema RR.LL. (CITT, descanso medico, CMP, maternidad, enfermedad profesional) se muestran en Bienestar > Descansos Medicos.
+       Solo lectura. Misma regla de las "Alertas de subsidio" (dias UNICOS del ano por trabajador; desde el dia 21, subsidio EsSalud).
+       Quien lo ve: administradores de Bienestar o quien tenga el modulo Descansos; siempre por su sede (Piura / Olmos).
+       Ademas cruza a los trabajadores en rojo con los expedientes de Subsidios del mismo ano (por DNI). */
+    async function descansosRL(pool, u, P, anioQ, conRegistros) {
+      const AS = require_at_subsidio();
+      const hoyReal = new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);
+      let anio = parseInt(anioQ, 10);
+      if (!(anio >= 2020 && anio <= +hoyReal.slice(0, 4))) anio = +hoyReal.slice(0, 4);
+      const ini = anio + "-01-01", fin = anio + "-12-31", hoy = hoyReal > fin ? fin : hoyReal;
+      const ymd = (v) => v && typeof v.toISOString === "function" ? v.toISOString().slice(0, 10) : String(v || "").slice(0, 10);
+      const esF = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x);
+      const rq = pool.request();
+      const f = await SD.filtroSQL(pool, rq, u, null, "sd", { sinArea: true });
+      const r = await rq.input("ini", sql.Date, ini).input("fin", sql.Date, fin).query(
+        "SELECT nro, anio, dni, nombre, empresa, fundo, supervisor, estado, fecha_atencion, detalle_documento, fecha_inicio_doc, fecha_termino_doc FROM Atenciones " +
+        "WHERE fecha_termino_doc >= @ini AND fecha_inicio_doc <= @fin AND (UPPER(detalle_documento) LIKE '%CITT%' OR UPPER(detalle_documento) LIKE '%DESCANSO%' " +
+        "OR UPPER(detalle_documento) LIKE '%CMP%' OR UPPER(detalle_documento) LIKE '%MATERNIDAD%' OR UPPER(detalle_documento) LIKE '%PROFESIONAL%')" + (f.sql ? " AND " + f.sql : ""));
+      const filas = [];
+      (r.recordset || []).forEach((x) => {
+        const tipo = AS._clasificar(x.detalle_documento), a = ymd(x.fecha_inicio_doc), b = ymd(x.fecha_termino_doc), dni = rTxt(x.dni);
+        if (!tipo || !dni || !esF(a) || !esF(b) || b < a) return;
+        filas.push({ nro: x.nro, anio: x.anio, dni, nombre: rTxt(x.nombre), empresa: rTxt(x.empresa), fundo: rTxt(x.fundo), supervisor: rTxt(x.supervisor), estado: rTxt(x.estado),
+          fecha_atencion: ymd(x.fecha_atencion), doc: rTxt(x.detalle_documento), ini: a, fin: b, tipo });
+      });
+      const por = {};
+      filas.forEach((x) => {
+        (por[x.dni] = por[x.dni] || []).push(x);
+      });
+      const acum = {};
+      Object.keys(por).forEach((dni) => {
+        const n = AS._diasUnicos(por[dni].filter((x) => x.tipo === "incap"), anio).length;
+        acum[dni] = { dias: n, estado: n > CFG.DM_UMBRAL ? "rojo" : n >= 15 ? "ambar" : "verde" };
+      });
+      let conExp = {};
+      try {
+        const sd = await sedeBS(pool, u);
+        (await resObjetos(pool, "bs_subsidios", sd)).forEach((x) => {
+          if (parseInt(x.anio, 10) === anio && rTxt(x.numero)) conExp[rTxt(x.numero).replace(/^0+/, "")] = 1;
+        });
+      } catch (e) {
+        conExp = null;
+      }
+      const trabajadores = AS._calcular(filas, anio, hoy).map((t) => Object.assign(t, { conExpediente: conExp ? !!conExp[String(t.dni).replace(/^0+/, "")] : null }));
+      const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+      const registros = filas.map((x) => ({ nro: x.nro, anio: x.anio, dni: x.dni, nombre: x.nombre, empresa: x.empresa, fundo: x.fundo, supervisor: x.supervisor, estado: x.estado, fecha_atencion: x.fecha_atencion,
+        documento: x.doc, tipo: x.tipo, inicio: x.ini, fin: x.fin, dias: diasEntre(x.ini, x.fin), vigente: x.ini <= hoy && x.fin >= hoy, acumulado: acum[x.dni].dias, semaforo: x.tipo === "incap" ? acum[x.dni].estado : "azul" }))
+        .sort((a, b) => a.inicio < b.inicio ? 1 : a.inicio > b.inicio ? -1 : (Number(b.nro) || 0) - (Number(a.nro) || 0));
+      const rojos = trabajadores.filter((t) => t.estado === "rojo");
+      const kpis = { registros: registros.length, trabajadores: Object.keys(por).length, vigentesHoy: registros.filter((x) => x.vigente).length,
+        diasIncapacidad: Object.keys(acum).reduce((s2, k) => s2 + acum[k].dias, 0), rojo: rojos.length, ambar: trabajadores.filter((t) => t.estado === "ambar").length,
+        matSctr: trabajadores.filter((t) => t.maternidad || t.sctr).length, rojoConExpediente: conExp ? rojos.filter((t) => t.conExpediente).length : null,
+        rojoSinExpediente: conExp ? rojos.filter((t) => !t.conExpediente).length : null };
+      /* la lista completa (miles de filas en el ano) solo viaja cuando la pantalla la pide: registros=1 */
+      const TOPE = 2e4, out = { ok: true, success: true, anio, hoy, umbral: CFG.DM_UMBRAL, kpis, trabajadores, fuente: "supabase", origen: "Atenciones del Sistema RR.LL." };
+      if (conRegistros) {
+        out.registros = registros.slice(0, TOPE);
+        out.recortado = registros.length > TOPE;
+      }
+      return out;
+    }
     /* _BS_CASOS_CONTRATO_V1 (26-dic-2026): trabajadores DE LOS CASOS por tipo de contrato y antiguedad, desde Supabase
        (antes Google: getCasosPorContrato leia hojas antiguas del padron). Mismas reglas: prueba <= 90 dias,
        indeterminado >= 54 meses, el resto plazo fijo; sin fecha de inicio o sin padron = sin dato.
@@ -70070,6 +70134,12 @@ var require_bs = __commonJS({
           const P = await permisosBS(u, q);
           P.sd = await sedeBS(pool, u);
           return res(200, accion === "dashboard" ? await resDashboard(pool, P) : await resAlertas(pool, P));
+        }
+        if (accion === "descansos_rl") {   /* _BS_DM_RRLL_V1 */
+          if (u && u.interno) return res(403, { ok: false, success: false, message: "Solo con sesi\xF3n de usuario." });
+          const P = await permisosBS(u, q);
+          if (!P.esAdmin && !P.permisos.descansos) return res(403, { ok: false, success: false, message: "Sin permiso para el m\xF3dulo descansos." });
+          return res(200, await descansosRL(pool, u, P, q.anio, String(q.registros || "") === "1"));
         }
         if (accion === "casos_contrato") {   /* _BS_CASOS_CONTRATO_V1 */
           const P = await permisosBS(u, q);
