@@ -2726,13 +2726,13 @@ with sync_playwright() as pw:
     pag.goto(BASE + 'frontend/pages/mantenimiento.html', wait_until='load'); pag.wait_for_timeout(3000)
     MPOST = """async (b) => { const r = await fetch(API, {method:'POST', body: JSON.stringify(b), headers:{'Content-Type':'text/plain'}}); return await r.json(); }"""
     MANTG['llamadas'].clear(); MANTG['auth'].clear(); MANTG['cuerpos'].clear(); RED['google'].clear()
-    r = pag.evaluate("""async () => { const b = {action:'guardarSolicitudMantenimiento', dni:'73332618', nombre:'TINEO', kilometraje:'995', tipoMantenimiento:'Preventivo', solicitante:'jtimoteo'};
+    r = pag.evaluate("""async () => { const b = {action:'guardarSolicitudMantenimiento', dni:'40000001', nombre:'TINEO', kilometraje:'995', tipoMantenimiento:'Preventivo', solicitante:'jtimoteo'};
         const f = () => fetch(API, {method:'POST', body: JSON.stringify(b), headers:{'Content-Type':'text/plain'}}).then(r => r.json());
         const x = await Promise.all([f(), f()]); return x.map(d => (d && d.fuente) + ':' + (d && d.ok) + ':' + (d && d.id)).join(','); }""")
     ok('Mantenimiento: solicitud nueva se guarda en Azure (N° de Azure, una sola vez con doble clic) y NO por Google', r == 'azure:true:SOL-018,azure:true:SOL-018' and MANTG['llamadas'] == ['guardarSolicitudMantenimiento'] and 'guardarSolicitudMantenimiento' not in RED['google'], r + ' | azure: ' + ','.join(MANTG['llamadas']) + ' | google: ' + ','.join(RED['google']))
     ok('Mantenimiento: va con el token y la huella, y ya NO espera a Google: el correo lo manda la tarea de cada 5 min (_SIN_AVISO_COLA_V1)', MANTG['auth'] and MANTG['cuerpos'] and MANTG['auth'][0].startswith('Bearer ') and '"client_id":"mant-' in MANTG['cuerpos'][0] and '"action"' not in MANTG['cuerpos'][0] and 'cvAplicarDesdeAzure' not in RED['google'], str(MANTG['auth'][:1]) + ' | ' + (MANTG['cuerpos'][0][:120] if MANTG['cuerpos'] else 'Azure no recibio nada') + ' | google: ' + ','.join(RED['google']))
     MANTG['llamadas'].clear(); RED['google'].clear()
-    pag.evaluate("""async () => { nuevaSolicitud(); for (const [id, v] of [['dni','73332618'],['nombre','TINEO'],['kilometraje','995']]) document.getElementById(id).value = v;
+    pag.evaluate("""async () => { nuevaSolicitud(); for (const [id, v] of [['dni','40000001'],['nombre','TINEO'],['kilometraje','995']]) document.getElementById(id).value = v;
         document.getElementById('tipoMant').value = document.getElementById('tipoMant').options[1].value; document.getElementById('tipoLicencia').value = document.getElementById('tipoLicencia').options[1].value; await enviarSolicitud(); }""")
     pag.wait_for_timeout(600)
     t = pag.evaluate("() => document.getElementById('solicitudId').textContent + ' | visible=' + document.getElementById('confirmMsg').classList.contains('show')")
@@ -3525,6 +3525,13 @@ for _fp in (RAIZ / 'frontend').rglob('*.css'):
 ok('Ingreso rapido: ninguna pagina ni hoja de estilos se detiene esperando la letra de Google', not _fb2, ', '.join(_fb2[:8]))
 _bt = [x.name for x in (RAIZ / 'frontend/bienestar').rglob('*.html') if 'bs-theme-2026.css' in x.read_text(encoding='utf-8') and 'Barlow+Condensed' not in x.read_text(encoding='utf-8')]
 ok('Bienestar: las paginas del tema 2026 siguen cargando la letra Barlow Condensed (ahora sin bloquear)', not _bt, ', '.join(_bt[:6]))
+# _DNI_FUERA_V1 (29-dic-2026): la lista del equipo de KPI no lleva DNI en el codigo (el repositorio es publico); viven en rl.kpi_personas
+_dk = []
+for _fn in ('supabase/functions/api/bundle.mjs', 'azure/functions/shared/kpi-motor.js'):
+    _tx = (RAIZ / _fn).read_text(encoding='utf-8')
+    if _re_f.search(r'usuario: ["\'][a-z]+["\'], dni: ["\'][0-9]{8}["\']', _tx): _dk.append(_fn)
+    if len(_re_f.findall(r'usuario: ["\'][a-z]+["\'], dni: ["\']["\'], nombre:', _tx)) != 11: _dk.append(_fn + ' (lista incompleta)')
+ok('Datos personales: la lista del equipo de KPI conserva sus 11 personas y ya no trae ningun DNI en el codigo', not _dk, ', '.join(_dk))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]

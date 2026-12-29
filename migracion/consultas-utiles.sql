@@ -34,7 +34,7 @@ GROUP BY dni ORDER BY saldo;
 -- 5) ACUMULACIÓN DE HORAS · historial de un trabajador (cambia el DNI)
 SELECT id, (fecha_entrada AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::date AS dia, motivo,
        horas_trabajadas, jornada_esperada, horas_acumuladas, horas_permiso, horas_deuda, estado
-FROM rl.horas_registros WHERE dni = 72954772
+FROM rl.horas_registros WHERE dni = 12345678
 ORDER BY fecha_registro;
 
 -- 6) ATENCIONES · las 50 más recientes
