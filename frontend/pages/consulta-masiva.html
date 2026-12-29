@@ -338,7 +338,7 @@ function celda(v){
    PLANTILLA DESCARGABLE
    ============================================================ */
 $("btnPlantilla").addEventListener("click", () => {
-  const aoa = [["DNI"], ["46073509"], ["04673509"], ["00000000"]];
+  const aoa = [["DNI"], ["12345678"], ["04673509"], ["00000000"]];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = [{ wch: 14 }];
   const wb = XLSX.utils.book_new();

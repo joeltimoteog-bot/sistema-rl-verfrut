@@ -31,7 +31,7 @@
   // ── Plantilla descargable ──
   function descargarPlantillaExcel() {
     if (typeof XLSX === 'undefined') { _estado('\u26A0\uFE0F Falta la librería XLSX (SheetJS).', '#dc2626'); return; }
-    const ws = XLSX.utils.aoa_to_sheet([['DNI'], ['46073509'], ['00000000']]);
+    const ws = XLSX.utils.aoa_to_sheet([['DNI'], ['12345678'], ['00000000']]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DNIs');
     XLSX.writeFile(wb, 'plantilla_capacitacion_dnis.xlsx');

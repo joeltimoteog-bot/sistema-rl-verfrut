@@ -25,7 +25,7 @@ GROUP BY 1, 2 ORDER BY 1 DESC, 2;
 -- 14) ATENCIONES · historial de un trabajador (cambia el DNI)
 SELECT nro, fecha_atencion, hora_inicio, UPPER(empresa::text) AS empresa, supervisor,
        detalle_documento, estado, observaciones
-FROM rl.atenciones WHERE dni::text = '46073509'
+FROM rl.atenciones WHERE dni::text = '12345678'
 ORDER BY fecha_atencion DESC, hora_inicio DESC;
 
 -- 15) ATENCIONES · casos no finalizados (los más antiguos primero)

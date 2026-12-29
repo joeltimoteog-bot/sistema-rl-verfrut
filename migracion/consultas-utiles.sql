@@ -47,8 +47,8 @@ WHERE fecha_atencion >= date_trunc('month', now()) - interval '11 months'
 GROUP BY 1, 2 ORDER BY 1 DESC, 2;
 
 -- 8) Buscar un trabajador por DNI en el padrón (ejecuta la de su empresa)
-SELECT * FROM rl.trabajadores_rapel   WHERE dni::text = '46073509';
-SELECT * FROM rl.trabajadores_verfrut WHERE dni::text = '46073509';
+SELECT * FROM rl.trabajadores_rapel   WHERE dni::text = '12345678';
+SELECT * FROM rl.trabajadores_verfrut WHERE dni::text = '12345678';
 
 -- 9) BIENESTAR · casos por módulo (tablas bs_*)
 SELECT 'accidentes' AS modulo, COUNT(*) FROM rl.bs_accidentes_casos

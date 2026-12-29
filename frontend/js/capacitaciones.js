@@ -628,7 +628,7 @@ function capAbrirEditar(c, alTerminar) {
 }
 window.capAbrirEditar = capAbrirEditar;
 
-/* _CAP_PDF_MASIVO_V1: Azure/Sheets guardan el DNI como numero (46073509 ok, 01234567 -> 1234567) */
+/* _CAP_PDF_MASIVO_V1: Azure/Sheets guardan el DNI como numero (12345678 ok, 01234567 -> 1234567) */
 function _capDni8(d) {
   const s = String(d == null ? '' : d).trim().replace(/\.0+$/, '');
   return /^\d{7}$/.test(s) ? '0' + s : s;
