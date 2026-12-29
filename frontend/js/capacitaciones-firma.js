@@ -76,7 +76,7 @@
   window._capEsTemaEti = function (tema, tipo) { return /\beti\b|[ée]tica|buenas pr[aá]cticas/i.test(String(tema || '') + ' ' + String(tipo || '')); };
   window._capAjustarResponsable = function () {
     var tipos = ''; try { tipos = (typeof getTipos === 'function' ? getTipos() : []).join(' '); } catch (e) {}
-    var LU = (typeof _RESP_REGISTRO !== 'undefined' && _RESP_REGISTRO) ? _RESP_REGISTRO : { dni: '71732176', nombre: 'CASTILLO CELI LUCIA GABRIELA', cargo: 'ANALISTA DE GESTION HUMANA' };
+    var LU = (typeof _RESP_REGISTRO !== 'undefined' && _RESP_REGISTRO) ? _RESP_REGISTRO : { dni: '', nombre: 'CASTILLO CELI LUCIA GABRIELA', cargo: 'ANALISTA DE GESTION HUMANA' };
     var cap = { dni: valor('capCapDni'), nombre: valor('capCapNombre'), cargo: valor('capCapCargo') }, resp = valor('capRespDni');
     var pon = function (o) { if (typeof sv === 'function') { sv('capRespDni', o.dni); sv('capRespNombre', o.nombre); sv('capRespCargo', o.cargo); } };
     if (window._capEsTemaEti(valor('capTema'), tipos)) { if (!resp || resp === cap.dni) pon(LU); }

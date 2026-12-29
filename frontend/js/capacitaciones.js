@@ -683,11 +683,46 @@ function _mostrarListaCapacitacionesAntiguas(capacitaciones, fechaTxt) {
 }
 
 // RESPONSABLE DEL REGISTRO — siempre fijo (Lucia Castillo Celi)
+/* _DNI_FUERA_V2 (29-dic-2026): su DNI ya no va escrito aqui (el repositorio es publico). Se pide al servidor con la sesion
+   (cap/guardar/responsableRegistro, que lo lee del padron) y se guarda solo en esta pestana. Si no llega, el campo queda
+   vacio y la pantalla lo pide como cualquier otro obligatorio. Apagar: localStorage.cap_resp_servidor = 'off'. */
 const _RESP_REGISTRO = {
-  dni:    '71732176',
+  dni:    '',
   nombre: 'CASTILLO CELI LUCIA GABRIELA',
   cargo:  'ANALISTA DE GESTION HUMANA'
 };
+try { const _rd0 = sessionStorage.getItem('cap_resp_dni'); if (/^\d{8}$/.test(_rd0 || '')) _RESP_REGISTRO.dni = _rd0; } catch (e) {}
+function _capRespPonerSiFalta() {   /* la pantalla ya tenia a la responsable sin DNI: se completa */
+  try {
+    const eD = document.getElementById('capRespDni'), eN = document.getElementById('capRespNombre');
+    if (eD && eN && _RESP_REGISTRO.dni && !String(eD.value || '').trim() && String(eN.value || '').trim().toUpperCase() === _RESP_REGISTRO.nombre) eD.value = _RESP_REGISTRO.dni;
+  } catch (e) {}
+}
+let _capRespPedido = null;
+function _capRespCargar() {
+  if (_RESP_REGISTRO.dni) return Promise.resolve(true);
+  try { if (localStorage.getItem('cap_resp_servidor') === 'off') return Promise.resolve(false); } catch (e) {}
+  if (_capRespPedido) return _capRespPedido;
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const reloj = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (e) {} }, 8000);
+  const op = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+  if (ctrl) op.signal = ctrl.signal;
+  _capRespPedido = fetch('https://rl-fn-verfrut.azurewebsites.net/api/cap/guardar/responsableRegistro', op)
+    .then(r => r.json().then(j => ({ st: r.status, j })))
+    .then(x => {
+      clearTimeout(reloj);
+      const d = x && x.st === 200 && x.j && x.j.success ? String(x.j.dni || '').trim() : '';
+      if (!/^\d{8}$/.test(d)) { _capRespPedido = null; return false; }
+      _RESP_REGISTRO.dni = d; _capRespPedido = null;
+      try { sessionStorage.setItem('cap_resp_dni', d); } catch (e) {}
+      _capRespPonerSiFalta();
+      return true;
+    })
+    .catch(() => { clearTimeout(reloj); _capRespPedido = null; return false; });
+  return _capRespPedido;
+}
+window._capRespCargar = _capRespCargar;
+try { _capRespCargar(); } catch (e) {}
 
 async function regenerarFormatoCapacitacion(cap) {
   if (!cap || !cap.asistentes || !cap.asistentes.length) {
@@ -786,6 +821,11 @@ async function regenerarFormatoCapacitacion(cap) {
     sv('capCapCargo',   capCargo);
 
     // RESPONSABLE DEL REGISTRO — SIEMPRE FIJO (Lucia Castillo Celi)
+    await _capRespCargar();   /* _DNI_FUERA_V2: su DNI llega del servidor */
+    if (!_RESP_REGISTRO.dni) {   /* sin su DNI el formato saldria incompleto: no se genera */
+      await appAlert('⚠️ No se pudo obtener el DNI de la responsable del registro. Revisa tu conexión y vuelve a intentar.');
+      return false;
+    }
     sv('capRespDni',     _RESP_REGISTRO.dni);
     sv('capRespNombre',  _RESP_REGISTRO.nombre);
     sv('capRespCargo',   _RESP_REGISTRO.cargo);

@@ -70657,9 +70657,41 @@ var require_cap_guardar2 = __commonJS({
         return null;
       }
     }
+    /* _DNI_FUERA_V2 (29-dic-2026): el DNI de la responsable del registro (formato R-SC-01) ya no va escrito en la pantalla
+       (el repositorio es publico). Se lee del padron por su nombre exacto, en todas las empresas y sin filtro de sede
+       (la responsable es la misma para Piura y Olmos). Solo con sesion. Si no hay exactamente un DNI, no se devuelve ninguno
+       y la pantalla pide escribirlo, como cualquier otro campo obligatorio. */
+    var RESP_REGISTRO = { nombre: "CASTILLO CELI LUCIA GABRIELA", cargo: "ANALISTA DE GESTION HUMANA" };
+    async function responsableRegistro(pool) {
+      const sqlR = require_db().sql, EMPr = require_empresas();
+      const ex = await EMPr.tablasExistentes(pool, sqlR);
+      const tb = EMPr.EMPRESAS.filter((e) => ex.has(e.tabla));
+      if (!tb.length) return { success: false, error: "Sin padron" };
+      const rq = pool.request();
+      rq.input("n", sqlR.NVarChar(200), RESP_REGISTRO.nombre);
+      const r = await rq.query(tb.map((e) => `(SELECT TOP 3 dni FROM dbo.${e.tabla} WHERE UPPER(LTRIM(RTRIM(nombre_completo))) = @n)`).join(" UNION ALL "));
+      const ds = {};
+      (r.recordset || []).forEach((x) => {
+        let d = String(x.dni == null ? "" : x.dni).trim();
+        if (/^\d{7}$/.test(d)) d = "0" + d;
+        if (/^\d{8}$/.test(d)) ds[d] = 1;
+      });
+      const L = Object.keys(ds);
+      if (L.length !== 1) return { success: false, error: L.length ? "Hay mas de un DNI para la responsable del registro" : "La responsable del registro no figura en el padron" };
+      return { success: true, dni: L[0], nombre: RESP_REGISTRO.nombre, cargo: RESP_REGISTRO.cargo };
+    }
     module.exports = async function(context, req) {
       const accion = context.bindingData.accion;
       try {
+        if (accion === "responsableRegistro") {   /* _DNI_FUERA_V2: lectura, solo con sesion */
+          const tR = token(req);
+          if (!tR || !tR.usuario) {
+            context.res = { status: 401, body: { success: false, error: "Sin sesion valida" } };
+            return;
+          }
+          context.res = { status: 200, body: await responsableRegistro(await getPool()) };
+          return;
+        }
         if (accion !== "guardarCapacitacion" && accion !== "duplicarCapacitacion" && accion !== "eliminarCapacitacion" && accion !== "editarCapacitacion") {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;

@@ -81,6 +81,7 @@ def resp_google(a):
     # escrituras y lecturas genericas
     return {'success': True, 'ok': True, 'nro': 9999, 'data': [], 'hoja': 'TEST', 'fecha_registro': '2026-09-24'}
 
+RESPREG = {'n': 0, 'ok': True}   # _DNI_FUERA_V2
 def resp_azure(url, post=''):
     if '/api/compromiso/' in url:   # _SEGURIDAD_UI_V1
         acc = url.split('/api/compromiso/')[1].split('?')[0]
@@ -93,6 +94,9 @@ def resp_azure(url, post=''):
     if '/api/sup/getSupervisores' in url and SEDEP['sup'] == 'OLMOS': return {'success': True, 'fuente': 'azure', 'data': [], 'sede': 'OLMOS'}   # _SEDE_EQUIPO_V1
     if '/api/sup/getSupervisores' in url: return {'success': True, 'fuente': 'azure', 'data': resp_google('getSupervisores')['data']}
     if '/api/sup/getMotivosCasos' in url: return {'success': True, 'fuente': 'azure', 'data': []}
+    if '/api/cap/guardar/responsableRegistro' in url:   # _DNI_FUERA_V2: el DNI de la responsable del registro llega del servidor (ficticio en la prueba)
+        RESPREG['n'] += 1
+        return {'success': True, 'dni': '40000002', 'nombre': 'CASTILLO CELI LUCIA GABRIELA', 'cargo': 'ANALISTA DE GESTION HUMANA'} if RESPREG['ok'] else {'success': False, 'error': 'La responsable del registro no figura en el padron'}
     if '/api/inv/invGetAll' in url: return {'success': True, 'fuente': 'azure', 'productos': [], 'ingresos': [], 'entregas': []}
     if HCE['on'] and '/api/mod/horas/horasCesados' in url:   # _HORAS_CESADOS_V1
         HCE['llamadas'].append(['horasCesados', post or ''])
@@ -460,7 +464,7 @@ def enrutar(route):
             if HORASG['modo'] == '503':
                 HORASG['llamadas'].append('503')
                 return route.fulfill(status=503, body='{"success":false,"apagado":true}', headers={'content-type': 'application/json', 'access-control-allow-origin': '*'})
-        if '/api/cap/guardar/' in url:
+        if '/api/cap/guardar/' in url and 'responsableRegistro' not in url:
             CAPG['auth'].append(req.headers.get('authorization', ''))
             if CAPG['modo'] == 'caido':
                 CAPG['llamadas'].append('caido')
@@ -1690,6 +1694,22 @@ with sync_playwright() as pw:
     pag.on('pageerror', lambda e: errores.append((str(e)+' @ '+(e.stack or '').split('\n')[1:3].__str__())[:400]))
     pag.goto(BASE + 'frontend/pages/capacitaciones.html', wait_until='load'); pag.wait_for_timeout(3000)
     RED['google'].clear(); MODX['llamadas'].clear()
+    # _DNI_FUERA_V2 (29-dic-2026): el DNI de la responsable del registro no va en el codigo; llega del servidor con la sesion
+    _nR0 = RESPREG['n']
+    r = pag.evaluate("""async () => { await window._capRespCargar(); await window._capRespCargar(); return _RESP_REGISTRO.dni + '|' + _RESP_REGISTRO.nombre + '|' + sessionStorage.getItem('cap_resp_dni'); }""")
+    ok('Capacitaciones: el DNI de la responsable del registro llega del servidor (no esta en el codigo) y no se vuelve a pedir', r == '40000002|CASTILLO CELI LUCIA GABRIELA|40000002' and _nR0 >= 1 and RESPREG['n'] == _nR0, r + ' | pedidos: ' + str(_nR0) + ' -> ' + str(RESPREG['n']))
+    r = pag.evaluate("""() => { sv('capRespDni', ''); sv('capRespNombre', ''); sv('capCapDni', '11111111'); sv('capCapNombre', 'X'); sv('capTema', 'Código ETI y buenas prácticas'); window._capAjustarResponsable(); const a = v('capRespDni') + '|' + v('capRespNombre'); sv('capTema', ''); sv('capRespDni', ''); sv('capRespNombre', ''); sv('capCapDni', ''); sv('capCapNombre', ''); return a; }""")
+    ok('Capacitaciones: en un tema ETI la responsable se pone con el DNI que dio el servidor', r == '40000002|CASTILLO CELI LUCIA GABRIELA', r)
+    r = pag.evaluate("""async () => { const g = _RESP_REGISTRO.dni; _RESP_REGISTRO.dni = ''; sv('capRespNombre', 'CASTILLO CELI LUCIA GABRIELA'); sv('capRespDni', ''); sessionStorage.removeItem('cap_resp_dni'); await window._capRespCargar(); const a = v('capRespDni'); sv('capRespNombre', ''); sv('capRespDni', ''); return a + '|' + g; }""")
+    ok('Capacitaciones: si la pantalla ya tenia a la responsable sin DNI, se completa al llegar del servidor', r == '40000002|40000002', r)
+    RESPREG['ok'] = False
+    r = pag.evaluate("""async () => { _RESP_REGISTRO.dni = ''; sessionStorage.removeItem('cap_resp_dni'); const a = await window._capRespCargar(); let msg = ''; const o = window.appAlert; window.appAlert = async (m) => { msg = String(m); }; let gen = null; try { gen = await regenerarFormatoCapacitacion({ capacitadorDni: '22222222', capacitadorNombre: 'CAPACITADOR', capacitadorCargo: 'SUPERVISOR', asistentes: [{ dni: '11111111', nombre: 'A' }], empresa: 'RAPEL', fecha: '2026-12-01', tema: 'T', lugar: 'L', area: 'A', tipo: 'CHARLA', horaInicio: '08:00', horaFin: '09:00', horas: '1' }); } catch (e) { gen = 'ERR ' + e.message; } window.appAlert = o; return a + '|' + gen + '|' + (msg.indexOf('DNI de la responsable') >= 0) + '|' + v('capRespDni'); }""")
+    RESPREG['ok'] = True
+    ok('Capacitaciones: si el servidor no da el DNI de la responsable, el formato no se genera incompleto y se avisa', r.startswith('false|false|true|'), r)
+    pag.evaluate("""async () => { await window._capRespCargar(); }""")
+    _cj = (RAIZ / 'frontend/js/capacitaciones.js').read_text(encoding='utf-8') + (RAIZ / 'frontend/js/capacitaciones-firma.js').read_text(encoding='utf-8')
+    import re as _re_d2
+    ok('Datos personales: Capacitaciones ya no trae ningun DNI escrito junto a la responsable del registro', not _re_d2.search(r"dni:\s*'[0-9]{8}'", _cj) and "dni:    ''," in _cj, 'capacitaciones.js / capacitaciones-firma.js')
     r = pag.evaluate("""async () => { const d = await apiPost({action:'listarCapacitaciones', rol:'administrador', usuario:'jtimoteo'}); return (d && d.fuente) + ':' + (d && d.success); }""")
     ok('Capacitaciones: el listado sale de Azure', r == 'azure:true' and 'listarCapacitaciones' not in RED['google'], r + ' | google: ' + ','.join(RED['google']))
     r = pag.evaluate("""async () => { const d = await apiPost({action:'estadisticasCapacitaciones', rol:'administrador', usuario:'jtimoteo'}); return (d && d.fuente) + ':' + (d && d.success); }""")
