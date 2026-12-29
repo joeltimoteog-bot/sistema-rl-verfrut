@@ -3502,6 +3502,17 @@ _bsn = sum((RAIZ / 'frontend/js/dashboard' / x).read_text(encoding='utf-8').coun
 ok('Bienestar (fase 2): la tarjeta de Bienestar del panel abre la carpeta nueva y no queda ningun enlace a la direccion antigua', not _bsl and _bsn == 5, str(_bsn) + ' enlaces nuevos; antiguos en: ' + ', '.join(_bsl[:6]))
 _bsm = [x.name for x in _bsp if x.is_file() and ('_BS_MUDANZA' in x.read_text(encoding='utf-8') or 'location.replace(N+' in x.read_text(encoding='utf-8'))]
 ok('Bienestar (fase 2): ninguna pagina de la copia trae el aviso de mudanza (no puede redirigirse a si misma)', not _bsm, ', '.join(_bsm[:6]))
+# _SW_AL_INSTANTE_V1 + _FUENTE_SIN_BLOQUEO_V1 (29-dic-2026): el primer ingreso del dia no espera a la red ni a la letra de Google
+_sw = (RAIZ / 'sw.js').read_text(encoding='utf-8')
+ok('Ingreso rapido: el service worker entrega la copia guardada y la renueva por detras (copia de mas de 12 h o version sin confirmar)', _sw.count('renovarPorDetras(event, clave); return r;') == 2 and 'function renovarPorDetras(event, clave)' in _sw and "estado === 'desconocida'" in _sw and 'function redPrimero(event, clave, esDocumento)' in _sw and "sistema-rl-' + CACHE_VERSION" in _sw and "'v4.0.0-ver'" in _sw, 'sw.js')
+import re as _re_f
+_fb = []
+for _fn in ('index.html', 'frontend/pages/dashboard.html'):
+    _ft = _re_f.sub(r'<noscript>.*?</noscript>', '', (RAIZ / _fn).read_text(encoding='utf-8'), flags=_re_f.S)
+    for _m in _re_f.findall(r'<link[^>]+fonts\.googleapis\.com/css[^>]*>', _ft):
+        if 'media="print"' not in _m or 'onload=' not in _m: _fb.append(_fn)
+    if 'fonts.googleapis.com/css' not in _ft: _fb.append(_fn + ' (sin letra)')
+ok('Ingreso rapido: la letra de Google no detiene el login ni el panel (carga sin bloquear)', not _fb, ', '.join(_fb))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]

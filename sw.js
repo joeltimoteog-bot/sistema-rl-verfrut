@@ -174,6 +174,17 @@ self.addEventListener('fetch', (event) => {
           const c = await caches.open(CACHE_NAME);
           const r = await c.match(clave);
           if (copiaFresca(r)) return r;
+          /* _SW_AL_INSTANTE_V1 (29-dic-2026): la version publicada es la misma y hay copia, pero tiene mas de 12 h
+             (el primer ingreso del dia). Antes se volvia a pedir a la red CADA archivo del panel y se esperaba la
+             respuesta (4 a 9 s; decenas de segundos con mala senal). Ahora la copia sale al instante y se renueva
+             por detras, asi la proteccion de las 12 h se mantiene sin hacer esperar a nadie. */
+          if (r) { renovarPorDetras(event, clave); return r; }
+        } else if (estado === 'desconocida') {
+          /* _SW_AL_INSTANTE_V1: no se pudo leer version.json (red inestable). Si hay copia, sale de inmediato
+             (antes se esperaban hasta 12 s por la pagina y 4 s por cada archivo) y se renueva por detras. */
+          const c = await caches.open(CACHE_NAME);
+          const r = await c.match(clave);
+          if (r) { renovarPorDetras(event, clave); return r; }
         }
       } catch (e) {}
       return redPrimero(event, clave, esDocumento);
@@ -200,6 +211,16 @@ self.addEventListener('fetch', (event) => {
    _SW_RED_LENTA_V1: si la red no contesta en 4 s (scripts/estilos) o 12 s (paginas, _SW_DOC_12S_V1) y hay copia,
    se muestra la copia y la red sigue en segundo plano actualizandola. Sin copia se espera a la red.
    _CAIDAS_V1: index.html solo como respaldo de una PAGINA (nunca en lugar de un .js/.css). */
+/* _SW_AL_INSTANTE_V1: pide el archivo a la red sin hacer esperar a la pagina y, si llega bien, reemplaza la copia. */
+function renovarPorDetras(event, clave) {
+  try {
+    event.waitUntil(
+      fetch(event.request, { cache: 'no-cache' })
+        .then((resp) => (resp && resp.status === 200 && resp.type === 'basic') ? guardarCopia(clave, resp) : null)
+        .catch(() => {})
+    );
+  } catch (e) {}
+}
 function redPrimero(event, clave, esDocumento) {
   const red = fetch(event.request, { cache: 'no-cache' })
     .then((resp) => {
