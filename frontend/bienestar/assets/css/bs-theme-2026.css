@@ -14,7 +14,7 @@
         badges, botones y modales con un solo lenguaje.
      4. Responsive real a 390 px (celular en campo).
    ============================================================ */
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&display=swap');
+/* _FUENTE_SIN_BLOQUEO_V1 (29-dic-2026): la letra Barlow Condensed ya no se importa aqui (detenia la pagina si Google tardaba); la carga cada pagina sin bloquear */
 
 :root {
   /* --b26-mod se declara en cada componente (no en :root) para que

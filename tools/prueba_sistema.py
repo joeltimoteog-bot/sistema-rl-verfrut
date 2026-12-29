@@ -3513,6 +3513,18 @@ for _fn in ('index.html', 'frontend/pages/dashboard.html'):
         if 'media="print"' not in _m or 'onload=' not in _m: _fb.append(_fn)
     if 'fonts.googleapis.com/css' not in _ft: _fb.append(_fn + ' (sin letra)')
 ok('Ingreso rapido: la letra de Google no detiene el login ni el panel (carga sin bloquear)', not _fb, ', '.join(_fb))
+# _FUENTE_SIN_BLOQUEO_V1 (segunda parte): ninguna pagina ni hoja de estilos espera a la letra de Google
+_fb2 = []
+for _fp in list(RAIZ.glob('*.html')) + list((RAIZ / 'frontend').rglob('*.html')):
+    if '.bak' in _fp.name or 'preview' in _fp.name: continue
+    _ft = _re_f.sub(r'<noscript>.*?</noscript>', '', _fp.read_text(encoding='utf-8', errors='ignore'), flags=_re_f.S)
+    for _m in _re_f.findall(r'<link[^>]+fonts\.googleapis\.com/css[^>]*>', _ft):
+        if 'media="print"' not in _m or 'onload=' not in _m: _fb2.append(_fp.name)
+for _fp in (RAIZ / 'frontend').rglob('*.css'):
+    if '.bak' not in _fp.name and _re_f.search(r'@import[^;]*fonts\.googleapis', _fp.read_text(encoding='utf-8', errors='ignore')): _fb2.append(_fp.name)
+ok('Ingreso rapido: ninguna pagina ni hoja de estilos se detiene esperando la letra de Google', not _fb2, ', '.join(_fb2[:8]))
+_bt = [x.name for x in (RAIZ / 'frontend/bienestar').rglob('*.html') if 'bs-theme-2026.css' in x.read_text(encoding='utf-8') and 'Barlow+Condensed' not in x.read_text(encoding='utf-8')]
+ok('Bienestar: las paginas del tema 2026 siguen cargando la letra Barlow Condensed (ahora sin bloquear)', not _bt, ', '.join(_bt[:6]))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
