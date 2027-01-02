@@ -403,6 +403,7 @@ function _limpiarResumenIndividual() {
 async function cargarSaldoTrabajador(dni) {
   try {
     const d = await apiPost({ action: 'horasResumenIndividual', dni, usuario: USER.usuario });
+    _planillaRecibir(dni, d);   /* _DNI_FUERA_V4 */
     // _HORAS_REGISTRADORES_V2: DNI sin registros propios -> no se muestra saldo.
     if (d && d.bloqueado) {
       document.getElementById('saldoWrap').innerHTML = `
@@ -1041,8 +1042,8 @@ async function apiPost(b) {
 /* ═══════════════════════════════════════════════════════════════════════════
    _HORAS_PLANILLA_V1 (19-ago-2026) — Trabajadores que YA cobran horas en planilla
    ---------------------------------------------------------------------------
-   LA TORRE GOMEZ MARCO ANTONIO (DNI 03209092, CHOFER) acumula horas aquí, pero
-   ese mismo día se le pagan 2 horas en su boleta. Si nadie avisa, esas horas se
+   Un chofer de RAPEL acumula horas aquí, pero ese mismo día se le pagan 2 horas
+   en su boleta. Si nadie avisa, esas horas se
    terminan pagando dos veces.
 
    Esta parte hace DOS cosas, las dos en pantalla:
@@ -1057,20 +1058,23 @@ async function apiPost(b) {
    modificarlas: si algo falla, la pantalla sigue funcionando igual que antes.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* Misma lista que el backend. Si agregas a alguien allá, agrégalo también aquí
-   (allá manda; esto es solo el aviso en pantalla). */
-var HORAS_PLANILLA_FRONT = {
-  '03209092': 2      // LA TORRE GOMEZ MARCO ANTONIO — CHOFER — RAPEL
-};
+/* _DNI_FUERA_V4 (29-dic-2026): la lista ya no está en el código. El servidor la lee de rl.horas_planilla y, al
+   consultar el saldo de un DNI (horasResumenIndividual), dice cuántas horas por día se le pagan (planillaHoras). */
+var _HORAS_PLANILLA_SRV = {};
+function _planillaClave(dni) { var d = String(dni == null ? '' : dni).replace(/\D/g, ''); while (d && d.length < 8) d = '0' + d; return d; }
+function _planillaRecibir(dni, d) {
+  try {
+    if (!d || d.planillaHoras === undefined) return;
+    var k = _planillaClave(dni); if (!k) return;
+    _HORAS_PLANILLA_SRV[k] = Number(d.planillaHoras) || 0;
+    var t = window.horasCache && window.horasCache.trabajadorActual;
+    if (t && _planillaClave(t.dni) === k) { _planillaPintarAviso(t); _planillaAjustarCalc(); }
+  } catch (e) {}
+}
 
 function _planillaPago(dni) {
   try {
-    var d = String(dni == null ? '' : dni).trim();
-    if (!d) return 0;
-    if (HORAS_PLANILLA_FRONT[d]) return Number(HORAS_PLANILLA_FRONT[d]) || 0;
-    var sin = d.replace(/^0+/, '');
-    var con = ('00000000' + sin).slice(-8);
-    return Number(HORAS_PLANILLA_FRONT[sin] || HORAS_PLANILLA_FRONT[con] || 0) || 0;
+    return Number(_HORAS_PLANILLA_SRV[_planillaClave(dni)]) || 0;   /* _DNI_FUERA_V4 */
   } catch (e) { return 0; }
 }
 
@@ -1464,8 +1468,9 @@ _planillaPintarAviso = function (t) {
       '<b>' + esc(String(t.nombre || '')) + '</b> está <b>programado</b>. Por su función ' +
       '(visitas a caseríos y campo) se le registra la <b>cantidad total de horas</b> que permanece, ' +
       'pero por ley solo se le pueden pagar <b>' + horas + ' horas extras diarias</b>.<br><br>' +
-      'Registra la acumulación <b>completa</b>, como siempre. El sistema genera solo el registro de ' +
-      '<b>devolución de esas ' + horas + ' h que se le pagan</b> en su boleta, así su saldo queda correcto.<br><br>' +
+      'Registra la acumulación <b>completa</b>, como siempre. Después registra aparte, con el motivo ' +
+      '<b>Devolución</b>, las horas que se le pagan en su boleta (hasta ' + horas + ' h por día): ' +
+      '<b>el sistema no la genera solo</b>, y sin ese registro su saldo queda más alto de lo que corresponde.<br><br>' +
       '📊 En el <b>Resumen Individual</b> vas a ver por separado sus <b>horas acumuladas</b> y sus ' +
       '<b>horas pagadas</b>, con el corte <b>por quincena</b>, y lo puedes exportar cuando lo necesites.';
     cd.parentNode.insertBefore(div, cd.nextSibling);
@@ -1505,10 +1510,10 @@ _planillaAjustarCalc = function () {
     d.style.cssText = 'background:#f8fafc;border:1.5px dashed #94a3b8;border-radius:9px;' +
       'padding:11px 13px;margin-top:10px;font-size:12.5px;line-height:1.8;color:#334155;';
     d.innerHTML =
-      '<b>Así van a quedar los dos registros</b><br>' +
-      '1️⃣ Acumulación (completa): <b style="color:#166534">' + acum.toFixed(2) + ' h</b><br>' +
-      '2️⃣ Devolución de horas pagadas: <b style="color:#b91c1c">' + dev.toFixed(2) + ' h</b><br>' +
-      'Saldo a favor de este día: <b style="color:#0a2463;font-size:14px">' + neto.toFixed(2) + ' h</b>';
+      '<b>Son dos registros</b><br>' +
+      '1️⃣ Acumulación (completa), la que estás registrando: <b style="color:#166534">' + acum.toFixed(2) + ' h</b><br>' +
+      '2️⃣ Devolución, la registras tú después (hasta): <b style="color:#b91c1c">' + dev.toFixed(2) + ' h</b><br>' +
+      'Saldo a favor de este día con los dos registros: <b style="color:#0a2463;font-size:14px">' + neto.toFixed(2) + ' h</b>';
     caja.appendChild(d);
   } catch (e) {}
 };
@@ -1864,7 +1869,7 @@ async function hjEliminar(fila) {
    hace falta: lo que hay que anotar es CUANTAS HORAS se le pagan al trabajador
    como extras en la planilla.
 
-   Ejemplo real: Marco La Torre hizo 4 horas de mas el 30 de agosto. Por ley
+   Ejemplo real: un chofer hizo 4 horas de mas el 30 de agosto. Por ley
    solo se le pueden pagar 2 en el dia. El usuario elige Devolucion, escribe 2,
    y le quedan 2 horas acumuladas.
 

@@ -81070,6 +81070,31 @@ var require_horas_cesados = __commonJS({
   }
 });
 
+// shared/horas-planilla.js
+/* _DNI_FUERA_V4 (29-dic-2026): trabajadores a los que se les pagan horas extras en planilla (rl.horas_planilla). Antes su DNI
+   estaba escrito en la pantalla. Solo dice cuantas horas por dia; no registra ni descuenta nada: la Devolucion la registra
+   una persona (_DEVOLUCION_V6). Sin la tabla, o si falla, responde 0 y todo sigue igual. Apagar: secreto HORAS_PLANILLA=off */
+var require_horas_planilla = __commonJS({
+  "shared/horas-planilla.js"(exports, module) {
+    "use strict";
+    var nd = (v) => { let x = String(v == null ? "" : v).replace(/\D/g, ""); while (x.length && x.length < 8) x = "0" + x; return x; };
+    async function deDni(dni) {   /* { horas, empresa } o null */
+      const d = nd(dni);
+      if (d.length !== 8 || String(process.env.HORAS_PLANILLA || "").toLowerCase() === "off") return null;
+      try {
+        const pg = require_db().pgDirecto();
+        if (!(await pg.query("SELECT to_regclass('rl.horas_planilla') IS NOT NULL AS x")).rows[0].x) return null;
+        const f = (await pg.query("SELECT horas, coalesce(empresa, '') AS empresa FROM rl.horas_planilla WHERE dni = $1 AND activo", [d])).rows[0];
+        return f ? { horas: Number(f.horas) || 0, empresa: f.empresa } : null;
+      } catch (e) {
+        console.warn("[horas-planilla] " + e.message);
+        return null;
+      }
+    }
+    module.exports = { deDni };
+  }
+});
+
 // horas-guardar/index.js
 var require_horas_guardar2 = __commonJS({
   "horas-guardar/index.js"(exports, module) {
@@ -87065,6 +87090,10 @@ var require_mod = __commonJS({
           if (fn === "horasCesados") req.body._admH = !!(req._sedeU && req._sedeU.usuario) && await require_horas_cesados().esAdminHoras(await getPool(), req._sedeU.usuario, ["jtimoteo", "mportocarrero", "jfernandez", "lcovenas"]);
         }
         const out = salidaDeSede(sd, modulo, await m[fn](req.body || {}));
+        if (modulo === "horas" && fn === "horasResumenIndividual") {   /* _DNI_FUERA_V4: horas por dia que se le pagan en planilla (respeta la sede) */
+          const hp = await require_horas_planilla().deDni(req.body && req.body.dni);
+          out.planillaHoras = hp && (!sd || deSede(sd, hp.empresa, "")) ? hp.horas : 0;
+        }
         out.fuente = "azure";
         context.res = { status: 200, body: out };
       } catch (e) {

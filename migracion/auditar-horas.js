@@ -11,7 +11,7 @@ const URL = process.env.AUDIT_DB_URL || (m && m[1].replace(/^"|"$/g, ''));
 if (!URL) { console.error('Falta SUPABASE_DB_URL en migracion\\.env'); process.exit(1); }
 const r2 = n => Math.round(n * 100) / 100, L = t => console.log(t);
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-const PLANILLA = { '03209092': 2 };
+const PLANILLA = {};   /* _DNI_FUERA_V4: DNI -> horas por dia pagadas en planilla; se lee de rl.horas_planilla */
 /* registros antiguos importados de Google el 27-set-2026 (ids H20260927000239xxx): se cargaban a mano con otras reglas */
 const legadoId = id => /^H20260927000239\d{3}$/.test(String(id || ''));
 const dni8 = d => { let s = String(d == null ? '' : d).replace(/\.0+$/, '').replace(/\D/g, ''); while (s && s.length < 8) s = '0' + s; return s; };
@@ -29,6 +29,7 @@ function minutos(t) {
 }
 (async () => {
   const c = new Client({ connectionString: URL, ssl: /localhost|127\.0\.0\.1/.test(URL) ? false : { rejectUnauthorized: false } }); await c.connect();
+  if ((await c.query("SELECT to_regclass('rl.horas_planilla') IS NOT NULL AS x")).rows[0].x) (await c.query('SELECT dni, horas FROM rl.horas_planilla WHERE activo')).rows.forEach(r => { PLANILLA[r.dni] = Number(r.horas) || 0; });
   const HC = (await c.query('SELECT * FROM rl.horas_horarios ORDER BY fila')).rows;
   const EST = (await c.query("SELECT clave::text, filas, marca::text, (actualizado AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::text lima FROM rl.th_estado WHERE clave::text LIKE 'horas%' ORDER BY 1")).rows;
   L('=== TABLA DE HORARIOS EN SUPABASE (rl.horas_horarios): ' + HC.length + ' fila(s) ===');

@@ -30,6 +30,7 @@ CAPG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _CAP_AZURE_PRIMERO_V1
 USRG = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _USR_AZURE_V1  ok | caido
 CUMPLW = {'modo': 'ok', 'llamadas': [], 'cuerpos': []}   # _CUMPL_W_V1  ok | caido
 HCE = {'on': False, 'llamadas': []}   # _HORAS_CESADOS_V1
+HPL = {'dni': '', 'horas': 0, 'bloqueado': False}   # _DNI_FUERA_V4: horas pagadas en planilla que responde el servidor (DNI ficticio)
 SEDEP = {'almctl': None, 'alm': None, 'preav': None, 'e360': None, 'kpi': None, 'kpi_cab': [], 'gh': None, 'gh_cab': [], 'usr': None, 'res': None, 'res_cab': [], 'sup': None, 'mr': None, 'mr_cab': []}   # _SEDE_ALM_V1 / _SEDE_PREAV_V1: None = lista completa | 'OLMOS' = sede sin datos | 'error' = el servidor no pudo comprobar la sede
 AUS_LISTA = [{'id': 'AUS-1', 'usuario': 'ptamayo', 'nombre': 'TAMAYO RODRIGUEZ POOL', 'tipo': 'DESCANSO MEDICO', 'desde': '2026-09-15', 'hasta': '', 'reemplazo': 'nuevo', 'reemplazo_nombre': 'Usuario Nuevo Prueba', 'obs': 'accidente'}]   # _AUSENCIAS_V1
 SOLG = {'modo': 'ok', 'llamadas': [], 'auth': []}   # _SOL_AZURE_V1  ok | caido
@@ -118,6 +119,9 @@ def resp_azure(url, post=''):
         base = {'success': True, 'fuente': 'azure'}
         if acc == 'horasListar': base['registros'] = []
         if acc == 'horasResumenIndividual': base.update({'registros': [], 'totales': {'acum': 0, 'perm': 0, 'deuda': 0, 'saldo': 0}, 'bloqueado': False, 'comentario': 'Sin saldo pendiente'})
+        if acc == 'horasResumenIndividual' and HPL['dni']:
+            base['planillaHoras'] = HPL['horas'] if HPL['dni'].lstrip('0') in (post or '') else 0   # como el servidor: con o sin el cero inicial
+            if HPL['bloqueado']: base.update({'success': False, 'bloqueado': True, 'mensaje': 'Sin acceso', 'totales': None})
         if acc == 'horasResumenGeneral': base['resumen'] = []
         if acc == 'horasListarMotivos': base['motivos'] = ['A']
         if acc == 'listarCapacitaciones': base.update({'capacitaciones': [], 'total': 0, 'esAdmin': True})
@@ -1520,6 +1524,35 @@ with sync_playwright() as pw:
     r = pgc.evaluate("""async () => { showTab('general', document.querySelector('.tab-btn[data-tab="general"]')); try { await cargarResumenGeneral(); } catch (e) {} await new Promise(z => setTimeout(z, 400)); return !document.getElementById('hcBtn'); }""")
     ok('Horas: una administradora que no es fija (cviviana) no ve el botón 👤 Personal cesado', r)
     c.close(); HCE['on'] = False
+    # ── _DNI_FUERA_V4 (29-dic): el aviso de horas pagadas en planilla sale con lo que dice el servidor, sin DNI en el codigo ──
+    c = nav.new_context(service_workers='block')
+    U = {'usuario': 'jtimoteo', 'nombre': 'J', 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+    c.add_init_script(SIN_ESCAPE)
+    c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec");')
+    c.route('**/*', enrutar)
+    pgp = c.new_page(); ep = []
+    pgp.on('pageerror', lambda e: ep.append(str(e)[:200]))
+    pgp.goto(BASE + 'frontend/pages/horas.html', wait_until='load'); pgp.wait_for_timeout(2500)
+    PLA = """async (dni) => { _limpiarTrabajadorEnForm(); _aplicarTrabajadorAlForm({ dni, nombre: 'CHOFER DE PRUEBA', empresa: 'RAPEL', cargo: 'CHOFER' });
+        await cargarSaldoTrabajador(dni); await new Promise(z => setTimeout(z, 100));
+        const sel = document.getElementById('regMotivo'); sel.innerHTML = '<option>Acumulación</option>'; sel.value = 'Acumulación';
+        document.getElementById('calcTrab').textContent = '12.75'; document.getElementById('calcJornada').textContent = '8.75'; _planillaAjustarCalc();
+        const t = id => (document.getElementById(id) || {}).innerText || ''; return { aviso: t('_avisoPlanilla'), nota: t('_notaPlanilla'), n: document.querySelectorAll('#_avisoPlanilla').length }; }"""
+    HPL.update({'dni': '01234567', 'horas': 2, 'bloqueado': False})
+    r = pgp.evaluate(PLA, '1234567')
+    ok('Horas: el aviso de horas pagadas en planilla sale con lo que dice el servidor (tambien con el DNI sin su cero inicial) y una sola vez',
+       r['n'] == 1 and 'CHOFER DE PRUEBA' in r['aviso'] and '2 horas extras diarias' in r['aviso'], json.dumps(r, ensure_ascii=False)[:300])
+    ok('Horas: el aviso y la nota dicen que la Devolucion la registra la persona (el sistema no la genera solo) y el calculo cuadra (4 - 2 = 2)',
+       'el sistema no la genera solo' in r['aviso'] and 'El sistema genera solo' not in r['aviso'] and 'la registras tú' in r['nota'] and '4.00 h' in r['nota'] and r['nota'].count('2.00 h') == 2, json.dumps(r, ensure_ascii=False)[:500])
+    r = pgp.evaluate(PLA, '55555555')
+    ok('Horas: a un trabajador sin ese regimen no le sale ni el aviso ni la nota', r['n'] == 0 and r['nota'] == '', json.dumps(r, ensure_ascii=False)[:200])
+    HPL['bloqueado'] = True
+    r = pgp.evaluate(PLA, '01234567')
+    ok('Horas: quien no puede ver el saldo igual recibe el aviso (como antes)', r['n'] == 1, json.dumps(r, ensure_ascii=False)[:200])
+    HPL.update({'dni': '', 'horas': 0, 'bloqueado': False})
+    r = pgp.evaluate("""() => { _HORAS_PLANILLA_SRV = {}; return 1; }"""); r = pgp.evaluate(PLA, '01234567')
+    ok('Horas: con el servidor anterior (sin el dato) el modulo sigue igual, sin aviso y sin errores de JavaScript', r['n'] == 0 and not ep, '; '.join(ep[:3]))
+    c.close()
     # ── _SUBCASILLAS_V1 (15-dic): Cartas de Preaviso y Programador de Almuerzos ──
     def pagina_con(pagina, usuario, perm, js):
         c = nav.new_context(service_workers='block')
@@ -1638,6 +1671,7 @@ with sync_playwright() as pw:
         const sel = { tag: c && c.tagName, ops: c ? [...c.options].map(o => o.textContent).join('|') : '', val: c && c.value, enBarra: !!c && !!c.closest('.topbar'), antesDeUsuario: !!c && c.nextElementSibling && c.nextElementSibling.classList.contains('topbar-user') };
         sessionStorage.setItem('rl_sede_vista', 'OLMOS'); window.RLSedeModulo.dibujar('TODO'); c = document.getElementById('sedeModCtl'); const enOlmos = c.value, unico = document.querySelectorAll('#sedeModCtl').length;
         return { u, sel, enOlmos, unico }; }""")
+    pag.wait_for_timeout(500)   # que termine el aviso de actividad en segundo plano (actividad/trafico) del paso anterior: si llega tarde, se contaba aqui
     SEDEV['cab'].clear()
     pag.evaluate("""async () => { await apiPost({action:'horasListar', usuario:'jtimoteo'}); }""")
     cabOlmos = list(SEDEV['cab'])
@@ -3552,6 +3586,12 @@ for _fn in ('supabase/functions/api/bundle.mjs', 'azure/functions/shared/kpi-mot
     if _re_f.search(r'usuario: ["\'][a-z]+["\'], dni: ["\'][0-9]{8}["\']', _tx): _dk.append(_fn)
     if len(_re_f.findall(r'usuario: ["\'][a-z]+["\'], dni: ["\']["\'], nombre:', _tx)) != 11: _dk.append(_fn + ' (lista incompleta)')
 ok('Datos personales: la lista del equipo de KPI conserva sus 11 personas y ya no trae ningun DNI en el codigo', not _dk, ', '.join(_dk))
+# _DNI_FUERA_V4 (29-dic-2026): Acumulacion de Horas ya no trae el DNI de ningun trabajador; la lista vive en rl.horas_planilla
+_dh = []
+for _fn in ('frontend/js/horas.js', 'migracion/auditar-horas.js', 'migracion/horas-planilla.sql'):
+    _tx = (RAIZ / _fn).read_text(encoding='utf-8')
+    if _re_f.search(r'["\'][0-9]{8}["\']\s*:\s*[0-9]', _tx) or _re_f.search(r'DNI [0-9]{8}', _tx): _dh.append(_fn)
+ok('Datos personales: Acumulacion de Horas no trae el DNI de ningun trabajador en el codigo', not _dh, ', '.join(_dh))
 
 ok('Ninguna peticion se salio de la simulacion (keepalive/beacon)', True, str(len(RED.get('firebase_escrituras', []))) + ' escrituras a Firebase atrapadas por la simulacion')
 fallas = [r for r in resultados if not r[1]]
