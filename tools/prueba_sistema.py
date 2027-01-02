@@ -221,6 +221,7 @@ def resp_azure(url, post=''):
         if acc == 'getEvaluaciones360' and SEDEP['e360'] == 'OLMOS': return {'success': True, 'data': [], 'fuente': 'azure', 'sede': 'OLMOS'}   # _SEDE_E360_V1
         if acc == 'e360Reporte' and SEDEP['e360'] == 'OLMOS':   # respuesta real del servidor para una sede sin personal (tomada de la prueba del servidor)
             return {'success': True, 'periodo': '2026-12', 'mes': 'diciembre 2026', 'periodo_anterior': '2026-11', 'generado': '2026-12-12T20:17:54.671Z', 'fuente': 'supabase', 'resumen': {'equipo': 0, 'evaluados': 0, 'pendientes': [], 'promedio': None, 'promedio_anterior': None, 'niveles': {}, 'porEmpresa': [], 'mejor': None, 'menor': None, 'con_brechas': 0, 'kpis_bajo_meta': 0}, 'competencias': [], 'ranking': [], 'plan_mejora': [], 'pendientes': [], 'sede': 'OLMOS'}
+        if E360G.get('aus') and acc in E360G['aus']: return E360G['aus'][acc](json.loads(post or '{}'))   # _E360_AUSENCIA_V1
         if E360G['modo'] == 'rechazo': return {'success': False, 'error': 'Sin permisos: solo administradores pueden eliminar evaluaciones'}
         if acc == 'saveEvaluacion360': return {'success': True, 'id': 'EVA-1', 'accion': 'creada', 'periodo': '2026-09', 'fuente': 'azure'}
         return {'success': True, 'mensaje': 'Evaluación archivada correctamente', 'fuente': 'azure'}
@@ -2985,6 +2986,66 @@ with sync_playwright() as pw:
     pi.close()
     SEDEP['e360'] = None
     pag.evaluate("() => { sessionStorage.removeItem('rl_sede_vista'); }")
+    # ── _E360_AUSENCIA_V1 (02-ene-2027): no evaluables por ausencia (respuestas con la forma del servidor real) ──
+    AUSP = [{'usuario': 'mlicencia', 'nombre': 'MARTA PRUEBA LICENCIA', 'empresa': 'RAPEL', 'tipo': 'SUP', 'habiles': 20, 'ausente': 17, 'trabajados': 3, 'detalle': 'vacaciones del 04/12 al 03/01', 'texto': 'Vacaciones del 04/12 al 03/01. Trabajó 3 de 20 días hábiles.', 'auto': True, 'manual': False, 'autorizado': False, 'no_evaluable': True, 'nota': ''},
+            {'usuario': 'rparcial', 'nombre': 'ROSA PRUEBA PARCIAL', 'empresa': 'RAPEL', 'tipo': 'SUP', 'habiles': 20, 'ausente': 8, 'trabajados': 12, 'detalle': 'vacaciones del 21/12 al 04/01', 'texto': 'Vacaciones del 21/12 al 04/01. Trabajó 12 de 20 días hábiles.', 'auto': False, 'manual': False, 'autorizado': False, 'no_evaluable': False, 'nota': ''}]
+    AUSM = []
+    def aus_marcar(c):
+        AUSM.append(c)
+        if c.get('op') == 'EVALUAR': AUSP[0].update(autorizado=True, no_evaluable=False, nota=c.get('motivo'))
+        return {'success': True, 'estado': AUSP[0]}
+    EVS = [{'id': 'E1', 'supervisor': 'MARTA PRUEBA LICENCIA', 'periodo': '2026-11', 'fecha': '2026-11-30', 'porcentaje': 69, 'empresa': 'RAPEL', 'competencias': [], 'no_evaluable': 'Descanso médico todo el mes'},
+           {'id': 'E2', 'supervisor': 'MARTA PRUEBA LICENCIA', 'periodo': '2026-10', 'fecha': '2026-10-28', 'porcentaje': 73, 'empresa': 'RAPEL', 'competencias': []},
+           {'id': 'E3', 'supervisor': 'ROSA PRUEBA PARCIAL', 'periodo': '2026-11', 'fecha': '2026-11-28', 'porcentaje': 91, 'empresa': 'RAPEL', 'competencias': []}]
+    PENA = {'success': True, 'periodo': '2026-12', 'mes': 'diciembre 2026', 'hoy': '2027-01-02', 'arrastre': True, 'total': 2, 'hechas': 1, 'evaluador_autorizado': True, 'dias_restantes': 0,
+            'pendientes': [{'usuario': 'rparcial', 'nombre': 'ROSA PRUEBA PARCIAL', 'empresa': 'RAPEL', 'tipo': 'SUP', 'puesto': '', 'ausencia': AUSP[1]['texto']}], 'no_evaluables': [{'usuario': 'mlicencia', 'nombre': 'MARTA PRUEBA LICENCIA', 'empresa': 'RAPEL', 'motivo': AUSP[0]['texto']}]}
+    E360G['aus'] = {'e360Ausencias': lambda c: {'success': True, 'periodo': c.get('periodo'), 'editable': True, 'personas': AUSP}, 'e360AusenciaMarcar': aus_marcar, 'getEvaluaciones360': lambda c: {'success': True, 'data': EVS, 'fuente': 'azure'}}
+    px = ctx.new_page(); errx = []
+    px.on('pageerror', lambda e: errx.append(str(e)[:300]))
+    px.goto(BASE + 'frontend/pages/evaluacion360.html', wait_until='load'); px.wait_for_timeout(2500)
+    r = px.evaluate("""async () => { await cargarEvaluacionesAPI(); const s = document.getElementById('filtMesRank'); s.value = '2026-11'; renderRanking(); await new Promise(z => setTimeout(z, 500));
+        const D = _datosRanking(); return { lista: D.lista.map(x => x.supervisor + ':' + x.porcentaje).join(','), res: document.getElementById('resumenGerencial').innerText, caja: (document.getElementById('e360AusCaja') || {}).innerText || '', cache: getHistorial().length, botones: Array.from(document.querySelectorAll('#e360AusCaja [data-e360aus]')).map(b => b.textContent).join(',') }; }""")
+    ok('360 y ausencias: la evaluacion marcada "No evaluable" no entra al ranking ni al promedio (queda 91%) y se conserva', r['lista'] == 'ROSA PRUEBA PARCIAL:91' and '91%' in r['res'] and '69' not in r['res'] and r['cache'] == 3, json.dumps(r, ensure_ascii=False)[:500])
+    ok('360 y ausencias: el recuadro del mes muestra motivo, fechas y dias trabajados, con el boton que corresponde a cada uno', 'No evaluable por ausencia' in r['caja'] and 'Trabajó 3 de 20 días hábiles' in r['caja'] and r['botones'] == 'Evaluar de todos modos,Marcar no evaluable', json.dumps(r, ensure_ascii=False)[:600])
+    r = px.evaluate("() => { const s = document.getElementById('filtMesRank'); if (![...s.options].some(o => o.value === '2026-12')) { s.add(new Option('dic', '2026-12')); } s.value = '2026-12'; return Object.keys(_datosRanking().mapAnt).join(','); }")
+    ok('360 y ausencias: la nota marcada tampoco se usa como "mes anterior"', r == 'ROSA PRUEBA PARCIAL', r)
+    r = px.evaluate("() => { if (typeof Chart === 'undefined') window.Chart = function () { this.destroy = function () {}; }; verHistorialSupervisor('MARTA PRUEBA LICENCIA'); return document.getElementById('histStats').innerText.replace(/\\s+/g, ' ') + ' || ' + document.getElementById('tbHistorial').innerText.replace(/\\s+/g, ' '); }")
+    ok('360 y ausencias: en el historial de la persona la ultima que cuenta es 73% y noviembre sale como no evaluable', '73%' in r.split(' || ')[0] and '69' not in r.split(' || ')[0] and 'No evaluable por ausencia' in r and 'Descanso médico todo el mes' in r, r[:500])
+    AV = """async (q) => { document.getElementById('panelHistorial').style.display = 'none'; mostrarFormulario(); const s = document.getElementById('eval_supervisor'); if (![...s.options].some(o => o.value === q)) s.add(new Option(q, q)); document.getElementById('eval_fecha').value = '2026-12-31'; s.value = q; s.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(z => setTimeout(z, 500)); return (document.getElementById('e360AusAviso') || { innerText: 'SIN AVISO' }).innerText; }"""
+    r = [px.evaluate(AV, q) for q in ('MARTA PRUEBA LICENCIA', 'ROSA PRUEBA PARCIAL', 'POOL TAMAYO RODRÍGUEZ')]
+    ok('360 y ausencias: el formulario avisa al elegir a la persona (no se guardara / se evalua con aviso / sin aviso)', 'no se guardará' in r[0] and 'solo los días trabajados' in r[1] and 'no se guardará' not in r[1] and r[2] == 'SIN AVISO', ' || '.join(r)[:500])
+    px.evaluate(AV, 'MARTA PRUEBA LICENCIA'); px.click('#e360AusAviso [data-e360aus=EVALUAR]'); px.fill('#e360AusTxt', 'ab'); px.click('#e360AusSi')
+    r1 = px.inner_text('#e360AusErr') + '|' + str(len(AUSM))
+    px.fill('#e360AusTxt', 'Apoyo presencial los fines de semana'); px.click('#e360AusSi'); px.wait_for_timeout(900)
+    r2 = px.inner_text('#e360AusAviso')
+    ok('360 y ausencias: la excepcion exige motivo, se guarda una sola vez y el aviso cambia a "se evalua por excepcion"', r1 == 'Escribe el motivo (mínimo 5 caracteres).|0' and len(AUSM) == 1 and AUSM[0] == {'op': 'EVALUAR', 'usuario': 'mlicencia', 'periodo': '2026-12', 'motivo': 'Apoyo presencial los fines de semana'} and 'Se evalúa por excepción' in r2, r1 + ' | ' + json.dumps(AUSM) + ' | ' + r2)
+    ok('360 y ausencias: la pagina sin errores de JavaScript', not errx, '; '.join(errx[:3]))
+    px.close()
+    E360G['aus']['e360Pendientes'] = lambda c: PENA
+    px = ctx.new_page(); errx = []
+    px.on('pageerror', lambda e: errx.append(str(e)[:300]))
+    px.goto(BASE + 'frontend/pages/evaluacion360.html?asistente=1', wait_until='load'); px.wait_for_timeout(3000)
+    try: px.wait_for_function("() => /\\[Ausencia\\]/.test(document.getElementById('eval_obs').value)", timeout=14000)
+    except Exception: pass
+    r = px.evaluate("() => (document.getElementById('e360AsisBar') || {}).innerText + ' || ' + document.getElementById('eval_obs').value")
+    ok('360 y ausencias: el asistente guiado cuenta 2 de 2 (sin la no evaluable) y deja la ausencia parcial en observaciones', '2 de 2' in r and 'Rosa Prueba Parcial' in r and '[Ausencia] Vacaciones del 21/12 al 04/01' in r and not errx, r[:500] + ' | ' + '; '.join(errx[:2]))
+    px.close()
+    RI = {'equipo': 2, 'evaluados': 1, 'pendientes': [], 'no_evaluables': 1, 'promedio': 91, 'promedio_anterior': None, 'mejor': None, 'menor': None, 'con_brechas': 0, 'kpis_bajo_meta': 0, 'niveles': {}, 'porEmpresa': []}
+    E360G['aus']['e360Reporte'] = lambda c: {'success': True, 'periodo': '2026-12', 'mes': 'diciembre 2026', 'periodo_anterior': '2026-11', 'generado': '2027-01-02T15:00:00Z', 'resumen': RI, 'ranking': [], 'competencias': [], 'plan_mejora': [], 'pendientes': [], 'no_evaluables': [{'nombre': 'MARTA PRUEBA LICENCIA', 'empresa': 'RAPEL', 'puesto': '', 'motivo': AUSP[0]['texto']}]}
+    px = ctx.new_page(); errx = []
+    px.on('pageerror', lambda e: errx.append(str(e)[:300]))
+    px.goto(BASE + 'frontend/pages/e360-informe.html', wait_until='load'); px.wait_for_timeout(2500)
+    r = px.inner_text('#cuerpo').replace('\n', ' ')
+    ok('360 y ausencias: el informe gerencial la muestra como no evaluable con su motivo y no como pendiente', '1 no evaluable(s) por ausencia' in r and 'Trabajó 3 de 20 días hábiles' in r and 'sin evaluación en el periodo' not in r and not errx, r[:600] + ' | ' + '; '.join(errx[:2]))
+    px.close()
+    px = ctx.new_page(); errx = []
+    px.on('pageerror', lambda e: errx.append(str(e)[:300]))
+    px.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load')
+    try: px.wait_for_selector('#e360AsisNoEv', timeout=15000)
+    except Exception: pass
+    r = px.evaluate("() => (document.getElementById('e360Asis') || { innerText: 'NO SALE' }).innerText.replace(/\\s+/g, ' ')")
+    ok('360 y ausencias: la ventana del panel dice 1 de 2 pendientes y lista aparte a la no evaluable', 'Faltan 1 de 2' in r and 'No evaluables por ausencia (1)' in r and 'con ausencia' in r, r[:600])
+    px.close(); E360G['aus'] = None
     ok('Evaluacion 360 sin errores de JavaScript', not errores, '; '.join(errores[:4]))
     pag.close()
 

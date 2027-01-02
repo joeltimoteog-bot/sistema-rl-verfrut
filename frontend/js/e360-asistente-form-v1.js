@@ -77,6 +77,7 @@
     if (btn) { try { btn.click(); var r = $('e3pResumen'); if (r && !String(($('eval_obs') || {}).value || '').trim()) r.click(); LOG('sugerencias aplicadas para ' + p.nombre); } catch (e) { LOG('no se pudo aplicar: ' + e.message); } }
     else LOG('sin evidencia para ' + p.nombre + ' (se evalúa manualmente)');
     try { ($('panelFormulario') || document.body).scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+    if (p.ausencia && $('eval_obs') && $('eval_obs').value.indexOf('[Ausencia]') < 0) $('eval_obs').value = ($('eval_obs').value.trim() + '\n[Ausencia] ' + p.ausencia + ' La nota considera solo los días trabajados.').trim();   /* _E360_AUSENCIA_V1 */
     if (typeof window.mostrarToast === 'function') window.mostrarToast('🧭 Evaluando a ' + titulo(p.nombre) + ' · revisa las notas sugeridas y guarda');
   }
 
@@ -98,7 +99,7 @@
       var d = await pendientes();
       if (d && d.success) {
         var sigue = (d.pendientes || []).some(function (x) { return misma(x.nombre, quien.nombre); });
-        if (!sigue) { hechas = d.hechas; cola = (d.pendientes || []).filter(function (x) { return !saltados.some(function (s) { return misma(s.nombre, x.nombre); }); }); actual = null; setTimeout(siguiente, 900); }
+        if (!sigue) { hechas = d.hechas; total = d.total; cola = (d.pendientes || []).filter(function (x) { return !saltados.some(function (s) { return misma(s.nombre, x.nombre); }); }); actual = null; setTimeout(siguiente, 900); }
       }
       return r;
     };

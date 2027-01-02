@@ -74255,9 +74255,11 @@ var require_kpi_db = __commonJS({
         q("SELECT id_capacitacion, creada_por, fecha, total_asistentes, tema, empresa FROM dbo.Cap_Cabeceras WHERE fecha >= '2026-08-01'")
       ]);
       const ymd = (v) => v instanceof Date ? new Date(v.getTime() - 5 * 36e5).toISOString().slice(0, 10) : String(v || "").slice(0, 10);
+      let excE = () => null;   /* _E360_AUSENCIA_V1: las evaluaciones marcadas "No evaluable" no entran al indicador C3 */
+      try { if (e360 && e360.length) excE = await require_e360_ausencia().excluidas(pool); } catch (e) { console.warn("[_E360_AUSENCIA_V1] " + e.message); }
       return {
         evaluaciones: ev,
-        e360: e360 ? e360.map((x) => ({ supervisor: x.supervisor, periodo: String(x.periodo || ymd(x.fecha).slice(0, 7)), porcentaje: Number(x.porcentaje), nivel: x.nivel })) : null,
+        e360: e360 ? e360.map((x) => ({ supervisor: x.supervisor, periodo: String(x.periodo || ymd(x.fecha).slice(0, 7)), porcentaje: Number(x.porcentaje), nivel: x.nivel })).filter((x) => !excE(x.supervisor, x.periodo)) : null,
         capacitaciones: caps ? caps.map((x) => ({ id: x.id_capacitacion, creada_por: String(x.creada_por || "").toLowerCase().trim(), fecha: ymd(x.fecha), asistentes: Number(x.total_asistentes) || 0, tema: x.tema, empresa: x.empresa })) : null
       };
     }
@@ -79185,6 +79187,122 @@ var require_db_indices = __commonJS({
   }
 });
 
+// shared/e360-ausencia.js
+/* _E360_AUSENCIA_V1 (02-ene-2027, decision de Joel): EVALUACION 360 Y AUSENCIAS (vacaciones, descanso medico, licencia...).
+   Por persona y mes: dias habiles del mes (calendario de Cumplimiento: dias laborables, feriados y canjes) menos los dias con una
+   ausencia registrada en Usuarios -> Ausencia.
+     · Desde diciembre 2026: si trabajo MENOS DE LA MITAD, queda "No evaluable por ausencia": sale de pendientes, del ranking y del
+       promedio, y no se puede guardar su evaluacion, salvo que jtimoteo lo autorice con un motivo (EVALUAR).
+     · Si trabajo la mitad o mas se evalua normal, con el aviso de los dias trabajados.
+     · jtimoteo puede marcar NO_EVALUABLE una evaluacion ya hecha (cualquier mes): no se borra, solo deja de contar.
+   Marcas: dbo.CV_Estado, una fila por persona y mes (e360_aus:usuario:AAAA-MM). Si las ausencias no se pueden leer, no se excluye ni
+   se bloquea a nadie. Apagar la regla automatica: secreto E360_AUSENCIA=off. */
+var require_e360_ausencia = __commonJS({
+  "shared/e360-ausencia.js"(exports, module) {
+    "use strict";
+    var { sql } = require_db();
+    var DESDE = "2026-12", DUENO = "jtimoteo", PREF = "e360_aus:";
+    var NOMB = { VACACIONES: "vacaciones", "DESCANSO MEDICO": "descanso m\xE9dico", ACCIDENTE: "descanso por accidente", LICENCIA: "licencia", "EMERGENCIA PERSONAL": "emergencia personal" };
+    var u_ = (v) => String(v == null ? "" : v).trim().toLowerCase();
+    var esPer = (p) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(p || ""));
+    var dm = (s) => s.slice(8, 10) + "/" + s.slice(5, 7);
+    var apagada = () => String(process.env.E360_AUSENCIA || "").toLowerCase() === "off";
+    var cache = { t: 0, v: null };
+    async function calendario(pool) {   /* ausencias vigentes (no anuladas) y dias habiles; en memoria 60 s */
+      if (cache.v && Date.now() - cache.t < 6e4) return cache.v;
+      const M = require_cumpl_motor();
+      let cfg = {}, K = {};
+      const r = await require_cumpl_db().leerCon(pool, "SELECT clave, datos FROM dbo.CUMPL_Datos WHERE clave IN ('config', 'constantes')");
+      r.recordset.forEach((f) => { const d = JSON.parse(f.datos) || {}; if (f.clave === "config") cfg = d; else K = d; });
+      const T = await require_tablas_hoja().leer(pool, "cumpl_config");
+      if (T) cfg = require_cumpl_guardar().configDe(T);
+      const fer = {};
+      M.calParseFeriados(cfg.feriados).concat(K.feriados || []).forEach((f) => { fer[f] = 1; });
+      const C = await M.canjesRefrescar();
+      (C && C.trabaja || []).forEach((f) => { delete fer[f]; });
+      (C && C.descansa || []).forEach((f) => { fer[f] = 1; });
+      cache.v = { lista: M.ausParse(cfg.raw && cfg.raw.ausencias).filter((a) => !a.anulada), dias: M.calParseDias(cfg.dias), fer };
+      cache.t = Date.now();
+      return cache.v;
+    }
+    async function marcas(pool, periodo) {   /* { "usuario|AAAA-MM": { op, motivo, por, fecha } } */
+      const q = pool.request().input("p", sql.NVarChar(100), PREF + "%" + (periodo ? ":" + periodo : ""));
+      const o = {};
+      (await q.query("SELECT clave, valor FROM dbo.CV_Estado WHERE clave LIKE @p")).recordset.forEach((f) => {
+        const x = String(f.clave).slice(PREF.length).split(":");
+        try { const v = JSON.parse(f.valor || "null"); if (v && v.op && x.length === 2) o[u_(x[0]) + "|" + x[1]] = v; } catch (e) { }
+      });
+      return o;
+    }
+    function contar(C, usuario, periodo) {
+      const y = +periodo.slice(0, 4), m = +periodo.slice(5, 7), fin = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const ini = periodo + "-01", ult = periodo + "-" + String(fin).padStart(2, "0");
+      const mias = C.lista.filter((a) => u_(a.usuario) === u_(usuario) && a.desde <= ult && (!a.hasta || a.hasta >= ini)).sort((a, b) => a.desde.localeCompare(b.desde));
+      let habiles = 0, ausente = 0;
+      for (let d = 1; d <= fin; d++) {
+        const s = periodo + "-" + String(d).padStart(2, "0");
+        if (C.dias.indexOf(new Date(s + "T00:00:00Z").getUTCDay()) < 0 || C.fer[s]) continue;
+        habiles++;
+        if (mias.some((a) => a.desde <= s && (!a.hasta || s <= a.hasta))) ausente++;
+      }
+      return { habiles, ausente, trabajados: habiles - ausente, detalle: mias.map((a) => (NOMB[String(a.tipo || "").toUpperCase()] || "ausencia") + " del " + dm(a.desde) + (a.hasta ? " al " + dm(a.hasta) : " en adelante")).join("; ") };
+    }
+    /* estado de una lista de personas en un mes. Nunca lanza: si algo no se puede leer, esa parte no excluye a nadie. */
+    async function estados(pool, personas, periodo) {
+      const out = {};
+      let C = null, Q = {};
+      try { C = await calendario(pool); } catch (e) { console.warn("[_E360_AUSENCIA_V1] ausencias no leidas: " + (e && e.message)); }
+      try { Q = await marcas(pool, periodo); } catch (e) { console.warn("[_E360_AUSENCIA_V1] marcas no leidas: " + (e && e.message)); }
+      (personas || []).forEach((p) => {
+        const n = C ? contar(C, p.usuario, periodo) : { habiles: 0, ausente: 0, trabajados: 0, detalle: "" }, q = Q[u_(p.usuario) + "|" + periodo] || null;
+        const auto = !apagada() && periodo >= DESDE && n.habiles > 0 && n.trabajados * 2 < n.habiles;
+        const manual = !!q && q.op === "NO_EVALUABLE", autoriz = !!q && q.op === "EVALUAR";
+        out[u_(p.usuario)] = Object.assign({ usuario: u_(p.usuario), nombre: String(p.nombre || "").toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "" }, n, {
+          auto, manual, autorizado: autoriz, no_evaluable: manual || auto && !autoriz, nota: q ? String(q.motivo || "") : "", por: q ? String(q.por || "") : "", fecha: q ? String(q.fecha || "") : ""
+        });
+      });
+      return out;
+    }
+    /* una evaluacion ya guardada deja de contar solo por marca expresa; la regla automatica actua sobre quien no tiene evaluacion */
+    var fuera = (e, tieneEval) => !!e && (e.manual || e.no_evaluable && !tieneEval);
+    var texto = (e) => e.detalle ? e.detalle.charAt(0).toUpperCase() + e.detalle.slice(1) + ". Trabaj\xF3 " + e.trabajados + " de " + e.habiles + " d\xEDas h\xE1biles." : e.nota;
+    async function excluidas(pool) {   /* evaluaciones marcadas: (supervisor, periodo) => marca | null */
+      const Q = await marcas(pool), ks = Object.keys(Q).filter((k) => Q[k].op === "NO_EVALUABLE");
+      if (!ks.length) return () => null;
+      const PE = await require_kpi_db().personas(pool), { misma } = require_e360_guardar();
+      const L = ks.map((k) => { const x = k.split("|"), p = PE.find((y) => u_(y.usuario) === x[0]); return { periodo: x[1], nombre: p ? p.nombre : "", alias: p ? p.alias || [] : [], motivo: Q[k].motivo }; });
+      return (sup, per) => L.find((x) => x.periodo === String(per) && [x.nombre].concat(x.alias).some((n) => misma(sup, n))) || null;
+    }
+    async function marcar(pool, usuario, b) {
+      if (u_(usuario) !== DUENO) return { success: false, error: "Solo el coordinador decide qui\xE9n no se eval\xFAa o autoriza la excepci\xF3n." };
+      const op = String(b.op || ""), per = String(b.periodo || ""), quien = u_(b.usuario), motivo = String(b.motivo || "").replace(/["\\\s]+/g, " ").trim().slice(0, 250);   /* CV_Estado.valor admite 400 caracteres */
+      if (["NO_EVALUABLE", "EVALUAR", "QUITAR"].indexOf(op) < 0) return { success: false, error: "Operaci\xF3n no v\xE1lida." };
+      if (!esPer(per)) return { success: false, error: "Mes no v\xE1lido." };
+      const p = (await require_kpi_db().personas(pool)).find((x) => u_(x.usuario) === quien);
+      if (!p) return { success: false, error: "Persona no encontrada en el equipo." };
+      if (op !== "QUITAR" && motivo.length < 5) return { success: false, error: "Escribe el motivo (m\xEDnimo 5 caracteres)." };
+      const v = op === "QUITAR" ? "" : JSON.stringify({ op, motivo, por: u_(usuario), fecha: (/* @__PURE__ */ new Date()).toISOString() });
+      await pool.request().input("k", sql.NVarChar(100), PREF + quien + ":" + per).input("v", sql.NVarChar(sql.MAX), v).query(`MERGE dbo.CV_Estado AS x USING (SELECT @k AS clave) AS s ON x.clave = s.clave WHEN MATCHED THEN UPDATE SET valor = @v WHEN NOT MATCHED THEN INSERT (clave, valor) VALUES (@k, @v);`);
+      return { success: true, estado: (await estados(pool, [p], per))[quien] };
+    }
+    /* antes de guardar una evaluacion: null = se puede; texto = no se puede y por que */
+    async function bloqueo(pool, supervisor, periodo) {
+      if (!esPer(periodo)) return null;
+      try {
+        const { misma } = require_e360_guardar();
+        const p = (await require_kpi_db().personas(pool)).find((x) => misma(supervisor, x.nombre) || (x.alias || []).some((a) => misma(supervisor, a)));
+        if (!p) return null;
+        const e = (await estados(pool, [p], periodo))[u_(p.usuario)];
+        return e && e.no_evaluable ? "No se guard\xF3: " + e.nombre + " figura como NO EVALUABLE en ese mes. " + texto(e) : null;
+      } catch (x) {
+        console.warn("[_E360_AUSENCIA_V1] no se pudo comprobar: " + (x && x.message));
+        return null;
+      }
+    }
+    module.exports = { estados, fuera, texto, excluidas, marcar, bloqueo, esPer, DUENO, _contar: contar, _cache: cache };
+  }
+});
+
 // shared/e360-asistente.js
 var require_e360_asistente = __commonJS({
   "shared/e360-asistente.js"(exports, module) {
@@ -79291,7 +79409,17 @@ var require_e360_asistente = __commonJS({
         personas = personas.filter(deSede);
         hechas = hechas.filter((e) => personas.some((p) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a))));
       }
-      const pend = personas.filter((p) => !hechas.some((e) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)))).map((p) => ({ usuario: p.usuario, nombre: String(p.nombre || "").toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "" }));
+      /* _E360_AUSENCIA_V1: quien trabajo menos de la mitad del mes (o fue marcado) no es pendiente ni cuenta en el total */
+      const AU = require_e360_ausencia(), est = await AU.estados(pool, personas, periodo), deP = (p) => est[String(p.usuario || "").trim().toLowerCase()];
+      const tieneEv = (p) => hechas.some((e) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)));
+      const noEval = personas.filter((p) => AU.fuera(deP(p), tieneEv(p)));
+      hechas = hechas.filter((e) => !noEval.some((p) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a))));
+      personas = personas.filter((p) => noEval.indexOf(p) < 0);
+      const pend = personas.filter((p) => !tieneEv(p)).map((p) => {
+        const o = { usuario: p.usuario, nombre: String(p.nombre || "").toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "" }, e = deP(p);
+        if (e && e.ausente) o.ausencia = AU.texto(e);
+        return o;
+      });
       const yo = String(usuario || "").toLowerCase();
       return {
         success: true,
@@ -79306,6 +79434,7 @@ var require_e360_asistente = __commonJS({
         total: personas.length,
         hechas: hechas.length,
         pendientes: pend,
+        no_evaluables: noEval.map((p) => ({ usuario: p.usuario, nombre: String(p.nombre || "").toUpperCase(), empresa: p.empresa || "", motivo: AU.texto(deP(p)) })),   /* _E360_AUSENCIA_V1 */
         evaluador_autorizado: prog.evaluadores.indexOf(yo) >= 0,
         evaluadores: prog.evaluadores,
         fuente: "supabase"
@@ -79336,10 +79465,12 @@ var require_e360_asistente = __commonJS({
       let equipo = personas.filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
       if (deSede) equipo = equipo.filter(deSede);
       const deEquipo = (e) => equipo.some((p) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)));
-      const evs = deSede ? evs0.filter(deEquipo) : evs0, evsAnt = deSede ? evsAnt0.filter(deEquipo) : evsAnt0;   /* _SEDE_E360_V1: solo el equipo de la sede */
+      const AU = require_e360_ausencia(), est = await AU.estados(pool, equipo, periodo), exc = await AU.excluidas(pool).catch(() => () => null);   /* _E360_AUSENCIA_V1 */
+      const evs = (deSede ? evs0.filter(deEquipo) : evs0).filter((e) => !exc(e.supervisor, periodo)), evsAnt = (deSede ? evsAnt0.filter(deEquipo) : evsAnt0).filter((e) => !exc(e.supervisor, ant));   /* _SEDE_E360_V1: solo el equipo de la sede */
       const buscaEv = (lista, p) => lista.find((e) => misma(e.supervisor, p.nombre) || (p.alias || []).some((a) => misma(e.supervisor, a)));
       const filas = equipo.map((p) => {
-        const e = buscaEv(evs, p), a = buscaEv(evsAnt, p);
+        const e = buscaEv(evs, p), a = buscaEv(evsAnt, p), es = est[String(p.usuario || "").trim().toLowerCase()];
+        if (AU.fuera(es, !!e)) return { usuario: p.usuario, nombre: String(p.nombre).toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "", evaluado: false, no_evaluable: true, motivo: AU.texto(es), trabajados: es.trabajados, habiles: es.habiles };
         if (!e) return { usuario: p.usuario, nombre: String(p.nombre).toUpperCase(), empresa: p.empresa || "", tipo: p.tipo, puesto: p.puesto || "", evaluado: false };
         const brechas = (e.competencias || []).filter((c) => c.promedio > 0 && c.promedio < 3).map((c) => c.nombre);
         const fuertes = (e.competencias || []).filter((c) => c.promedio >= 4.5).map((c) => c.nombre);
@@ -79397,7 +79528,8 @@ var require_e360_asistente = __commonJS({
         resumen: {
           equipo: equipo.length,
           evaluados: evaluados.length,
-          pendientes: filas.filter((f) => !f.evaluado).map((f) => f.nombre),
+          pendientes: filas.filter((f) => !f.evaluado && !f.no_evaluable).map((f) => f.nombre),
+          no_evaluables: filas.filter((f) => f.no_evaluable).length,
           promedio: prom(evaluados.map((f) => f.porcentaje)),
           promedio_anterior: promAnt,
           niveles,
@@ -79410,7 +79542,8 @@ var require_e360_asistente = __commonJS({
         competencias,
         ranking: evaluados,
         plan_mejora: plan,
-        pendientes: filas.filter((f) => !f.evaluado)
+        pendientes: filas.filter((f) => !f.evaluado && !f.no_evaluable),
+        no_evaluables: filas.filter((f) => f.no_evaluable)   /* _E360_AUSENCIA_V1 */
       };
     }
     module.exports = { programa, guardarPrograma, pendientes, reporte, misma };
@@ -79714,7 +79847,7 @@ var require_e360_guardar2 = __commonJS({
       const accion = context.bindingData.accion;
       try {
         const AS = require_e360_asistente();
-        if (["getEvaluaciones360", "e360Pendientes", "e360Programa", "e360Reporte", "e360Banco", "e360BancoGuardar"].indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0) {
+        if (["getEvaluaciones360", "e360Pendientes", "e360Programa", "e360Reporte", "e360Banco", "e360BancoGuardar", "e360Ausencias", "e360AusenciaMarcar"].indexOf(accion) < 0 && H.ACCIONES.indexOf(accion) < 0) {
           context.res = { status: 404, body: { success: false, error: "Accion desconocida" } };
           return;
         }
@@ -79738,7 +79871,7 @@ var require_e360_guardar2 = __commonJS({
            evaluaciones de personas de la otra (200 definitivo). Sede no comprobable: 503 en lecturas; no se guarda en escrituras. */
         const SPE = require_sede_personas();
         let sdE = null;
-        if (accion === "getEvaluaciones360" || accion === "e360Reporte" || accion === "e360Pendientes") {
+        if (accion === "getEvaluaciones360" || accion === "e360Reporte" || accion === "e360Pendientes" || accion === "e360Ausencias") {
           try { sdE = await SPE.de(pool, t.usuario); } catch (eS) {
             context.log.error("[e360-guardar] sede: " + eS.message);
             context.res = { status: 503, body: SPE.SIN_SEDE };
@@ -79750,6 +79883,10 @@ var require_e360_guardar2 = __commonJS({
           if (!sdE.todo && outE && outE.success && Array.isArray(outE.data)) {
             outE.data = outE.data.filter(sdE.registro);
             outE.sede = sdE.m;
+          }
+          if (outE && outE.success && Array.isArray(outE.data)) {   /* _E360_AUSENCIA_V1: la evaluacion marcada se entrega, pero no cuenta */
+            try { const exc = await require_e360_ausencia().excluidas(pool); outE.data.forEach((e) => { const q = exc(e.supervisor, e.periodo); if (q) e.no_evaluable = q.motivo || "No evaluable"; }); }
+            catch (eX) { context.log.warn("[_E360_AUSENCIA_V1] " + eX.message); }
           }
           context.res = { status: 200, body: outE };
           return;
@@ -79769,6 +79906,18 @@ var require_e360_guardar2 = __commonJS({
           const outP = await AS.pendientes(pool, String(t.usuario), sdE.todo ? null : sdE.persona);
           if (!sdE.todo && outP) outP.sede = sdE.m;
           context.res = { status: 200, body: outP };
+          return;
+        }
+        if (accion === "e360Ausencias" || accion === "e360AusenciaMarcar") {   /* _E360_AUSENCIA_V1 */
+          const AU = require_e360_ausencia(), progA = await AS.programa(pool), yoA = String(t.usuario).toLowerCase().trim();
+          if (progA.evaluadores.indexOf(yoA) < 0) { context.res = { status: 200, body: { success: false, sinPermiso: true, error: "Solo los evaluadores autorizados ven las ausencias del equipo." } }; return; }
+          if (accion === "e360AusenciaMarcar") { context.res = { status: 200, body: await AU.marcar(pool, yoA, req.body || {}) }; return; }
+          const perA = String((req.body || {}).periodo || "");
+          if (!AU.esPer(perA)) { context.res = { status: 200, body: { success: false, error: "Mes no v\xE1lido." } }; return; }
+          let eq = (await require_kpi_db().personas(pool)).filter((p) => p.activo && (p.tipo === "SUP" || p.tipo === "ASIST"));
+          if (!sdE.todo) eq = eq.filter(sdE.persona);
+          const esA = await AU.estados(pool, eq, perA);
+          context.res = { status: 200, body: { success: true, periodo: perA, editable: yoA === AU.DUENO, personas: Object.keys(esA).map((k) => Object.assign(esA[k], { texto: AU.texto(esA[k]) })).filter((x) => x.ausente || x.manual || x.autorizado) } };
           return;
         }
         if (accion === "e360Programa") {
@@ -79791,6 +79940,10 @@ var require_e360_guardar2 = __commonJS({
         if (!await H.encendido(pool)) {
           context.res = { status: 503, body: { success: false, apagado: true, error: "Guardado en Azure apagado" } };
           return;
+        }
+        if (accion === "saveEvaluacion360" && (req.body || {}).supervisor) {   /* _E360_AUSENCIA_V1 */
+          const bA = req.body, noA = await require_e360_ausencia().bloqueo(pool, bA.supervisor, String(bA.periodo || bA.fecha || "").slice(0, 7));
+          if (noA) { context.res = { status: 200, body: { success: false, no_evaluable: true, error: noA } }; return; }
         }
         {   /* _SEDE_E360_V1: guardar / eliminar solo evaluaciones de personas de la sede del usuario */
           const SGE = require_sede_guardar(), bE = req.body || {};

@@ -1113,7 +1113,7 @@ async function guardarEvaluacion() {
     console.log('[eval360] guardarEvaluacion → respuesta:', JSON.stringify(r));
     if (!r || !r.success) {
       const msg = (r && r.error) ? r.error : 'Respuesta inesperada del servidor';
-      mostrarToast('❌ No se pudo guardar en Google Sheets: ' + msg, 'error');
+      mostrarToast('❌ No se pudo guardar: ' + msg, 'error');
       return;
     }
     // 2. API confirmó éxito → actualizar caché local (upsert)
@@ -1316,6 +1316,7 @@ function _datosRanking() {
     periodo: ev.periodo || periodoDe(ev.fecha),
     porcentaje: Number(ev.porcentaje) || 0
   }));
+  historial = historial.filter(ev => !ev.no_evaluable);   /* _E360_AUSENCIA_V1: la evaluacion marcada "No evaluable" se conserva, pero no cuenta */
   if (esSupervisor) historial = historial.filter(ev => ev.supervisor === String(USER.nombre || '').trim().toUpperCase());   /* _E360_MAYUS_V1 */
   const filtEmp = document.getElementById('filtEmpRank')?.value || '';
   const filtSup = document.getElementById('filtSupRank')?.value || '';
@@ -1512,9 +1513,12 @@ function exportarRankingPDF() {
 let _histCharts = {};
 function _destroyHistChart(key) { if (_histCharts[key]) { _histCharts[key].destroy(); delete _histCharts[key]; } }
 
+function _e360Esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function verHistorialSupervisor(nombre) {
-  const todas = getHistorial().filter(e => e.supervisor === nombre)
+  const _suyas = getHistorial().filter(e => e.supervisor === nombre)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const todas = _suyas.filter(e => !e.no_evaluable);   /* _E360_AUSENCIA_V1 */
+  if (!todas.length) { mostrarToast('No hay evaluaciones que cuenten para ' + nombre, 'error'); return; }
 
   document.getElementById('histSupNombre').textContent = nombre;
 
@@ -1641,7 +1645,7 @@ function verHistorialSupervisor(nombre) {
       <td>${cambioH}</td>
       <td><button class="btn-a bv" onclick="emitirReporte('${ev.id}')">📄</button></td>
     </tr>`;
-  }).join('');
+  }).join('') + _suyas.filter(e => e.no_evaluable).map(e => `<tr style="opacity:.75;background:#f8fafc"><td>—</td><td>${_e360Esc(e.fecha)}</td><td colspan="13">🏖️ <b>No evaluable por ausencia</b> · ${_e360Esc(e.no_evaluable)} <span style="color:#64748b">(la nota registrada, ${Number(e.porcentaje) || 0}%, se conserva pero no cuenta)</span></td></tr>`).join('');   /* _E360_AUSENCIA_V1 */
 
   mostrarHistorial();
 }
@@ -1729,7 +1733,7 @@ async function infCargarSistema() {
   kp.innerHTML = '<div style="grid-column:1/-1;color:#64748b">⏳ Consolidando datos del sistema...</div>';
 
   // 1) Eval 360 del periodo (local, ya cargada)
-  const evs = getHistorial().filter(e =>
+  const evs = getHistorial().filter(e => !e.no_evaluable).filter(e =>   /* _E360_AUSENCIA_V1 */
     String(e.supervisor).trim().toLowerCase() === sup.trim().toLowerCase() || _infMatch(sup, e.supervisor));
   const ev  = evs.find(e => e.periodo === per) || evs.sort((a,b)=>String(b.periodo).localeCompare(String(a.periodo)))[0] || null;
 
@@ -2211,7 +2215,8 @@ rlSub.aplicar({
 <script src="../js/e360-pro-v1.js?v=2"></script>
 <script src="../js/e360-banco-v1.js?v=1"></script>  <!-- _E360_BANCO_V1 (22-dic-2026): boton Banco de preguntas (solo jtimoteo) -->
 <script src="../js/e360-pdf-v1.js?v=1"></script>
-<script src="../js/e360-asistente-form-v1.js?v=1"></script>
+<script src="../js/e360-asistente-form-v1.js?v=2"></script>
+<script src="../js/e360-ausencia-v1.js?v=1"></script>  <!-- _E360_AUSENCIA_V1 (02-ene-2027): no evaluables por ausencia -->
 <script src="../js/e360-informe-boton-v1.js?v=1"></script>  <!-- _E360_INFORME_V1 (08-nov): boton Informe gerencial del mes -->  <!-- _E360_ASISTENTE_V1 (08-nov): modo asistente (?asistente=1): uno por uno con KPIs cargados -->  <!-- _E360_PDF_V1 (27-oct): Informe de Desempeno y Feedback 360 en PDF moderno -->  <!-- _E360_PRO_V1 (27-oct): evidencia objetiva (KPIs y cumplimiento), escala con criterios y sugerencias -->  <!-- _INF_AZURE_V1 (24-oct): informes integrales se guardan y leen primero en Azure -->
 <script src="../js/tema-corp-global.js?v=5"></script>   <!-- _TEMA_CORP_GLOBAL_V1 (02-nov): identidad empresarial unica en todos los modulos (apagar: localStorage.rl_corp_global="off") -->
 <script src="../js/bajas-rl.js?v=1"></script>  <!-- _RL_BAJAS_V1 (05-dic-2026): los dados de baja no salen en las listas para elegir supervisor; en los filtros de consulta van al final -->

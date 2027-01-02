@@ -102,7 +102,7 @@
     if (sdN && !R.equipo) h.push('<div class="nota" id="infSinSede">ℹ️ <b>Aún no hay supervisores ni asistentes registrados para la sede ' + sdN + '.</b> Cuando se registren, su evaluación aparecerá en este informe.</div>');
     var delta = (R.promedio != null && R.promedio_anterior != null) ? Math.round((R.promedio - R.promedio_anterior) * 10) / 10 : null;
     h.push('<h2>1. Resumen ejecutivo</h2><div class="kpis">'
-      + '<div class="k"><div class="t">Equipo evaluado</div><div class="v">' + R.evaluados + '<small style="font-size:14px;color:#64748b"> / ' + R.equipo + '</small></div><div class="d">' + (R.pendientes.length ? R.pendientes.length + ' pendiente(s)' : 'evaluación completa') + '</div></div>'
+      + '<div class="k"><div class="t">Equipo evaluado</div><div class="v">' + R.evaluados + '<small style="font-size:14px;color:#64748b"> / ' + R.equipo + '</small></div><div class="d">' + (R.pendientes.length ? R.pendientes.length + ' pendiente(s)' : 'evaluación completa') + (R.no_evaluables ? ' · ' + R.no_evaluables + ' no evaluable(s) por ausencia' : '') + '</div></div>'
       + '<div class="k"><div class="t">Desempeño promedio</div><div class="v ' + clase(R.promedio) + '">' + pct(R.promedio) + '</div><div class="d">' + (delta == null ? 'sin mes anterior comparable' : (delta >= 0 ? '▲ +' : '▼ ') + delta + ' pts vs. ' + d.periodo_anterior) + '</div></div>'
       + '<div class="k"><div class="t">Mejor desempeño</div><div class="v" style="font-size:15px">' + (R.mejor ? esc(titulo(R.mejor.nombre)) : '—') + '</div><div class="d">' + (R.mejor ? pct(R.mejor.porcentaje) : '') + '</div></div>'
       + '<div class="k"><div class="t">Requiere atención</div><div class="v" style="font-size:15px">' + (R.menor && R.menor.porcentaje < 70 ? esc(titulo(R.menor.nombre)) : (R.menor ? 'Ninguno crítico' : '—')) + '</div><div class="d">' + (R.menor ? 'menor: ' + pct(R.menor.porcentaje) : '') + '</div></div>'
@@ -119,6 +119,7 @@
         + '<td>' + (f.kpis_bajo_meta ? '<span class="chip a">' + f.kpis_bajo_meta + '</span>' : '<span class="chip v">0</span>') + '</td><td>' + (f.brechas.length ? f.brechas.map(function (b) { return '<span class="chip r">' + esc(b) + '</span>'; }).join('') : '<span class="chip v">sin brechas</span>') + '</td></tr>');
     });
     if (d.pendientes.length) d.pendientes.forEach(function (f) { h.push('<tr style="opacity:.6"><td>—</td><td>' + esc(titulo(f.nombre)) + '</td><td>' + esc(f.empresa) + '</td><td>' + esc(f.puesto || '') + '</td><td colspan="6"><span class="chip g">sin evaluación en el periodo</span></td></tr>'); });
+    (d.no_evaluables || []).forEach(function (f) { h.push('<tr style="opacity:.8"><td>—</td><td>' + esc(titulo(f.nombre)) + '</td><td>' + esc(f.empresa) + '</td><td>' + esc(f.puesto || '') + '</td><td colspan="6"><span class="chip g">No evaluable por ausencia</span> ' + esc(f.motivo) + '</td></tr>'); });   /* _E360_AUSENCIA_V1 */
     h.push('</tbody></table>');
     /* competencias */
     if (d.competencias.length) {

@@ -69,7 +69,9 @@
     box.innerHTML = '<div class="ea-card"><div class="ea-top"><h2>🧭 ' + (nom ? esc(nom) + ', ' : '') + (d.arrastre ? 'la Evaluación 360° de ' + esc(d.mes) + ' tiene pendientes' : 'te toca la Evaluación 360° de ' + esc(d.mes)) + '</h2>'
       + '<p>Evaluación mensual de supervisores de Gestión Humana y asistentes de RR.LL. · ' + (d.arrastre ? '<b>el mes ya cerró</b>: regulariza los pendientes' : 'quedan <b>' + d.dias_restantes + ' día(s)</b> del mes') + '</p></div>'
       + '<div class="ea-body">Faltan <b>' + n + ' de ' + d.total + '</b> (' + d.hechas + ' ya registradas). El asistente te los presenta <b>uno por uno</b> con sus indicadores del mes ya cargados; tú confirmas o ajustas cada nota y agregas tus observaciones.'
-      + '<div class="ea-list">' + d.pendientes.map(function (p) { return '<span>' + esc(titulo(p.nombre)) + ' <small>· ' + esc(p.empresa || '') + (p.tipo === 'ASIST' ? ' · asistente' : '') + '</small></span>'; }).join('') + '</div></div>'
+      + '<div class="ea-list">' + d.pendientes.map(function (p) { return '<span>' + esc(titulo(p.nombre)) + ' <small>· ' + esc(p.empresa || '') + (p.tipo === 'ASIST' ? ' · asistente' : '') + (p.ausencia ? ' · con ausencia' : '') + '</small></span>'; }).join('') + '</div>'
+      + ((d.no_evaluables || []).length ? '<div id="e360AsisNoEv" style="margin-top:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:12.5px;color:#334155"><b>🏖️ No evaluables por ausencia (' + d.no_evaluables.length + ')</b>' + d.no_evaluables.map(function (x) { return '<div style="margin-top:4px"><b>' + esc(titulo(x.nombre)) + '</b>: ' + esc(x.motivo) + '</div>'; }).join('') + '</div>' : '')   /* _E360_AUSENCIA_V1 */
+      + '</div>'
       + '<div class="ea-foot"><button type="button" class="ea-b2" id="e360AsisLuego">Más tarde</button><button type="button" class="ea-b1" id="e360AsisIr">Evaluar ahora (' + n + ')</button></div></div>';
     document.body.appendChild(box);
     document.getElementById('e360AsisIr').onclick = function () { location.href = 'evaluacion360.html?asistente=1'; };
