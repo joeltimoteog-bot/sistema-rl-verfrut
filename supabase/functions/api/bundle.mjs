@@ -63313,8 +63313,10 @@ var require_atenciones_by_dni = __commonJS({
             contacto = { celular: "", celular_fecha: "", ruta: "", ruta_fecha: "", codigo: "", codigo_fecha: "" };
             (rc.recordset || []).forEach((x) => {
               const f = ymd(x.fecha_atencion);
-              if (!contacto.celular && txt(x.celular)) {
-                contacto.celular = txt(x.celular);
+              let cel = txt(x.celular).replace(/\D/g, "");   /* _CELULAR_VALIDO_V1: solo se propone un celular valido (antes copiaba tambien 999999999 o incompletos) */
+              if (cel.length === 11 && cel.startsWith("519")) cel = cel.slice(2);
+              if (!contacto.celular && /^9\d{8}$/.test(cel) && !/^(\d)\1{8}$/.test(cel) && !/0{6}/.test(cel)) {
+                contacto.celular = cel;
                 contacto.celular_fecha = f;
               }
               if (f >= l60 && !contacto.ruta && txt(x.ruta)) {

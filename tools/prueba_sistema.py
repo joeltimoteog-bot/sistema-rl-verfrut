@@ -1099,7 +1099,7 @@ with sync_playwright() as pw:
     r = pag.evaluate("""async () => {
       try { if (typeof abrirNuevaAt==='function') abrirNuevaAt(); } catch(e) {}
       const set=(id,v)=>{const e=document.getElementById(id); if(e) e.value=v;};
-      set('at_dni','12345678'); set('at_nom','TRABAJADOR PRUEBA'); set('at_doc','LICENCIA'); set('at_doc_txt','LICENCIA'); set('at_nro_edit','');
+      set('at_dni','12345678'); set('at_nom','TRABAJADOR PRUEBA'); set('at_doc','LICENCIA'); set('at_doc_txt','LICENCIA'); set('at_nro_edit',''); set('at_cel','963847251');
       try { modoEdicion=false; window._savingAt=false; } catch(e) {}
       const t0=performance.now();
       const p = guardarAt();
@@ -1552,6 +1552,62 @@ with sync_playwright() as pw:
     HPL.update({'dni': '', 'horas': 0, 'bloqueado': False})
     r = pgp.evaluate("""() => { _HORAS_PLANILLA_SRV = {}; return 1; }"""); r = pgp.evaluate(PLA, '01234567')
     ok('Horas: con el servidor anterior (sin el dato) el modulo sigue igual, sin aviso y sin errores de JavaScript', r['n'] == 0 and not ep, '; '.join(ep[:3]))
+    c.close()
+    # ── _CELULAR_VALIDO_V1 (29-dic): celular valido o motivo por el que no se registra (Nueva atencion) ──
+    c = nav.new_context(service_workers='block')
+    U = {'usuario': 'jtimoteo', 'nombre': 'JOEL', 'rol': 'administrador', 'sector': '', 'empresa': 'VERFRUT'}
+    c.add_init_script(SIN_ESCAPE)
+    c.add_init_script('sessionStorage.setItem("user", ' + json.dumps(json.dumps(U)) + '); sessionStorage.setItem("rl_token","x"); sessionStorage.setItem("api","https://script.google.com/macros/s/x/exec");try{localStorage.setItem("rl_nov_2026-09-23_jtimoteo","1");localStorage.setItem("rl_equipo_tipo_jtimoteo","empresa")}catch(e){}')
+    c.route('**/*', enrutar)
+    pce = c.new_page(); ecel = []
+    pce.on('pageerror', lambda e: ecel.append(str(e)[:200]))
+    pce.goto(BASE + 'frontend/pages/dashboard.html', wait_until='load'); pce.wait_for_timeout(5000)
+    pce.add_style_tag(content='#rlAvisoSupabase,#eqpOv,.appmsys-overlay{display:none!important}')   # avisos de bienvenida: no son parte de esta prueba
+    r = pce.evaluate("""() => Object.fromEntries(['999999999','555555555','900000000','955555555','999995555','912345678','989898989','987654321','963847251'].map(n => [n, _celularRevisar(n)]))""")
+    esp = {'999999999': 'Dígitos iguales', '555555555': 'Inicio incorrecto', '900000000': 'Patrón ficticio', '955555555': 'Repetición excesiva', '999995555': 'Patrón repetitivo', '912345678': 'Secuencia consecutiva', '989898989': 'Patrón alternado', '987654321': 'Secuencia descendente'}
+    ok('Celular: los 9 ejemplos de Joel dan el resultado y el motivo pedidos (8 rechazados, 963847251 admitido)', r['963847251']['ok'] and all(not r[k]['ok'] and r[k]['motivo'].startswith(m) for k, m in esp.items()), json.dumps({k: x['motivo'] for k, x in r.items()}, ensure_ascii=False))
+    r = pce.evaluate("""() => ['98765432','9638472510','96384725a','963 847 251','','912341234','963847752'].map(n => _celularRevisar(n).ok).join(',')""")
+    ok('Celular: rechaza menos o mas de 9 digitos, letras y espacios; no rechaza numeros comunes', r == 'false,false,false,false,false,true,true', r)
+    def cel_abrir(dni='11112222'):
+        AZG['llamadas'].clear(); AZG['cuerpos'].clear()
+        pce.evaluate("""async (dni) => { window._savingAt = false; abrirAt(); const s=(i,v)=>{const e=document.getElementById(i); if(e) e.value=v;}; s('at_dni',dni); s('at_nom','TRABAJADOR PRUEBA'); s('at_doc','CONSTANCIA DE TRABAJO'); s('at_doc_txt','CONSTANCIA DE TRABAJO'); s('at_est','FINALIZADO'); s('at_cel',''); await new Promise(z=>setTimeout(z,900)); }""", dni)
+    def cel_guardar():
+        pce.evaluate("""async () => { const p = guardarAt(); await new Promise(z=>setTimeout(z,500)); for (const b of document.querySelectorAll('#_ceNo,#_ceSi')) { if (b.offsetParent) { b.click(); break; } } await Promise.race([Promise.resolve(p), new Promise(z=>setTimeout(z,4000))]); await new Promise(z=>setTimeout(z,300)); }""")
+        return len([x for x in AZG['llamadas'] if x == 'guardar']), (AZG['cuerpos'][-1] if AZG['cuerpos'] else '')
+    CELMSG = "() => ({ m: document.getElementById('at_cel_msg').textContent, ver: getComputedStyle(document.getElementById('at_cel_ver_l')).display, v: document.getElementById('at_cel').value, dis: document.getElementById('at_cel').disabled, foco: (document.activeElement||{}).id })"
+    cel_abrir(); n, _ = cel_guardar(); r = pce.evaluate(CELMSG)
+    ok('Celular: vacio y sin motivo no se guarda; avisa y lleva el cursor al campo', n == 0 and 'Escribe el celular o marca' in r['m'] and r['foco'] == 'at_cel', json.dumps(r, ensure_ascii=False))
+    pce.click('#at_cel'); pce.keyboard.type('99a9 999-999'); r = pce.evaluate(CELMSG); n, _ = cel_guardar()
+    ok('Celular: 999999999 sale en rojo con el motivo, sin opcion de excepcion, y no se guarda (letras y espacios se quitan al escribir)', n == 0 and r['v'] == '999999999' and '999999999 no es válido: Dígitos iguales' in r['m'] and r['ver'] == 'none', json.dumps(r, ensure_ascii=False))
+    pce.fill('#at_cel', ''); pce.click('#at_cel'); pce.keyboard.type('987654321'); r = pce.evaluate(CELMSG); n, _ = cel_guardar()
+    pce.check('#at_cel_ver'); n2, cu = cel_guardar()
+    ok('Celular: un numero sospechoso pero real solo se guarda marcando que se verifico, y queda anotado en Observaciones', n == 0 and r['ver'] != 'none' and n2 == 1 and '"celular":"987654321"' in cu and '[Celular verificado con el trabajador]' in cu, json.dumps(r, ensure_ascii=False) + ' ' + cu[-300:])
+    cel_abrir(); pce.click('#at_cel'); pce.keyboard.type('963847251'); r = pce.evaluate(CELMSG); n, cu = cel_guardar()
+    ok('Celular: un numero valido se guarda igual que antes, sin notas', n == 1 and 'válido' in r['m'] and '"celular":"963847251"' in cu and '[Celular' not in cu, cu[:200])
+    cel_abrir('33334444'); pce.check('#at_cel_m1'); r = pce.evaluate(CELMSG); pce.fill('#at_cel_obs', '...'); n, _ = cel_guardar(); m1 = pce.evaluate(CELMSG)['m']
+    pce.fill('#at_cel_obs', 'Traera el dato el lunes'); n2, cu = cel_guardar()
+    ok('Celular: "no recuerda su numero" bloquea el campo, exige una observacion de verdad y se guarda con el motivo', r['dis'] and r['foco'] == 'at_cel_obs' and n == 0 and 'obligatoria' in m1 and n2 == 1 and '"celular":"NO RECUERDA"' in cu and '[Celular: no recuerda su número — Traera el dato el lunes]' in cu, cu[:900])
+    r = pce.evaluate(CELMSG)
+    ok('Celular: despues de guardar, la siguiente atencion empieza limpia (campo habilitado y sin motivo)', not r['dis'] and r['v'] == '' and pce.evaluate("() => document.querySelectorAll('.at_cel_mot:checked').length") == 0, json.dumps(r, ensure_ascii=False))
+    cel_abrir('55556666'); pce.check('#at_cel_m0'); pce.check('#at_cel_m2'); a = pce.evaluate("() => [...document.querySelectorAll('.at_cel_mot:checked')].map(x => x.value).join()")
+    pce.uncheck('#at_cel_m2'); b_ = pce.evaluate(CELMSG); pce.check('#at_cel_m3'); pce.evaluate("async () => { document.getElementById('at_dni').value = '77778888'; await new Promise(z => setTimeout(z, 900)); }"); r = pce.evaluate(CELMSG)
+    ok('Celular: solo se marca un motivo a la vez, se puede desmarcar, y al cambiar de trabajador se borra', a == 'NO PROPORCIONA' and not b_['dis'] and b_['v'] == '' and not r['dis'] and r['v'] == '', a + ' ' + json.dumps(r, ensure_ascii=False))
+    EDCEL = """async (x) => { window._savingAt = false; atTodas = atTodas.filter(a => a.nro !== x.nro); atTodas.push(Object.assign({ dni: '12345678', nombre: 'EDITAR CEL', empresa: 'RAPEL', detalle_documento: 'OTRO', estado: 'FINALIZADO', fecha_atencion: '2026-12-01', observaciones: 'nota previa' }, x)); editarAt(x.nro); await new Promise(z => setTimeout(z, 900)); }"""
+    AZE['modo'] = 'ok'
+    def ed_guardar():
+        AZE['llamadas'].clear(); AZE['cuerpos'].clear()
+        pce.evaluate("async () => { await Promise.race([Promise.resolve(guardarAt()), new Promise(z => setTimeout(z, 4000))]); await new Promise(z => setTimeout(z, 300)); }")
+        return len(AZE['llamadas']), ''.join(AZE['cuerpos'])
+    pce.evaluate(EDCEL, {'nro': 9101, 'celular': '99999'}); r = pce.evaluate(CELMSG); n, cu = ed_guardar()
+    ok('Celular (editar): una atencion antigua con celular malo se puede guardar sin tocarlo; solo avisa', n == 1 and 'guardado no es válido' in r['m'] and '"celular":"99999"' in cu and '[Celular' not in cu, json.dumps(r, ensure_ascii=False) + cu[:200])
+    pce.evaluate(EDCEL, {'nro': 9102, 'celular': '963847251'}); pce.fill('#at_cel', ''); pce.click('#at_cel'); pce.keyboard.type('955555555'); n, _ = ed_guardar()
+    ok('Celular (editar): si se cambia por uno no valido, no se guarda', n == 0, str(n))
+    pce.evaluate(EDCEL, {'nro': 9103, 'celular': 'NO RECUERDA', 'observaciones': 'nota previa | [Celular: no recuerda su número — Traera el dato]'}); r = pce.evaluate(CELMSG); o = pce.evaluate("() => document.getElementById('at_cel_obs').value")
+    pce.uncheck('#at_cel_m1'); pce.click('#at_cel'); pce.keyboard.type('963847251'); n, cu = ed_guardar()
+    ok('Celular (editar): al completar el numero pendiente se quita la nota y se conservan las demas observaciones', r['dis'] and o == 'Traera el dato' and n == 1 and '"celular":"963847251"' in cu and '"observaciones":"nota previa"' in cu, o + ' ' + cu[:700])
+    pce.evaluate("() => { try { cerrar('mAt'); } catch (e) {} localStorage.setItem('rl_celular', 'off'); }"); cel_abrir('99990000'); n, _ = cel_guardar()
+    ok('Celular: con rl_celular=off vuelve a guardar como antes', n == 1, str(n))
+    ok('Celular: sin errores de JavaScript', not ecel, '; '.join(ecel[:3]))
     c.close()
     # ── _SUBCASILLAS_V1 (15-dic): Cartas de Preaviso y Programador de Almuerzos ──
     def pagina_con(pagina, usuario, perm, js):
